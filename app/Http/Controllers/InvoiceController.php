@@ -13,6 +13,7 @@ use App\Services\ActivityLogger;
 use App\Services\InvoiceService;
 use App\Services\JobCostService;
 use App\Services\Settings;
+use App\Support\Money;
 use App\Support\Percent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -199,20 +200,37 @@ class InvoiceController extends Controller
     {
         abort_unless($quote->isInvoiceable(), 403, 'Seul un devis accepté peut être facturé.');
 
+        $partial = in_array($request->input('kind'), ['deposit', 'progress'], true);
+        $inEuros = $partial && $request->input('mode') === 'amount';
         $data = $request->validate([
             'kind' => ['required', Rule::in(['deposit', 'progress', 'final', 'standard'])],
-            'percent' => [Rule::requiredIf(in_array($request->input('kind'), ['deposit', 'progress'], true)), 'nullable', 'string', 'max:10'],
-        ], ['percent.required' => 'Indiquez le pourcentage à facturer.']);
+            'mode' => ['nullable', Rule::in(['percent', 'amount'])],
+            'percent' => [Rule::requiredIf($partial && ! $inEuros), 'nullable', 'string', 'max:10'],
+            'amount' => [Rule::requiredIf($inEuros), 'nullable', 'string', 'max:15'],
+        ], [
+            'percent.required' => 'Indiquez le pourcentage à facturer.',
+            'amount.required' => 'Indiquez le montant TTC à facturer.',
+        ]);
 
         $percent = null;
-        if (in_array($data['kind'], ['deposit', 'progress'], true)) {
+        $amount = null;
+        if ($inEuros) {
+            $amount = Money::parse($data['amount']);
+            $remaining = $this->invoices->remainingToInvoice($quote);
+            if (! $amount || $amount <= 0) {
+                return back()->withErrors(['percent' => 'Montant invalide (ex. 1500 ou 1 500,50).'])->withInput();
+            }
+            if ($amount > $remaining) {
+                return back()->withErrors(['percent' => 'Ce montant dépasse ce qu\'il reste à facturer sur le devis ('.Money::format($remaining).').'])->withInput();
+            }
+        } elseif ($partial) {
             $percent = Percent::parse($data['percent']);
             if (! $percent || $percent > 10000) {
-                return back()->withErrors(['percent' => 'Pourcentage invalide (ex. 40 ou 33,5).']);
+                return back()->withErrors(['percent' => 'Pourcentage invalide (ex. 40 ou 33,5).'])->withInput();
             }
         }
 
-        $invoice = $this->invoices->createFromQuote($quote, $data['kind'], $percent);
+        $invoice = $this->invoices->createFromQuote($quote, $data['kind'], $percent, $amount);
 
         $message = 'Brouillon préparé depuis le devis : vérifiez-le puis enregistrez.';
         if ($invoice->lines()->where('is_optional', true)->exists()) {

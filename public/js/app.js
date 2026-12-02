@@ -158,6 +158,11 @@
     function refresh() {
       var checked = form.querySelector('input[name="kind"]:checked');
       field.hidden = !checked || !checked.hasAttribute('data-kind-percent');
+      // Montant en % ou en € TTC : seul le champ choisi est affiché.
+      var mode = form.querySelector('input[name="mode"]:checked');
+      field.querySelectorAll('[data-mode-field]').forEach(function (box) {
+        box.hidden = (mode ? mode.value : 'percent') !== box.getAttribute('data-mode-field');
+      });
     }
     form.addEventListener('change', refresh);
     refresh();

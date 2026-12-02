@@ -546,6 +546,12 @@ button.nav-link { width: 100%; border: 0; background: none; font: inherit; color
 .discount-inputs { display: inline-flex; gap: .375rem; }
 .discount-inputs select { width: auto; min-height: 38px; }
 .discount-inputs input { width: 90px; min-height: 38px; }
+.line-discount { display: flex; gap: .375rem; }
+.mode-choice { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; border: 0; padding: 0; margin: 0 0 .75rem; }
+.mode-choice legend { font-weight: 600; margin-bottom: .5rem; padding: 0; }
+.mode-choice .check { align-items: center; min-height: 44px; }
+.line-discount input { flex: 1 1 auto; min-width: 0; }
+.line-discount select { flex: 0 0 auto; width: auto; }
 
 .sheet-tall { max-height: 88vh; }
 .catalog-list { display: flex; flex-direction: column; gap: .25rem; margin-top: .75rem; max-height: 60vh; overflow-y: auto; }

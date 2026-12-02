@@ -46,7 +46,8 @@ abstract class DocumentRequest extends FormRequest
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
             'lines.*.unit_price' => ['nullable', 'string', 'max:20'],
             'lines.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'lines.*.discount_percent' => ['nullable', 'string', 'max:10'],
+            'lines.*.discount_percent' => ['nullable', 'string', 'max:12'],
+            'lines.*.discount_mode' => ['nullable', 'in:percent,amount'],
             'lines.*.catalog_item_id' => ['nullable', 'integer', 'exists:catalog_items,id'],
         ];
     }
@@ -93,7 +94,11 @@ abstract class DocumentRequest extends FormRequest
                     $validator->errors()->add("lines.$index.unit_price", "Ligne $number : prix invalide (ex. 8 ou 8,50).");
                 }
                 $discount = self::discount($line);
-                if ($discount === null || $discount > 10000) {
+                if (self::discountInEuros($line)) {
+                    if ($discount === null || $discount < 0) {
+                        $validator->errors()->add("lines.$index.discount_percent", "Ligne $number : remise invalide (ex. 50 ou 49,90 €).");
+                    }
+                } elseif ($discount === null || $discount < 0 || $discount > 10000) {
                     $validator->errors()->add("lines.$index.discount_percent", "Ligne $number : remise invalide (0 à 100 %).");
                 }
             }
@@ -151,7 +156,8 @@ abstract class DocumentRequest extends FormRequest
                 'unit' => trim((string) ($line['unit'] ?? '')) ?: null,
                 'unit_price' => self::price($line) ?? 0,
                 'vat_rate' => isset($line['vat_rate']) && $line['vat_rate'] !== '' ? (int) $line['vat_rate'] : $defaultRate,
-                'discount_percent' => self::discount($line) ?? 0,
+                'discount_percent' => self::discountInEuros($line) ? 0 : (self::discount($line) ?? 0),
+                'discount_amount' => self::discountInEuros($line) ? (self::discount($line) ?? 0) : 0,
                 'is_optional' => ! empty($line['is_optional']),
                 'is_offered' => ! empty($line['is_offered']),
                 'catalog_item_id' => ($line['catalog_item_id'] ?? null) ?: null,
@@ -184,12 +190,21 @@ abstract class DocumentRequest extends FormRequest
         return $value === '' ? 0 : Money::parse($value);
     }
 
-    /** Champ vide = pas de remise. */
+    /** Champ vide = pas de remise. Selon le choix de la ligne : % (points de base) ou € (centimes HT). */
     private static function discount(array $line): ?int
     {
         $value = trim((string) ($line['discount_percent'] ?? ''));
+        if ($value === '') {
+            return 0;
+        }
 
-        return $value === '' ? 0 : Percent::parse($value);
+        return self::discountInEuros($line) ? Money::parse($value) : Percent::parse($value);
+    }
+
+    /** Remise de la ligne saisie en euros plutôt qu'en %. */
+    private static function discountInEuros(array $line): bool
+    {
+        return ($line['discount_mode'] ?? 'percent') === 'amount';
     }
 
     private function parsedDiscount(): ?int

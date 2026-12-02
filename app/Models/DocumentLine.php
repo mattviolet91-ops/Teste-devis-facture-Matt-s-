@@ -11,7 +11,7 @@ class DocumentLine extends Model
 
     protected $fillable = [
         'position', 'type', 'title', 'description', 'quantity', 'unit', 'unit_price', 'vat_rate',
-        'discount_percent', 'is_optional', 'is_offered', 'hide_prices', 'total_ht', 'catalog_item_id',
+        'discount_percent', 'discount_amount', 'is_optional', 'is_offered', 'hide_prices', 'total_ht', 'catalog_item_id',
     ];
 
     protected function casts(): array
@@ -21,6 +21,7 @@ class DocumentLine extends Model
             'unit_price' => 'integer',
             'vat_rate' => 'integer',
             'discount_percent' => 'integer',
+            'discount_amount' => 'integer',
             'total_ht' => 'integer',
             'is_optional' => 'boolean',
             'is_offered' => 'boolean',
@@ -52,6 +53,6 @@ class DocumentLine extends Model
     /** Valeurs utilisées par le calculateur. */
     public function toCalculation(): array
     {
-        return $this->only(['type', 'quantity', 'unit_price', 'vat_rate', 'discount_percent', 'is_optional', 'is_offered']);
+        return $this->only(['type', 'quantity', 'unit_price', 'vat_rate', 'discount_percent', 'discount_amount', 'is_optional', 'is_offered']);
     }
 }

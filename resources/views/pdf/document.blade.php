@@ -214,7 +214,7 @@
                         @if ($line->is_offered) Offert
                         @elseif (! $hidePrices) {{ $m($line->total_ht) }}
                         @endif
-                        @if ($line->discount_percent && ! $hidePrices)<br><span class="small muted">remise {{ Percent::format($line->discount_percent) }}</span>@endif
+                        @if ($line->discount_percent && ! $hidePrices)<br><span class="small muted">remise {{ Percent::format($line->discount_percent) }}</span>@elseif ($line->discount_amount && ! $hidePrices)<br><span class="small muted">remise {{ $m($line->discount_amount) }} HT</span>@endif
                     </td>
                 </tr>
             @endif

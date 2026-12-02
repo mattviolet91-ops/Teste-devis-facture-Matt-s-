@@ -296,10 +296,14 @@
       var qty = parseDecimal(field(line, 'quantity').value, 3);
       var price = parseDecimal(field(line, 'unit_price').value, 2, true);
       var discount = parseDecimal(field(line, 'discount_percent').value, 2);
+      var mode = field(line, 'discount_mode');
+      var inEuros = mode && mode.value === 'amount';
       if (qty === null || price === null || discount === null) { totalBox.textContent = 'Saisie invalide'; return; }
 
       var gross = roundDiv(qty * price, 1000);
-      var amount = gross - roundDiv(gross * Math.min(discount, 10000), 10000);
+      // Remise en € HT sur la ligne (jamais plus que la ligne), sinon en %.
+      var amount = inEuros ? (gross > 0 ? gross - Math.min(discount, gross) : gross)
+        : gross - roundDiv(gross * Math.min(discount, 10000), 10000);
       var optionalLine = field(line, 'is_optional').checked;
       var offered = field(line, 'is_offered').checked;
       totalBox.textContent = offered ? 'Offert' : money(amount) + (optionalLine ? ' (option)' : '');

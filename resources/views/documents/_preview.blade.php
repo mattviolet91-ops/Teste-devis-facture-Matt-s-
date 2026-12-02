@@ -80,7 +80,7 @@
                             @if ($line->is_offered) <span class="badge badge-success">Offert</span>
                             @elseif (! $hidePrices) {{ Money::format($line->total_ht) }}
                             @endif
-                            @if ($line->discount_percent && ! $hidePrices)<br><span class="small muted">remise {{ Percent::format($line->discount_percent) }}</span>@endif
+                            @if ($line->discount_percent && ! $hidePrices)<br><span class="small muted">remise {{ Percent::format($line->discount_percent) }}</span>@elseif ($line->discount_amount && ! $hidePrices)<br><span class="small muted">remise {{ Money::format($line->discount_amount) }} HT</span>@endif
                         </td>
                     </tr>
                 @endif

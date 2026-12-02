@@ -24,7 +24,8 @@ final class LineInput
             'unit' => $line->unit,
             'unit_price' => self::money($line->unit_price),
             'vat_rate' => $line->vat_rate,
-            'discount_percent' => $line->discount_percent ? Percent::input($line->discount_percent) : '',
+            'discount_percent' => $line->discount_amount ? self::money($line->discount_amount) : ($line->discount_percent ? Percent::input($line->discount_percent) : ''),
+            'discount_mode' => $line->discount_amount ? 'amount' : 'percent',
             'is_optional' => $line->is_optional,
             'is_offered' => $line->is_offered,
             'hide_prices' => $line->hide_prices,
@@ -53,7 +54,7 @@ final class LineInput
     {
         return [
             'type' => $type, 'title' => '', 'description' => '', 'quantity' => '1', 'unit' => 'forfait',
-            'unit_price' => '', 'vat_rate' => $defaultVatRate, 'discount_percent' => '',
+            'unit_price' => '', 'vat_rate' => $defaultVatRate, 'discount_percent' => '', 'discount_mode' => 'percent',
             'is_optional' => false, 'is_offered' => false, 'hide_prices' => false, 'catalog_item_id' => null,
         ];
     }

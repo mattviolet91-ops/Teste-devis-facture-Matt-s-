@@ -71,13 +71,17 @@ class InvoiceService
      * - deposit / progress : un pourcentage du devis (une ligne par taux de TVA) ;
      * - final : les lignes du devis moins les acomptes et situations déjà facturés.
      */
-    public function createFromQuote(Quote $quote, string $kind, ?int $percent = null): Invoice
+    /**
+     * @param  int|null  $percent  acompte ou situation en % (points de base)
+     * @param  int|null  $amountTtc  acompte ou situation en montant TTC (centimes) — à la place du %
+     */
+    public function createFromQuote(Quote $quote, string $kind, ?int $percent = null, ?int $amountTtc = null): Invoice
     {
         if (! in_array($kind, ['standard', 'deposit', 'progress', 'final'], true)) {
             throw new InvalidArgumentException("Type de facture inconnu : $kind");
         }
 
-        return DB::transaction(function () use ($quote, $kind, $percent) {
+        return DB::transaction(function () use ($quote, $kind, $percent, $amountTtc) {
             $quote->loadMissing('lines');
 
             $invoice = $this->blank($quote->client_id, $quote->worksite_id);
@@ -88,9 +92,11 @@ class InvoiceService
             $invoice->created_by = auth()->id();
 
             if (in_array($kind, ['deposit', 'progress'], true)) {
-                $invoice->percent = $percent;
+                $invoice->percent = $amountTtc === null ? $percent : null;
                 $invoice->save();
-                $this->replaceLines($invoice, $this->percentLines($quote, $kind, (int) $percent));
+                $this->replaceLines($invoice, $amountTtc === null
+                    ? $this->percentLines($quote, $kind, (int) $percent)
+                    : $this->fixedAmountLines($quote, $kind, $amountTtc));
             } else {
                 $lines = $quote->lines->map(fn ($line) => $line->only($line->getFillable()))->all();
                 if ($kind === 'final') {
@@ -311,6 +317,83 @@ class InvoiceService
             'quantity' => 1000,
             'unit' => 'forfait',
             'unit_price' => intdiv($base * $percent + 5000, 10000),
+            'vat_rate' => $rate,
+        ])->values()->all();
+    }
+
+    /**
+     * Lignes d'un acompte ou d'une situation d'un montant TTC choisi : réparti
+     * entre les taux de TVA du devis au prorata de leur montant TTC, pour que
+     * le total de la facture tombe sur le montant (à 1 centime près quand la
+     * TVA ne le permet pas exactement).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function fixedAmountLines(Quote $quote, string $kind, int $amountTtc): array
+    {
+        $totals = $this->breakdown($quote);
+        $franchise = $quote->isFranchise();
+        $bases = $franchise
+            ? [$this->mainRate($quote) => $totals['total_ht']]
+            : array_filter(array_map(fn ($vat) => $vat['base'], $totals['vat']));
+        if ($bases === []) {
+            $bases = [$this->mainRate($quote) => 1];
+        }
+
+        // Part TTC de chaque taux (le dernier prend le reste, pour une somme exacte).
+        $weights = [];
+        foreach ($bases as $rate => $base) {
+            $weights[$rate] = $franchise ? $base : $base + intdiv($base * $rate + 5000, 10000);
+        }
+        $weightTotal = max(1, array_sum($weights));
+        $shares = [];
+        $left = $amountTtc;
+        $rates = array_keys($weights);
+        foreach ($rates as $i => $rate) {
+            $share = $i === count($rates) - 1 ? $left : intdiv($amountTtc * $weights[$rate] + intdiv($weightTotal, 2), $weightTotal);
+            $shares[$rate] = $share;
+            $left -= $share;
+        }
+
+        // Montant HT de chaque taux : TVA arrondie comme sur la facture.
+        $ht = [];
+        foreach ($shares as $rate => $ttc) {
+            $ht[$rate] = $franchise ? $ttc : intdiv($ttc * 10000 + intdiv(10000 + $rate, 2), 10000 + $rate);
+        }
+        if (! $franchise) {
+            $ttcOf = fn (array $values) => array_sum(array_map(fn ($v, $r) => $v + intdiv($v * $r + 5000, 10000), $values, array_keys($values)));
+            // Ajuste d'un ou deux centimes (sur un ou deux taux) pour viser le montant juste ;
+            // quand la TVA ne le permet pas, on reste juste en dessous, jamais au-dessus.
+            $rates = array_keys($ht);
+            $score = fn (array $values) => ($diff = $amountTtc - $ttcOf($values)) >= 0 ? $diff * 2 : -$diff * 2 + 1;
+            $best = $ht;
+            foreach ([0, -1, 1, -2, 2] as $deltaLast) {
+                foreach (count($rates) > 1 ? [0, -1, 1] : [0] as $deltaFirst) {
+                    $try = $ht;
+                    $try[$rates[count($rates) - 1]] += $deltaLast;
+                    $try[$rates[0]] += count($rates) > 1 ? $deltaFirst : 0;
+                    if ($score($try) < $score($best)) {
+                        $best = $try;
+                    }
+                }
+            }
+            $ht = $best;
+        }
+
+        $label = $kind === 'deposit' ? 'Acompte' : 'Situation de travaux';
+        $count = $kind === 'progress' ? $quote->invoices()->where('kind', 'progress')->whereIn('status', Invoice::ISSUED)->count() + 1 : null;
+        $title = $label.($count ? " n° $count" : '').' : '.Money::format($amountTtc)." TTC du devis {$quote->number}";
+
+        return collect($ht)->filter()->map(fn (int $value, int $rate) => [
+            'type' => 'item',
+            'title' => $title.(count($ht) > 1 && ! $franchise ? ' — travaux à '.Percent::format($rate).' de TVA' : ''),
+            'description' => collect([
+                $quote->title,
+                'Montant TTC du devis : '.Money::format($quote->total_ttc),
+            ])->filter()->implode("\n"),
+            'quantity' => 1000,
+            'unit' => 'forfait',
+            'unit_price' => $value,
             'vat_rate' => $rate,
         ])->values()->all();
     }

@@ -15,7 +15,7 @@ namespace App\Services;
 class DocumentCalculator
 {
     /**
-     * @param  list<array{type?: string, quantity?: int, unit_price?: int, vat_rate?: int, discount_percent?: int, is_optional?: bool, is_offered?: bool}>  $lines
+     * @param  list<array{type?: string, quantity?: int, unit_price?: int, vat_rate?: int, discount_percent?: int, discount_amount?: int, is_optional?: bool, is_offered?: bool}>  $lines
      * @return array{
      *     lines: list<int>,
      *     sections: array<int, int>,
@@ -108,6 +108,11 @@ class DocumentCalculator
     {
         $gross = $this->roundDiv((int) ($line['quantity'] ?? 0) * (int) ($line['unit_price'] ?? 0), 1000);
         $discount = $this->roundDiv($gross * (int) ($line['discount_percent'] ?? 0), 10000);
+        // Remise en euros (HT, sur la ligne) : jamais plus que la ligne elle-même.
+        $amount = max(0, (int) ($line['discount_amount'] ?? 0));
+        if ($amount > 0 && $gross > 0) {
+            $discount += min($amount, $gross - $discount);
+        }
 
         return $gross - $discount;
     }

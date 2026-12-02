@@ -46,7 +46,15 @@
                     @endforeach
                 </select>
             </div>
-            <div class="field"><label>Remise %</label><input type="text" inputmode="decimal" name="{{ $n }}[discount_percent]" value="{{ $l['discount_percent'] }}" placeholder="0" aria-label="Remise %" data-calc></div>
+            <div class="field"><label>Remise</label>
+                <span class="line-discount">
+                    <input type="text" inputmode="decimal" name="{{ $n }}[discount_percent]" value="{{ $l['discount_percent'] }}" placeholder="0" aria-label="Remise" data-calc>
+                    <select name="{{ $n }}[discount_mode]" aria-label="Remise en % ou en € HT" data-calc>
+                        <option value="percent" @selected(($l['discount_mode'] ?? 'percent') !== 'amount')>%</option>
+                        <option value="amount" @selected(($l['discount_mode'] ?? 'percent') === 'amount')>€ HT</option>
+                    </select>
+                </span>
+            </div>
         </div>
         <div class="line-flags">
             <label class="check small"><input type="checkbox" name="{{ $n }}[is_optional]" value="1" @checked($l['is_optional']) data-calc> <span>Option (hors total, au choix du client)</span></label>

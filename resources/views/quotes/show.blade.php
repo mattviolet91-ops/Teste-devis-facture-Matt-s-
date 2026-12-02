@@ -259,14 +259,26 @@
                 @endif
                 <fieldset class="choice-list">
                     <legend class="visually-hidden">Type de facture</legend>
-                    <label class="check"><input type="radio" name="kind" value="deposit" @checked(! $hasPartial) data-kind-percent> <span><strong>Acompte</strong><br><span class="small muted">Un pourcentage du devis, à la signature.</span></span></label>
-                    <label class="check"><input type="radio" name="kind" value="progress" data-kind-percent> <span><strong>Situation de travaux</strong><br><span class="small muted">Un pourcentage du devis selon l'avancement.</span></span></label>
+                    <label class="check"><input type="radio" name="kind" value="deposit" @checked(! $hasPartial) data-kind-percent> <span><strong>Acompte</strong><br><span class="small muted">Un pourcentage ou un montant du devis, à la signature.</span></span></label>
+                    <label class="check"><input type="radio" name="kind" value="progress" data-kind-percent> <span><strong>Situation de travaux</strong><br><span class="small muted">Un pourcentage ou un montant du devis, selon l'avancement.</span></span></label>
                     <label class="check"><input type="radio" name="kind" value="final" @checked($hasPartial)> <span><strong>Solde</strong><br><span class="small muted">Le devis complet, moins les acomptes et situations déjà facturés.</span></span></label>
                     <label class="check"><input type="radio" name="kind" value="standard"> <span><strong>Facture complète</strong><br><span class="small muted">Tout le devis en une seule facture.</span></span></label>
                 </fieldset>
-                <div class="field" data-percent-field>
-                    <label for="invoice_percent">Pourcentage à facturer</label>
-                    <input id="invoice_percent" type="text" inputmode="decimal" name="percent" value="{{ \App\Support\Percent::input((int) $settings->get('documents.deposit_percent', 40) * 100) }}">
+                <div data-percent-field>
+                    <fieldset class="mode-choice" data-amount-mode>
+                        <legend>Montant à facturer</legend>
+                        <label class="check"><input type="radio" name="mode" value="percent" @checked(old('mode', 'percent') !== 'amount')> <span>En %</span></label>
+                        <label class="check"><input type="radio" name="mode" value="amount" @checked(old('mode') === 'amount')> <span>En € TTC</span></label>
+                    </fieldset>
+                    <div class="field" data-mode-field="percent">
+                        <label for="invoice_percent">Pourcentage du devis</label>
+                        <input id="invoice_percent" type="text" inputmode="decimal" name="percent" value="{{ old('percent', \App\Support\Percent::input((int) $settings->get('documents.deposit_percent', 40) * 100)) }}">
+                    </div>
+                    <div class="field" data-mode-field="amount">
+                        <label for="invoice_amount">Montant TTC</label>
+                        <input id="invoice_amount" type="text" inputmode="decimal" name="amount" value="{{ old('amount') }}" placeholder="ex. 1500" aria-describedby="invoice_amount_hint">
+                        <p class="hint small muted" id="invoice_amount_hint">Reste à facturer sur ce devis : {{ Money::format(app(\App\Services\InvoiceService::class)->remainingToInvoice($quote)) }}</p>
+                    </div>
                 </div>
                 <div class="form-actions"><button class="btn" type="submit">Préparer la facture</button></div>
             </form>
