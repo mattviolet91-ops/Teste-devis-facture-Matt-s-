@@ -60,5 +60,11 @@
         </div>
     </form>
 
+    @if ($invoice->exists)
+        @include('documents._photos', ['document' => $invoice, 'route' => 'invoices.photos', 'inEditor' => true])
+    @else
+        <p class="muted small">Photos dans le PDF : enregistrez d'abord le brouillon, vous pourrez ensuite les ajouter ici.</p>
+    @endif
+
     @include('documents._editor-assets', $editor)
 @endsection

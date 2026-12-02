@@ -52,5 +52,11 @@
         </div>
     </form>
 
+    @if ($quote->exists)
+        @include('documents._photos', ['document' => $quote, 'route' => 'quotes.photos', 'inEditor' => true])
+    @else
+        <p class="muted small">Photos dans le PDF : enregistrez d'abord le brouillon, vous pourrez ensuite les ajouter ici.</p>
+    @endif
+
     @include('documents._editor-assets', $editor)
 @endsection

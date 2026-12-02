@@ -168,6 +168,30 @@
     refresh();
   });
 
+  // Photos sur la page « Modifier » d'un devis ou d'une facture : l'ajout recharge la page,
+  // donc on demande d'enregistrer d'abord le brouillon s'il a des changements en cours.
+  document.querySelectorAll('[data-editor-photos]').forEach(function (card) {
+    var editor = document.querySelector('form[data-quote-editor]');
+    var warning = card.querySelector('[data-editor-photos-warning]');
+    if (!editor || !warning) { return; }
+    var dirty = false;
+    editor.addEventListener('input', function () { dirty = true; });
+    editor.addEventListener('change', function () { dirty = true; });
+    editor.addEventListener('submit', function () { dirty = false; });
+    function block(event) {
+      if (!dirty) { return; }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.target.type === 'file') { event.target.value = ''; }
+      warning.hidden = false;
+      warning.scrollIntoView({ block: 'center' });
+    }
+    card.addEventListener('click', function (event) {
+      if (event.target.closest('label[for], input[type=file], button[type=submit]')) { block(event); }
+    }, true);
+    card.addEventListener('submit', block, true);
+  });
+
   // Formulaire client : les champs « société » ne concernent que les professionnels.
   document.querySelectorAll('[data-client-type]').forEach(function (group) {
     var form = group.closest('form');

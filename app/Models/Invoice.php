@@ -181,10 +181,14 @@ class Invoice extends Model
         return rtrim((string) config('entreprise.client_url'), '/').'/f/'.$this->public_token;
     }
 
-    /** Photos du PDF modifiables tant que la facture est en brouillon. */
+    /**
+     * Photos du PDF modifiables en brouillon, et aussi sur une facture envoyée : ce
+     * sont des annexes, montants et mentions ne bougent pas. Le PDF est refait et
+     * l'ancien reste archivé. Pas sur un avoir ni sur une facture annulée.
+     */
     public function photosEditable(): bool
     {
-        return $this->isDraft();
+        return $this->isDraft() || (! $this->isCredit() && in_array($this->status, self::ISSUED, true));
     }
 
     public function isDraft(): bool

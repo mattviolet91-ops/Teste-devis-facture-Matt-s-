@@ -9,11 +9,14 @@
     $chosen = $document->photos->pluck('id')->all();
 @endphp
 @if ($document->photosEditable())
-    <div class="card" id="photos">
+    <div class="card" id="photos" @if ($inEditor ?? false) data-editor-photos @endif>
         <div class="card-head">
             <h2>Photos dans le PDF</h2>
             <span class="muted small">{{ count($chosen) }} photo(s) en annexe</span>
         </div>
+        @if ($inEditor ?? false)
+            <p class="alert alert-info small" data-editor-photos-warning hidden role="alert">Vous avez des modifications non enregistrées : appuyez d'abord sur « Enregistrer le brouillon », puis ajoutez les photos.</p>
+        @endif
         <p class="small muted" style="margin-top:0">Astuce : les photos « Avant » et « Après » (ou « Problème » et « Réparation ») sont présentées côte à côte dans le PDF, dans l'ordre.</p>
         @error('photos')<div class="alert alert-error">{{ $message }}</div>@enderror
         @error('photos.*')<div class="alert alert-error">{{ $message }}</div>@enderror
@@ -58,7 +61,7 @@
             </form>
         @endif
         @if (! $document->isDraft())
-            <p class="small muted">{{ $isReport ? 'Le rapport (PDF et lien client) est toujours à jour avec les photos cochées.' : 'Le PDF envoyé au client est mis à jour avec les photos.' }}</p>
+            <p class="small muted">{{ $isReport ? 'Le rapport (PDF et lien client) est toujours à jour avec les photos cochées.' : ($isQuote ? 'Le PDF envoyé au client est mis à jour avec les photos.' : 'Le PDF et le lien du client sont mis à jour avec les photos. Les montants ne changent pas, et la version précédente du PDF reste archivée.') }}</p>
         @endif
     </div>
     <script src="{{ asset('js/photos.js') }}?v={{ filemtime(public_path('js/photos.js')) }}" defer></script>

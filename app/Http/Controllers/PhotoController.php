@@ -211,7 +211,10 @@ class PhotoController extends Controller
     /** Devis envoyé mais pas encore accepté : son PDF est refait avec les photos. */
     private function refreeze(Quote|Invoice|Report $document): void
     {
-        if (! $document instanceof Report && ! $document->isDraft()) {
+        if ($document instanceof Invoice) {
+            // Facture envoyée : nouvelle version du PDF, la précédente reste archivée.
+            app(PdfService::class)->regenerate($document);
+        } elseif ($document instanceof Quote && ! $document->isDraft()) {
             app(PdfService::class)->freeze($document->fresh());
         }
     }
