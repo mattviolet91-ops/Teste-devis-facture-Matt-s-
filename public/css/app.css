@@ -953,3 +953,18 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .more-actions[open] > summary::after { content: '▴'; }
 .more-panel { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .more-panel form { display: contents; }
+
+/* Métré */
+.measure-row { border: 1px solid var(--border); border-radius: 12px; padding: .75rem; margin: 0 0 .75rem; }
+.measure-row legend { padding: 0 .375rem; }
+.measure-row [hidden] { display: none !important; }
+.material-group { border: 0; padding: 0; margin: 0 0 1rem; }
+.material-group legend { font-weight: 700; margin-bottom: .5rem; padding: 0; }
+.material-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem 1rem; padding: .375rem 0; border-bottom: 1px solid var(--border); }
+.material-choice .check { flex: 1 1 16rem; align-items: center; }
+.material-choice .coats { display: inline-flex; align-items: center; gap: .375rem; }
+.material-choice .coats input { width: 4rem; min-height: 38px; }
+.measure-subtitle { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+.measure-detail { margin-top: .75rem; }
+.measure-detail summary { cursor: pointer; font-weight: 600; padding: .625rem 0; }
+.measure-materials strong { text-align: right; }

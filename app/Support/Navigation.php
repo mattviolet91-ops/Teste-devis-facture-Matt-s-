@@ -24,6 +24,7 @@ final class Navigation
         'entretiens' => ['Entretiens', 'tool', 'maintenance.index', ['maintenance.*']],
         'statistiques' => ['Stats', 'chart', 'statistics', ['statistics']],
         'prestations' => ['Prestations', 'book', 'catalog.index', ['catalog.*']],
+        'metres' => ['Métrés', 'ruler', 'measurements.index', ['measurements.*']],
         'emails' => ['Emails', 'mail', 'emails.index', ['emails.*']],
         'avis' => ['Avis', 'check', 'reviews.index', ['reviews.*']],
         'recherche' => ['Recherche', 'search', 'search', ['search']],

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Attachment;
 use App\Models\Intervention;
 use App\Models\Invoice;
+use App\Models\Measurement;
 use App\Models\Quote;
 use App\Models\User;
 use Closure;
@@ -25,7 +26,7 @@ class RestrictByRole
     public const COMMERCIAL_ALLOWED = [
         'dashboard', 'search', 'guide', 'logout', 'documents', 'pdf.view', 'branding.image',
         'clients.*', 'worksites.*', 'quotes.*', 'invoices.*', 'planning.*', 'requests.*', 'photos.*', 'attachments.*',
-        'maintenance.*', 'reports.*', 'emails.*', 'catalog.index', 'push.*', 'offline.*',
+        'maintenance.*', 'reports.*', 'emails.*', 'catalog.index', 'push.*', 'offline.*', 'measurements.*',
         'settings.account', 'settings.account.*',
     ];
 
@@ -55,7 +56,7 @@ class RestrictByRole
         if ($user->role === 'commercial') {
             foreach ((array) $request->route()?->parameters() as $value) {
                 $item = match (true) {
-                    $value instanceof Quote, $value instanceof Invoice, $value instanceof Intervention => $value,
+                    $value instanceof Quote, $value instanceof Invoice, $value instanceof Intervention, $value instanceof Measurement => $value,
                     $value instanceof Attachment => $value->quote ?? $value->invoice,
                     default => null,
                 };

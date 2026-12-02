@@ -15,6 +15,7 @@
         ['statistiques', 'Statistiques', 'chart', route('statistics')],
         ['photos', 'Photos', 'camera', route('photos.index')],
         ['prestations', 'Prestations', 'book', route('catalog.index')],
+        ['metres', 'Métrés', 'ruler', route('measurements.index')],
         ['emails', 'Emails', 'mail', route('emails.index')],
     ];
     // Compte commercial : uniquement les pages qu'il peut ouvrir.
@@ -35,6 +36,7 @@
         'statistiques' => request()->routeIs('statistics'),
         'entretiens' => request()->routeIs('maintenance.*'),
         'planning' => request()->routeIs('planning.*'),
+        'metres' => request()->routeIs('measurements.*'),
         default => false,
     };
 @endphp
@@ -130,6 +132,7 @@
             @if ($user->canOpen('invoices.create'))<a class="sheet-item" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> Facture</a>@endif
             <a class="sheet-item" href="{{ route('clients.create') }}"><x-icon name="users" /> Client</a>
             <a class="sheet-item" href="{{ route('photos.index') }}"><x-icon name="camera" /> Photo</a>
+            <a class="sheet-item" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> Métré</a>
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('payments.index') }}"><x-icon name="wallet" /> Paiement</a>@endif
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('expenses.create') }}"><x-icon name="cart" /> Frais</a>@endif
             <a class="sheet-item" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> Rendez-vous</a>
@@ -146,7 +149,7 @@
             // 6 raccourcis principaux (hors ceux déjà dans la barre du bas), le reste dans « Autres ».
             $inBar = \App\Support\Navigation::bottom();
             $coveredByDocuments = in_array('documents', $inBar, true) ? ['devis', 'factures', 'demandes'] : [];
-            $priority = ['planning', 'paiements', 'relances', 'photos', 'statistiques', 'entretiens', 'frais', 'avis', 'demandes', 'devis', 'factures', 'clients', 'prestations', 'emails'];
+            $priority = ['planning', 'paiements', 'relances', 'photos', 'metres', 'statistiques', 'entretiens', 'frais', 'avis', 'demandes', 'devis', 'factures', 'clients', 'prestations', 'emails'];
             $available = array_values(array_filter($priority, fn ($k) => ! in_array($k, $inBar, true) && ! in_array($k, $coveredByDocuments, true)
                 && $user->canOpen(\App\Support\Navigation::ITEMS[$k][2])));
             $main = array_slice($available, 0, 6);

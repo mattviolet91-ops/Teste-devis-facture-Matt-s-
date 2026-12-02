@@ -15,6 +15,7 @@ use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\GuideController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\MaintenanceController;
+use App\Http\Controllers\MeasurementController;
 use App\Http\Controllers\MyposNotificationController;
 use App\Http\Controllers\OfflineController;
 use App\Http\Controllers\PaymentController;
@@ -271,6 +272,11 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::delete('/paiements/{payment}', [PaymentController::class, 'destroy'])->whereNumber('payment')->name('payments.destroy');
     Route::post('/paiements/{payment}/rattacher', [PaymentController::class, 'attach'])->whereNumber('payment')->name('payments.attach');
 
+    // Métré et calcul des matériaux.
+    Route::post('/metres/apercu', [MeasurementController::class, 'preview'])->middleware('throttle:120,1')->name('measurements.preview');
+    Route::post('/metres/{measurement}/devis', [MeasurementController::class, 'toQuote'])->whereNumber('measurement')->name('measurements.quote');
+    Route::resource('metres', MeasurementController::class)->parameters(['metres' => 'measurement'])->names('measurements')->whereNumber('measurement');
+
     Route::get('/photos', [PhotoController::class, 'index'])->name('photos.index');
     Route::get('/chantiers/{worksite}/photos', [PhotoController::class, 'worksite'])->whereNumber('worksite')->name('photos.worksite');
     Route::post('/chantiers/{worksite}/photos', [PhotoController::class, 'store'])->whereNumber('worksite')->middleware('throttle:60,1')->name('photos.store');
@@ -366,6 +372,10 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 
         Route::get('/numerotation', [Settings\NumberingController::class, 'edit'])->name('numbering');
         Route::put('/numerotation', [Settings\NumberingController::class, 'update']);
+
+        Route::get('/materiaux', [Settings\MaterialsController::class, 'edit'])->name('materials');
+        Route::put('/materiaux', [Settings\MaterialsController::class, 'update']);
+        Route::post('/materiaux/reinitialiser', [Settings\MaterialsController::class, 'reset'])->name('materials.reset');
 
         Route::get('/textes', [Settings\TextTemplateController::class, 'edit'])->name('texts');
         Route::post('/textes', [Settings\TextTemplateController::class, 'store'])->name('texts.store');
