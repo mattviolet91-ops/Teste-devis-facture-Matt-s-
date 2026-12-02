@@ -16,7 +16,7 @@
 
     <div class="quick-actions">
         @if ($phone)<a class="quick-action" href="tel:{{ $phone }}"><x-icon name="phone" /> Appeler</a>
-            <a class="quick-action" href="sms:{{ $phone }}"><x-icon name="message" /> SMS</a>@endif
+            <a class="quick-action" href="sms:{{ $phone }}"><x-icon name="sms" /> SMS</a>@endif
         <a class="quick-action" href="{{ route('planning.create', ['type' => 'rdv', 'client' => $client->id]) }}"><x-icon name="calendar" /> Rendez-vous</a>
         <a class="quick-action" href="{{ route('quotes.create', ['client' => $client->id]) }}"><x-icon name="file" /> Faire le devis</a>
     </div>

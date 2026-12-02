@@ -36,7 +36,7 @@
             <div class="visually-hidden" aria-hidden="true"><label>Ne pas remplir <input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></div>
             <label class="check"><input type="checkbox" name="agree" value="1" required @checked(old('agree'))>
                 <span>J'accepte les <a href="{{ route('portal.cgv') }}" target="_blank" rel="noopener">conditions générales de vente</a> et la <a href="{{ route('portal.refunds') }}" target="_blank" rel="noopener">politique de remboursement et d'annulation</a>.</span></label>
-            <div><button class="btn" type="submit"><x-icon name="wallet" /> Continuer vers le paiement sécurisé</button></div>
+            <div><button class="btn" type="submit"><x-icon name="card" /> Continuer vers le paiement sécurisé</button></div>
             <p class="small muted" style="margin:0">Vous avez signé un devis à votre domicile il y a moins de 7 jours ? La loi prévoit un délai de 7 jours avant tout paiement : attendez notre facture.</p>
         </form>
     @endunless

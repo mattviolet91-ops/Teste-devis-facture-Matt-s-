@@ -12,21 +12,21 @@ final class Navigation
         'dashboard' => ['Accueil', 'home', 'dashboard', ['dashboard']],
         'clients' => ['Clients', 'users', 'clients.index', ['clients.*', 'worksites.*']],
         // Devis et factures réunis : un sélecteur en haut de la page permet de passer de l'un à l'autre.
-        'documents' => ['Documents', 'file', 'documents', ['documents', 'quotes.*', 'invoices.*', 'requests.*']],
-        'devis' => ['Devis', 'file', 'quotes.index', ['quotes.*']],
+        'documents' => ['Documents', 'files', 'documents', ['documents', 'quotes.*', 'invoices.*', 'requests.*']],
+        'devis' => ['Devis', 'quote', 'quotes.index', ['quotes.*']],
         'factures' => ['Factures', 'receipt', 'invoices.index', ['invoices.*']],
         'planning' => ['Planning', 'calendar', 'planning.index', ['planning.*']],
-        'demandes' => ['Demandes', 'mail', 'requests.index', ['requests.*']],
+        'demandes' => ['Demandes', 'inbox', 'requests.index', ['requests.*']],
         'paiements' => ['Paiements', 'wallet', 'payments.index', ['payments.*']],
         'frais' => ['Frais', 'cart', 'expenses.index', ['expenses.*']],
-        'relances' => ['Relances', 'send', 'reminders.index', ['reminders.*']],
+        'relances' => ['Relances', 'bell', 'reminders.index', ['reminders.*']],
         'photos' => ['Photos', 'camera', 'photos.index', ['photos.*']],
         'entretiens' => ['Entretiens', 'tool', 'maintenance.index', ['maintenance.*']],
         'statistiques' => ['Stats', 'chart', 'statistics', ['statistics']],
         'prestations' => ['Prestations', 'book', 'catalog.index', ['catalog.*']],
         'metres' => ['Métrés', 'ruler', 'measurements.index', ['measurements.*']],
         'emails' => ['Emails', 'mail', 'emails.index', ['emails.*']],
-        'avis' => ['Avis', 'check', 'reviews.index', ['reviews.*']],
+        'avis' => ['Avis', 'star', 'reviews.index', ['reviews.*']],
         'recherche' => ['Recherche', 'search', 'search', ['search']],
     ];
 
@@ -40,15 +40,15 @@ final class Navigation
         'activity' => 'Activité de la période',
         'todo' => 'À faire (factures en retard, devis sans réponse)',
         'planning' => 'Prochains rendez-vous et chantiers',
-        'shortcuts' => 'Raccourcis (nouveau devis, rendez-vous…)',
+        'shortcuts' => 'Raccourcis (nouveau devis, métré, photo, rendez-vous…)',
         'payments' => 'Derniers paiements',
         'tip' => 'Astuce du jour (une fonction de l\'application à découvrir)',
     ];
 
-    public const DEFAULT_HOME = ['today', 'requests', 'kpis', 'planning', 'todo', 'activity', 'payments', 'tip'];
+    public const DEFAULT_HOME = ['today', 'shortcuts', 'requests', 'kpis', 'planning', 'todo', 'activity', 'payments', 'tip'];
 
     /** Blocs de l'accueil visibles par un commercial (pas de montants encaissés ni de CA). */
-    public const COMMERCIAL_HOME = ['today', 'requests', 'planning', 'shortcuts', 'todo', 'tip'];
+    public const COMMERCIAL_HOME = ['today', 'shortcuts', 'requests', 'planning', 'todo', 'tip'];
 
     /** @return list<string> */
     public static function bottom(): array

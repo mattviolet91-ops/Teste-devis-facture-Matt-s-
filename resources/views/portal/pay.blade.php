@@ -14,7 +14,7 @@
             @foreach ($form['fields'] as $name => $value)
                 <input type="hidden" name="{{ $name }}" value="{{ $value }}">
             @endforeach
-            <button class="btn" type="submit"><x-icon name="wallet" /> Continuer vers le paiement</button>
+            <button class="btn" type="submit"><x-icon name="card" /> Continuer vers le paiement</button>
         </form>
     </div>
     <script src="{{ asset('js/autosubmit.js') }}?v={{ filemtime(public_path('js/autosubmit.js')) }}" defer></script>

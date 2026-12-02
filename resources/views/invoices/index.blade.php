@@ -36,14 +36,16 @@
                 <li class="swipe" @if ($open) data-swipe @endif>
                     @if ($open)
                         <div class="swipe-actions">
-                            <a class="swipe-action swipe-ok" href="{{ route('invoices.show', ['invoice' => $invoice, 'encaisser' => 1]) }}#paiements" tabindex="-1"><x-icon name="wallet" /> Encaisser</a>
-                            <a class="swipe-action" href="{{ route('reminders.show', $invoice) }}" tabindex="-1"><x-icon name="send" /> Relancer</a>
+                            <a class="swipe-action swipe-ok" href="{{ route('invoices.show', ['invoice' => $invoice, 'encaisser' => 1]) }}#paiements" tabindex="-1"><x-icon name="euro" /> Encaisser</a>
+                            <a class="swipe-action" href="{{ route('reminders.show', $invoice) }}" tabindex="-1"><x-icon name="bell" /> Relancer</a>
                         </div>
                     @endif
                     <a class="list-item swipe-content" href="{{ route('invoices.show', $invoice) }}">
+                        <x-avatar :client="$invoice->client" />
                         <span class="list-main">
-                            <strong>{{ $invoice->displayNumber() }} · {{ $invoice->client?->displayName() }}</strong> @if (auth()->user()->isAdmin() && $invoice->creator && ! $invoice->creator->isAdmin())<span class="badge">{{ $invoice->creator->name }}</span>@endif
-                            <span class="muted small">{{ $invoice->kindLabel() }}{{ $invoice->title ? ' · '.$invoice->title : '' }} · {{ ($invoice->issue_date ?? $invoice->updated_at)->format('d/m/Y') }}</span>
+                            <strong>{{ $invoice->client?->displayName() ?? 'Sans client' }}</strong>
+                            <span class="muted small">{{ $invoice->displayNumber() }} · {{ $invoice->kindLabel() }}{{ $invoice->title ? ' · '.$invoice->title : '' }} · {{ ($invoice->issue_date ?? $invoice->updated_at)->format('d/m/Y') }}</span>
+                            @if (auth()->user()->isAdmin() && $invoice->creator && ! $invoice->creator->isAdmin())<span class="badge list-badge">{{ $invoice->creator->name }}</span>@endif
                         </span>
                         <span class="list-meta">
                             <strong class="amount">{{ $invoice->isCredit() ? '− ' : '' }}{{ Money::format($invoice->total_ttc) }}</strong>

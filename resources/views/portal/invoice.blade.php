@@ -8,13 +8,13 @@
             <h1>{{ $invoice->kindLabel() }} {{ $invoice->number }}</h1>
             <p>{{ Money::format($invoice->total_ttc) }}@if (! $invoice->isCredit()) — {{ $invoice->legalPaymentFrom() ? 'payable à partir du '.$invoice->legalPaymentFrom()->format('d/m/Y') : ($invoice->due_days === 0 ? 'payable à réception' : 'à régler avant le '.$invoice->due_date?->format('d/m/Y')) }}@endif</p>
         </div>
-        <a class="btn" href="{{ route('portal.invoice.pdf', $invoice->public_token) }}" target="_blank" rel="noopener"><x-icon name="file" /> Télécharger le PDF</a>
+        <a class="btn" href="{{ route('portal.invoice.pdf', $invoice->public_token) }}" target="_blank" rel="noopener"><x-icon name="pdf" /> Télécharger le PDF</a>
     </div>
 
     @if ($invoice->status === 'cancelled')
         <div class="card portal-status"><h2>Facture annulée</h2><p>Cette facture a été annulée et remplacée. Utilisez le lien reçu avec la nouvelle facture.</p></div>
     @elseif ($invoice->status === 'paid')
-        <div class="card portal-status portal-ok"><h2><x-icon name="check" /> Facture réglée</h2><p>Merci pour votre règlement.</p></div>
+        <div class="card portal-status portal-ok"><h2><x-icon name="check-circle" /> Facture réglée</h2><p>Merci pour votre règlement.</p></div>
     @endif
 
     @if ($invoice->acceptsPayments() && $invoice->paymentWaitUntil())
@@ -28,7 +28,7 @@
         <div class="card portal-pay">
             <h2>Payer par carte bancaire</h2>
             <p>Reste à régler : <strong>{{ Money::format($invoice->balance()) }}</strong>. Paiement sécurisé chez notre prestataire de paiement.</p>
-            <a class="btn" href="{{ $cardUrl }}"><x-icon name="wallet" /> Payer {{ Money::format($invoice->balance()) }} par carte</a>
+            <a class="btn" href="{{ $cardUrl }}"><x-icon name="card" /> Payer {{ Money::format($invoice->balance()) }} par carte</a>
             @if ($invoice->balance() > \App\Services\MyposGateway::MIN_PARTIAL)
                 <details style="margin-top:.75rem" @if ($errors->has('montant')) open @endif>
                     <summary>Payer une partie seulement</summary>
@@ -40,7 +40,7 @@
                             <span class="hint">Entre {{ Money::format(\App\Services\MyposGateway::MIN_PARTIAL) }} et {{ Money::format($invoice->balance()) }}. Le reste pourra être réglé plus tard.</span>
                             @error('montant')<span class="error">{{ $message }}</span>@enderror
                         </div>
-                        <div><button class="btn btn-secondary" type="submit"><x-icon name="wallet" /> Payer ce montant par carte</button></div>
+                        <div><button class="btn btn-secondary" type="submit"><x-icon name="card" /> Payer ce montant par carte</button></div>
                     </form>
                 </details>
             @endif

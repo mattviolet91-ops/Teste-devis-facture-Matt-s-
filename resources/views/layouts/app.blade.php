@@ -4,12 +4,12 @@
     $nav = [
         ['dashboard', 'Accueil', 'home', route('dashboard')],
         ['clients', 'Clients', 'users', route('clients.index')],
-        ['devis', 'Devis', 'file', route('quotes.index')],
-        ['demandes', 'Demandes', 'mail', route('requests.index')],
+        ['devis', 'Devis', 'quote', route('quotes.index')],
+        ['demandes', 'Demandes', 'inbox', route('requests.index')],
         ['factures', 'Factures', 'receipt', route('invoices.index')],
         ['paiements', 'Paiements', 'wallet', route('payments.index')],
         ['frais', 'Frais', 'cart', route('expenses.index')],
-        ['relances', 'Relances', 'send', route('reminders.index')],
+        ['relances', 'Relances', 'bell', route('reminders.index')],
         ['planning', 'Planning', 'calendar', route('planning.index')],
         ['entretiens', 'Entretiens', 'tool', route('maintenance.index')],
         ['statistiques', 'Statistiques', 'chart', route('statistics')],
@@ -128,15 +128,15 @@
             <button class="icon-btn" type="button" data-close-sheet><x-icon name="x" /><span class="visually-hidden">Fermer</span></button>
         </div>
         <div class="sheet-grid">
-            <a class="sheet-item" href="{{ route('quotes.create') }}"><x-icon name="file" /> Devis</a>
+            <a class="sheet-item" href="{{ route('quotes.create') }}"><x-icon name="quote" /> Devis</a>
             @if ($user->canOpen('invoices.create'))<a class="sheet-item" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> Facture</a>@endif
             <a class="sheet-item" href="{{ route('clients.create') }}"><x-icon name="users" /> Client</a>
             <a class="sheet-item" href="{{ route('photos.index') }}"><x-icon name="camera" /> Photo</a>
             <a class="sheet-item" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> Métré</a>
-            @if ($user->isAdmin())<a class="sheet-item" href="{{ route('payments.index') }}"><x-icon name="wallet" /> Paiement</a>@endif
+            @if ($user->isAdmin())<a class="sheet-item" href="{{ route('payments.index') }}"><x-icon name="euro" /> Paiement</a>@endif
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('expenses.create') }}"><x-icon name="cart" /> Frais</a>@endif
             <a class="sheet-item" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> Rendez-vous</a>
-            <a class="sheet-item" href="{{ route('attachments.sign.create') }}"><x-icon name="pen" /> Document à signer</a>
+            <a class="sheet-item" href="{{ route('attachments.sign.create') }}"><x-icon name="signature" /> Document à signer</a>
         </div>
     </dialog>
 
@@ -169,7 +169,7 @@
                     <a href="{{ route($route) }}"><x-icon :name="$icon" /> {{ $key === 'avis' ? 'Avis Google' : $label }}</a>
                 @endforeach
                 @if ($user->isAdmin())
-                    <a href="{{ route('archives.index') }}"><x-icon name="file" /> Archives Wix</a>
+                    <a href="{{ route('archives.index') }}"><x-icon name="archive" /> Archives Wix</a>
                     <a href="{{ route('trash.index') }}"><x-icon name="trash" /> Corbeille</a>
                 @endif
             </div>
@@ -177,7 +177,7 @@
         <div class="pref-toggles" role="group" aria-label="Affichage sur ce téléphone">
             <button class="pref-toggle" type="button" data-pref-toggle="big" aria-pressed="false"><span class="pref-switch" aria-hidden="true"></span> Grands boutons</button>
         </div>
-        <label class="nav-pref" for="nav-pref"><x-icon name="map" /> GPS
+        <label class="nav-pref" for="nav-pref"><x-icon name="navigation" /> GPS
             <select id="nav-pref" data-nav-pref>
                 <option value="">Demander à chaque fois</option>
                 <option value="apple">Apple Plans</option>
@@ -201,9 +201,9 @@
         </div>
         <p class="muted small" data-nav-address></p>
         <div class="nav-apps">
-            <button class="btn btn-secondary" type="button" data-nav-app="apple"><x-icon name="map" /> Apple Plans</button>
-            <button class="btn btn-secondary" type="button" data-nav-app="waze"><x-icon name="map" /> Waze</button>
-            <button class="btn btn-secondary" type="button" data-nav-app="google"><x-icon name="map" /> Google Maps</button>
+            <button class="btn btn-secondary" type="button" data-nav-app="apple"><x-icon name="navigation" /> Apple Plans</button>
+            <button class="btn btn-secondary" type="button" data-nav-app="waze"><x-icon name="navigation" /> Waze</button>
+            <button class="btn btn-secondary" type="button" data-nav-app="google"><x-icon name="navigation" /> Google Maps</button>
         </div>
         <label class="check" style="margin-top:.75rem"><input type="checkbox" data-nav-remember> <span>Toujours utiliser cette application sur ce téléphone</span></label>
         <p class="muted small" style="margin-bottom:0">Modifiable ensuite dans le menu Plus.</p>

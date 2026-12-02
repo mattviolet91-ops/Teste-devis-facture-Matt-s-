@@ -15,7 +15,7 @@
         <p class="small">Dernier téléchargement : <strong>{{ $lastDownload ? \Illuminate\Support\Carbon::parse($lastDownload)->format('d/m/Y à H:i') : 'jamais' }}</strong></p>
         <form method="POST" action="{{ route('settings.backups.create') }}" data-download>
             @csrf
-            <button class="btn" type="submit"><x-icon name="shield" /> Télécharger ma sauvegarde complète</button>
+            <button class="btn" type="submit"><x-icon name="download" /> Télécharger ma sauvegarde complète</button>
         </form>
         <p class="small muted" style="margin-bottom:0">Le fichier contient les données personnelles de vos clients : gardez-le en lieu sûr et ne le partagez pas.</p>
     </div>

@@ -69,7 +69,7 @@
                 :hint="$canEmail ? 'Laissez vide pour envoyer le lien vous-même par WhatsApp ou SMS à l\'étape suivante.' : 'L\'envoi des emails n\'est pas configuré : vous pourrez envoyer le lien par WhatsApp ou SMS à l\'étape suivante.'" />
         </div>
 
-        <div class="form-actions"><button class="btn" type="submit"><x-icon name="pen" /> Continuer</button>
+        <div class="form-actions"><button class="btn" type="submit"><x-icon name="signature" /> Continuer</button>
             <a class="btn btn-secondary" href="{{ url()->previous() }}">Annuler</a></div>
     </form>
 

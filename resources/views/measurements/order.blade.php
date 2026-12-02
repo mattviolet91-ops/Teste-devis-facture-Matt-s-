@@ -11,7 +11,7 @@
     </div>
 
     <div class="action-bar" data-order-page>
-        <a class="btn" href="{{ \App\Http\Controllers\PdfViewerController::link(route('measurements.order.pdf', $measurement), 'Matériaux — '.$measurement->title) }}"><x-icon name="file" /> PDF</a>
+        <a class="btn" href="{{ \App\Http\Controllers\PdfViewerController::link(route('measurements.order.pdf', $measurement), 'Matériaux — '.$measurement->title) }}"><x-icon name="pdf" /> PDF</a>
         <button class="btn btn-secondary" type="button" data-order-copy><x-icon name="copy" /> Copier la liste</button>
         <button class="btn btn-secondary" type="button" data-order-share hidden><x-icon name="send" /> Partager</button>
     </div>

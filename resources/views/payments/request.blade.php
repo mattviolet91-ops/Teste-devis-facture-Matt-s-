@@ -21,7 +21,7 @@
 
     @if ($request->status === 'paid')
         <div class="card portal-status portal-ok">
-            <h2><x-icon name="check" /> Payé par carte le {{ $request->paid_at->format('d/m/Y à H:i') }}</h2>
+            <h2><x-icon name="check-circle" /> Payé par carte le {{ $request->paid_at->format('d/m/Y à H:i') }}</h2>
             @if ($payment?->invoice)
                 <p>Paiement enregistré sur la {{ mb_strtolower($payment->invoice->kindLabel()) }} <a href="{{ route('invoices.show', $payment->invoice) }}#paiements">{{ $payment->invoice->number }}</a>.</p>
             @elseif ($payment)
@@ -44,9 +44,9 @@
             </div>
             <p class="small muted">Envoyez le lien, ou ouvrez-le sur votre téléphone pour que le client paie sur place. {{ $request->invoice ? 'Le paiement est enregistré sur la facture '.$request->invoice->number.' dès que myPOS le confirme.' : 'Dès que myPOS confirme le paiement, il est enregistré « à rattacher » : vous le raccordez ensuite à une facture.' }}</p>
             <div class="chips chips-wrap">
-                <a class="btn btn-sm" href="{{ $url }}" target="_blank" rel="noopener"><x-icon name="wallet" /> Payer sur ce téléphone</a>
-                <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="message" /> WhatsApp</a>
-                <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+                <a class="btn btn-sm" href="{{ $url }}" target="_blank" rel="noopener"><x-icon name="card" /> Payer sur ce téléphone</a>
+                <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="whatsapp" /> WhatsApp</a>
+                <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
                 <button class="chip" type="button" data-share-to="copy"><x-icon name="copy" /> Copier le message</button>
             </div>
             <div class="field" style="margin-top:.75rem">

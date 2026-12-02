@@ -27,6 +27,7 @@
     <div class="page-head">
         <div>
             <h1>{{ $invoice->kindLabel() }} {{ $invoice->displayNumber() }}</h1>
+            <p class="doc-amount"><strong>{{ $invoice->isCredit() ? '− ' : '' }}{{ \App\Support\Money::format($invoice->total_ttc) }}</strong> <span class="muted">{{ $invoice->isFranchise() ? '' : 'TTC' }}@if (! $invoice->isCredit() && ! $invoice->isDraft() && $invoice->balance() > 0 && $invoice->balance() < $invoice->total_ttc){{ $invoice->isFranchise() ? '' : ' · ' }}reste {{ \App\Support\Money::format($invoice->balance()) }}@endif</span></p>
             <p>
                 @include('invoices._status')
                 @if ($invoice->client)
@@ -62,15 +63,15 @@
         @if ($invoice->status !== 'cancelled' && ($problems ?? []) === [])
             <a class="btn" href="{{ route('emails.create', ['facture' => $invoice->id]) }}"><x-icon name="mail" /> Envoyer par email</a>
         @endif
-        <a class="btn btn-secondary" href="{{ \App\Http\Controllers\PdfViewerController::link(route('invoices.pdf', $invoice), $invoice->kindLabel().' '.$invoice->displayNumber()) }}"><x-icon name="file" /> PDF</a>
+        <a class="btn btn-secondary" href="{{ \App\Http\Controllers\PdfViewerController::link(route('invoices.pdf', $invoice), $invoice->kindLabel().' '.$invoice->displayNumber()) }}"><x-icon name="pdf" /> PDF</a>
         @unless ($invoice->isDraft())
             <form method="POST" action="{{ route('invoices.pdf.refresh', $invoice) }}">
                 @csrf
-                <button class="btn btn-secondary" type="submit"><x-icon name="file" /> Mettre à jour le PDF</button>
+                <button class="btn btn-secondary" type="submit"><x-icon name="pdf" /> Mettre à jour le PDF</button>
             </form>
         @endunless
         @if ($invoice->isDraft() && ! $invoice->isCredit())
-            <a class="btn" href="{{ route('invoices.edit', $invoice) }}"><x-icon name="file" /> Modifier</a>
+            <a class="btn" href="{{ route('invoices.edit', $invoice) }}"><x-icon name="edit" /> Modifier</a>
             <form method="POST" action="{{ route('invoices.send', $invoice) }}" data-confirm="Marquer cette facture comme envoyée ? Elle recevra son numéro définitif et ne sera plus modifiable directement.">
                 @csrf
                 <button class="btn btn-secondary" type="submit"><x-icon name="send" /> Marquer comme envoyée</button>
@@ -88,13 +89,13 @@
         @if ($invoice->status === 'paid' && $invoice->client && $settings->get('reviews.google_url') && auth()->user()->canOpen('reviews.store'))
             <form method="POST" action="{{ route('reviews.store', $invoice) }}">
                 @csrf
-                <button class="btn btn-secondary" type="submit"><x-icon name="check" /> Demander un avis Google</button>
+                <button class="btn btn-secondary" type="submit"><x-icon name="star" /> Demander un avis Google</button>
             </form>
         @endif
         @if ($invoice->isCorrectable() && auth()->user()->canOpen('invoices.correct'))
             <form method="POST" action="{{ route('invoices.correct', $invoice) }}" data-confirm="Modifier cette facture ? Un avoir sera émis pour l'annuler (obligation légale) et une copie modifiable sera préparée ; elle recevra un nouveau numéro à l'envoi.">
                 @csrf
-                <button class="btn" type="submit"><x-icon name="file" /> Modifier</button>
+                <button class="btn" type="submit"><x-icon name="edit" /> Modifier</button>
             </form>
         @endif
         @if ($invoice->isCancellable() && auth()->user()->canOpen('invoices.cancel'))
@@ -148,7 +149,7 @@
 
     @if ($invoice->internal_notes)
         <div class="card">
-            <h2>Notes internes</h2>
+            <h2><x-icon name="lock" class="card-title-icon" /> Notes internes</h2>
             <p class="pre-line" style="margin:0">{{ $invoice->internal_notes }}</p>
         </div>
     @endif
@@ -194,11 +195,11 @@
             $invoice->isCredit() || $invoice->status === 'cancelled' => [],
             $invoice->isDraft() => [
                 ['Envoyer', 'mail', route('emails.create', ['facture' => $invoice->id]), null],
-                ['Modifier', 'file', route('invoices.edit', $invoice), null],
+                ['Modifier', 'edit', route('invoices.edit', $invoice), null],
             ],
             in_array($invoice->status, \App\Models\Invoice::OPEN, true) && auth()->user()->canOpen('payments.store') => [
                 ['Encaisser', 'wallet', route('invoices.show', ['invoice' => $invoice, 'encaisser' => 1]).'#paiements', null],
-                ['Relancer', 'send', route('reminders.show', $invoice), null],
+                ['Relancer', 'bell', route('reminders.show', $invoice), null],
             ],
             in_array($invoice->status, \App\Models\Invoice::OPEN, true) => [
                 ['Envoyer', 'mail', route('emails.create', ['facture' => $invoice->id]), null],

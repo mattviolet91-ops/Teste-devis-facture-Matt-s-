@@ -125,7 +125,7 @@ final class Guide
                 ],
             ],
             [
-                'id' => 'demandes', 'title' => 'Demandes de devis du site', 'icon' => 'mail', 'route' => 'requests.index', 'link' => 'Ouvrir les demandes',
+                'id' => 'demandes', 'title' => 'Demandes de devis du site', 'icon' => 'inbox', 'route' => 'requests.index', 'link' => 'Ouvrir les demandes',
                 'intro' => 'Les demandes envoyées par le formulaire de votre site arrivent ici, avec les photos du client.',
                 'steps' => [
                     'Onglet « À traiter » : chaque nouvelle demande, avec le message et les photos.',
@@ -138,7 +138,7 @@ final class Guide
                 ],
             ],
             [
-                'id' => 'devis', 'image' => 'devis.jpg', 'caption' => 'L\'éditeur de devis : chaque prestation avec sa quantité, son unité et son prix.', 'title' => 'Faire un devis', 'icon' => 'file', 'route' => 'quotes.index', 'link' => 'Ouvrir les devis',
+                'id' => 'devis', 'image' => 'devis.jpg', 'caption' => 'L\'éditeur de devis : chaque prestation avec sa quantité, son unité et son prix.', 'title' => 'Faire un devis', 'icon' => 'quote', 'route' => 'quotes.index', 'link' => 'Ouvrir les devis',
                 'intro' => 'Un devis reste un brouillon modifiable tant qu\'il n\'est pas envoyé. À l\'envoi, il reçoit son numéro.',
                 'steps' => [
                     'Devis → « Nouveau devis » : choisissez le client et le chantier, puis l\'objet.',
@@ -156,7 +156,7 @@ final class Guide
                 ],
             ],
             [
-                'id' => 'devis-express', 'image' => 'devis-express.jpg', 'caption' => 'L\'aperçu du Devis express : client, lignes et total à vérifier.', 'title' => 'Devis express (en une phrase)', 'icon' => 'file', 'route' => 'quotes.express', 'link' => 'Ouvrir Devis express',
+                'id' => 'devis-express', 'image' => 'devis-express.jpg', 'caption' => 'L\'aperçu du Devis express : client, lignes et total à vérifier.', 'title' => 'Devis express (en une phrase)', 'icon' => 'lightning', 'route' => 'quotes.express', 'link' => 'Ouvrir Devis express',
                 'intro' => 'Écrivez ou dictez le devis en une phrase : l\'application prépare le brouillon. Rien n\'est envoyé au client.',
                 'steps' => [
                     'Devis → « Devis express » (ou le lien « Plus rapide » sur Nouveau devis).',
@@ -203,7 +203,7 @@ final class Guide
                 'tips' => ['Réglages → Paiement en ligne : activez le paiement par carte sur les factures en ligne.'],
             ],
             [
-                'id' => 'relances', 'image' => 'relances.jpg', 'caption' => 'Les factures à relancer, avec le retard.', 'title' => 'Relances de factures', 'icon' => 'send', 'route' => 'reminders.index', 'link' => 'Ouvrir les relances',
+                'id' => 'relances', 'image' => 'relances.jpg', 'caption' => 'Les factures à relancer, avec le retard.', 'title' => 'Relances de factures', 'icon' => 'bell', 'route' => 'reminders.index', 'link' => 'Ouvrir les relances',
                 'intro' => 'Les factures en retard, ou qui arrivent à échéance dans les 3 jours.',
                 'steps' => [
                     'Ouvrez une facture de la liste : le message est déjà rédigé (rappel avant échéance ou relance).',
@@ -225,7 +225,7 @@ final class Guide
                 'tips' => ['La météo des prochains jours s\'affiche pour décider d\'aller sur le toit ou non.'],
             ],
             [
-                'id' => 'rapports', 'title' => 'Rapports d\'intervention', 'icon' => 'tool', 'route' => 'reports.create', 'link' => null,
+                'id' => 'rapports', 'title' => 'Rapports d\'intervention', 'icon' => 'note', 'route' => 'reports.create', 'link' => null,
                 'intro' => 'Un compte rendu professionnel en PDF, avec photos, à remettre au client après une intervention.',
                 'steps' => [
                     'Depuis le planning ou la fiche client : « Rapport ».',
@@ -270,7 +270,7 @@ final class Guide
                 'tips' => ['Dans la bibliothèque, choisissez pour chaque prestation la « Relance d\'entretien » (ex. démoussage : après 3 ans).'],
             ],
             [
-                'id' => 'avis', 'title' => 'Avis Google', 'icon' => 'check', 'route' => 'reviews.index', 'link' => 'Ouvrir les avis',
+                'id' => 'avis', 'title' => 'Avis Google', 'icon' => 'star', 'route' => 'reviews.index', 'link' => 'Ouvrir les avis',
                 'intro' => 'Après chaque chantier payé, un email demande un avis Google au client.',
                 'steps' => [
                     '« À demander » : les clients sans email, à qui demander par SMS ou WhatsApp.',
@@ -307,7 +307,7 @@ final class Guide
                 'tips' => ['Le compteur du site n\'utilise pas de cookie et n\'enregistre pas d\'adresse IP.'],
             ],
             [
-                'id' => 'hors-ligne', 'title' => 'Sans réseau (hors connexion)', 'icon' => 'shield', 'route' => null, 'link' => null,
+                'id' => 'hors-ligne', 'title' => 'Sans réseau (hors connexion)', 'icon' => 'globe', 'route' => null, 'link' => null,
                 'intro' => 'Sur un toit sans réseau, les pages déjà ouvertes restent consultables et les formulaires remplis sont gardés sur le téléphone.',
                 'steps' => [
                     'Une barre en haut indique quand vous êtes hors connexion.',
@@ -342,7 +342,7 @@ final class Guide
                 'tips' => [],
             ],
             [
-                'id' => 'claude', 'title' => 'Faire des devis avec Claude', 'icon' => 'send', 'route' => 'settings.api', 'link' => 'Ouvrir Accès Claude',
+                'id' => 'claude', 'title' => 'Faire des devis avec Claude', 'icon' => 'sparkle', 'route' => 'settings.api', 'link' => 'Ouvrir Accès Claude',
                 'intro' => 'Avec une clé d\'accès, Claude peut préparer des devis brouillons dans l\'application quand vous lui écrivez « devis pour Mme Martin : démoussage 120 m² à 12 €… ».',
                 'steps' => [
                     'Réglages → Accès Claude → créez une clé. Elle ne s\'affiche qu\'une fois : enregistrez-la directement dans les réglages de Claude, jamais dans une conversation.',
@@ -352,7 +352,7 @@ final class Guide
                 'tips' => ['Claude ne peut que préparer des brouillons : il n\'envoie rien au client. Une clé se révoque en un clic.'],
             ],
             [
-                'id' => 'compte', 'title' => 'Mon compte et sécurité', 'icon' => 'shield', 'route' => 'settings.account', 'link' => 'Ouvrir mon compte',
+                'id' => 'compte', 'title' => 'Mon compte et sécurité', 'icon' => 'user', 'route' => 'settings.account', 'link' => 'Ouvrir mon compte',
                 'intro' => 'Votre mot de passe et vos notifications.',
                 'steps' => [
                     'Mon compte : changez votre mot de passe et activez les notifications sur ce téléphone (nouvelle demande, devis accepté…).',

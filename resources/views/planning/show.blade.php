@@ -94,8 +94,8 @@
             <textarea id="intervention-message" rows="7" data-share-message>{{ $message }}</textarea>
         </div>
         <div class="share-buttons">
-            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="message" /> WhatsApp</a>
-            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="whatsapp" /> WhatsApp</a>
+            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
             <button class="btn btn-secondary" type="button" data-share-to="copy"><x-icon name="copy" /> Copier</button>
         </div>
     </div>
@@ -106,9 +106,9 @@
                 <a class="btn" href="{{ route('quotes.create', ['client' => $client->id]) }}"><x-icon name="file" /> Faire le devis</a>
             @endif
             @if ($intervention->report)
-                <a class="btn btn-secondary" href="{{ route('reports.show', $intervention->report) }}"><x-icon name="file" /> Rapport d'intervention</a>
+                <a class="btn btn-secondary" href="{{ route('reports.show', $intervention->report) }}"><x-icon name="note" /> Rapport d'intervention</a>
             @else
-                <a class="btn btn-secondary" href="{{ route('reports.create', ['intervention' => $intervention->id]) }}"><x-icon name="camera" /> Faire le rapport d'intervention</a>
+                <a class="btn btn-secondary" href="{{ route('reports.create', ['intervention' => $intervention->id]) }}"><x-icon name="note" /> Faire le rapport d'intervention</a>
             @endif
         </div>
     @endif

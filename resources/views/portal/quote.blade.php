@@ -8,17 +8,17 @@
             <h1>Devis {{ $quote->number }}</h1>
             <p>{{ $quote->title ?: 'Votre devis' }} — {{ Money::format($quote->total_ttc) }}</p>
         </div>
-        <a class="btn btn-secondary" href="{{ route('portal.quote.pdf', $quote->public_token) }}" target="_blank" rel="noopener"><x-icon name="file" /> Télécharger le PDF</a>
+        <a class="btn btn-secondary" href="{{ route('portal.quote.pdf', $quote->public_token) }}" target="_blank" rel="noopener"><x-icon name="pdf" /> Télécharger le PDF</a>
     </div>
 
     @if ($quote->isSigned())
         <div class="card portal-status portal-ok">
-            <h2><x-icon name="check" /> Devis accepté</h2>
+            <h2><x-icon name="check-circle" /> Devis accepté</h2>
             <p>Accepté et signé par <strong>{{ $quote->signed_name }}</strong> le {{ $quote->signed_at->format('d/m/Y à H:i') }}. Merci pour votre confiance !
                 Nous vous recontactons rapidement pour organiser l'intervention.</p>
         </div>
     @elseif ($quote->status === 'accepted')
-        <div class="card portal-status portal-ok"><h2><x-icon name="check" /> Devis accepté</h2><p>Merci pour votre confiance.</p></div>
+        <div class="card portal-status portal-ok"><h2><x-icon name="check-circle" /> Devis accepté</h2><p>Merci pour votre confiance.</p></div>
     @elseif ($quote->status === 'refused')
         <div class="card portal-status"><h2>Devis refusé</h2><p>Votre réponse a été enregistrée. N'hésitez pas à nous recontacter.</p></div>
     @elseif ($quote->status === 'replaced')

@@ -8,7 +8,7 @@
         <h1>Devis</h1>
         <div class="action-bar" style="margin:0">
             <a class="btn" href="{{ route('quotes.create') }}"><x-icon name="plus" /> Nouveau devis</a>
-            <a class="btn btn-secondary" href="{{ route('quotes.express') }}"><x-icon name="send" /> Devis express</a>
+            <a class="btn btn-secondary" href="{{ route('quotes.express') }}"><x-icon name="lightning" /> Devis express</a>
         </div>
     </div>
 
@@ -27,7 +27,7 @@
 
     @if ($quotes->isEmpty())
         <div class="card empty">
-            <x-icon name="file" />
+            <x-icon name="quote" />
             <h2>Aucun devis</h2>
             <p><a class="btn" href="{{ route('quotes.create') }}">Créer un devis</a></p>
         </div>
@@ -36,12 +36,14 @@
             @foreach ($quotes as $quote)
                 <li class="swipe" @if ($quote->awaitsAnswer()) data-swipe @endif>
                     @if ($quote->awaitsAnswer())
-                        <div class="swipe-actions"><a class="swipe-action" href="{{ route('emails.create', ['devis' => $quote->id, 'relance' => 1]) }}" tabindex="-1"><x-icon name="send" /> Relancer</a></div>
+                        <div class="swipe-actions"><a class="swipe-action" href="{{ route('emails.create', ['devis' => $quote->id, 'relance' => 1]) }}" tabindex="-1"><x-icon name="bell" /> Relancer</a></div>
                     @endif
                     <a class="list-item swipe-content" href="{{ route('quotes.show', $quote) }}">
+                        <x-avatar :client="$quote->client" />
                         <span class="list-main">
-                            <strong>{{ $quote->displayNumber() }} · {{ $quote->client?->displayName() }}</strong> @if (auth()->user()->isAdmin() && $quote->creator && ! $quote->creator->isAdmin())<span class="badge">{{ $quote->creator->name }}</span>@endif
-                            <span class="muted small">{{ $quote->title ?: 'Sans objet' }} · {{ ($quote->issue_date ?? $quote->updated_at)->format('d/m/Y') }}</span>
+                            <strong>{{ $quote->client?->displayName() ?? 'Sans client' }}</strong>
+                            <span class="muted small">{{ $quote->displayNumber() }} · {{ $quote->title ?: 'Sans objet' }} · {{ ($quote->issue_date ?? $quote->updated_at)->format('d/m/Y') }}</span>
+                            @if (auth()->user()->isAdmin() && $quote->creator && ! $quote->creator->isAdmin())<span class="badge list-badge">{{ $quote->creator->name }}</span>@endif
                         </span>
                         <span class="list-meta">
                             <strong class="amount">{{ Money::format($quote->total_ttc) }}</strong>

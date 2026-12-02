@@ -18,6 +18,7 @@
             @foreach ($measurements as $measurement)
                 <li>
                     <a class="list-item" href="{{ route('measurements.show', $measurement) }}">
+                        <x-avatar :client="$measurement->client" />
                         <span class="list-main">
                             <strong>{{ $measurement->title }}</strong>
                             <span class="muted small">{{ $measurement->client?->displayName() ?? 'Sans client' }} · {{ $measurement->updated_at->format('d/m/Y') }}</span>

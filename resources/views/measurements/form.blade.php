@@ -63,7 +63,7 @@
         <div class="card" id="surfaces">
             <div class="card-head">
                 <h2>Surfaces</h2>
-                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="home" /> Modèle de toiture</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="house" /> Modèle de toiture</button>
             </div>
             <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Modèle de toiture » crée les pans, le faîtage, les égouts, les rives et les arêtiers à partir des dimensions de la maison.</p>
             <div data-rows="surfaces">

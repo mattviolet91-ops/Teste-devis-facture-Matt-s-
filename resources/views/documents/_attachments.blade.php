@@ -19,11 +19,11 @@
     $whatsappPhone = preg_match('/^0\d{9}$/', $phone) ? '33'.substr($phone, 1) : $phone;
     $uid = ($isClient ? 'c' : ($isQuote ? 'q' : 'i')).$document->id;
 @endphp
-<div class="card" id="documents">
-    <div class="card-head">
-        <h2>Documents</h2>
-        <span class="muted small">{{ $attachments->count() }} document(s)</span>
-    </div>
+<details class="card fold" id="documents" data-fold @if ($attachments->isNotEmpty() || $errors->hasAny(['pages', 'pages.*', 'files', 'files.*'])) open @endif>
+    <summary class="card-head">
+        <h2><x-icon name="files" class="card-title-icon" /> Documents</h2>
+        <span class="muted small">{{ $attachments->count() }} document(s) <x-icon name="chevron-down" class="fold-chevron" /></span>
+    </summary>
     @error('pages')<div class="alert alert-error">{{ $message }}</div>@enderror
     @error('pages.*')<div class="alert alert-error">{{ $message }}</div>@enderror
     @error('files')<div class="alert alert-error">{{ $message }}</div>@enderror
@@ -68,9 +68,9 @@
                         @endphp
                         <div class="attachment-sign" data-share>
                             <div class="chips chips-wrap">
-                                <a class="btn btn-sm" href="{{ route('attachments.sign.on-site', $attachment) }}"><x-icon name="pen" /> Faire signer sur place</a>
-                                <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="message" /> WhatsApp</a>
-                                <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+                                <a class="btn btn-sm" href="{{ route('attachments.sign.on-site', $attachment) }}"><x-icon name="signature" /> Faire signer sur place</a>
+                                <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="whatsapp" /> WhatsApp</a>
+                                <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
                                 <button class="chip" type="button" data-share-to="copy"><x-icon name="copy" /> Copier le message</button>
                             </div>
                             <details style="margin-top:.5rem">
@@ -98,7 +98,7 @@
                         </div>
                     @elseif ($attachment->canBeSigned())
                         <div class="chips chips-wrap attachment-sign">
-                            <a class="chip" href="{{ route('attachments.sign.on-site', $attachment) }}"><x-icon name="pen" /> Faire signer sur place</a>
+                            <a class="chip" href="{{ route('attachments.sign.on-site', $attachment) }}"><x-icon name="signature" /> Faire signer sur place</a>
                             <form method="POST" action="{{ route('attachments.sign.request', $attachment) }}" style="display:inline">
                                 @csrf
                                 <button class="chip" type="submit"><x-icon name="send" /> Faire signer en ligne</button>
@@ -111,7 +111,7 @@
     @endif
 
     <details style="margin-top:.75rem" @if ($errors->hasAny(['pages', 'pages.*', 'scan_name'])) open @endif>
-        <summary class="btn"><x-icon name="camera" /> Scanner un document</summary>
+        <summary class="btn"><x-icon name="scan" /> Scanner un document</summary>
         <form method="POST" action="{{ $action }}" enctype="multipart/form-data" class="form-grid" style="margin-top:.75rem">
             @csrf
             <input type="hidden" name="mode" value="scan">
@@ -132,7 +132,7 @@
         </form>
     </details>
 
-    <p style="margin:.5rem 0 0"><a class="btn btn-secondary btn-sm" href="{{ route('attachments.sign.create', ['client' => $client?->id]) }}"><x-icon name="pen" /> Faire signer un document</a></p>
+    <p style="margin:.5rem 0 0"><a class="btn btn-secondary btn-sm" href="{{ route('attachments.sign.create', ['client' => $client?->id]) }}"><x-icon name="signature" /> Faire signer un document</a></p>
 
     <form method="POST" action="{{ $action }}" enctype="multipart/form-data" class="inline-upload" style="margin-top:.5rem">
         @csrf
@@ -140,4 +140,4 @@
         <input id="doc-files-{{ $uid }}" class="visually-hidden" type="file" name="files[]" multiple data-autosubmit
             accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx,.odt,.ods,.txt">
     </form>
-</div>
+</details>

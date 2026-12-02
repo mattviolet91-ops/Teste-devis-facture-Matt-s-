@@ -12,7 +12,7 @@
 @endphp
 <div class="card" data-share>
     <div class="card-head">
-        <h2>Envoyer au client</h2>
+        <h2><x-icon name="send" class="card-title-icon" /> Envoyer au client</h2>
         @if ($document->viewed_at)
             <span class="badge badge-info">Consulté le {{ $document->viewed_at->format('d/m/Y à H:i') }}</span>
         @else
@@ -27,8 +27,8 @@
         <textarea id="share-message-{{ $document->id }}" rows="7" data-share-message>{{ $message }}</textarea>
     </div>
     <div class="chips chips-wrap" style="margin-top:.5rem">
-        <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="message" /> WhatsApp</a>
-        <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+        <a class="chip" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}"><x-icon name="whatsapp" /> WhatsApp</a>
+        <a class="chip" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
         <button class="chip" type="button" data-share-to="copy"><x-icon name="copy" /> Copier le message</button>
     </div>
 

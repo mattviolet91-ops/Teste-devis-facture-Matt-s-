@@ -8,7 +8,7 @@
 
 @section('content')
     <div class="client-head card">
-        <span class="avatar avatar-lg">{{ $client->initials() }}</span>
+        <x-avatar :client="$client" size="lg" />
         <div class="client-head-main">
             <h1>{{ $client->displayName() }}</h1>
             <p class="muted">
@@ -23,7 +23,7 @@
     <div class="quick-actions">
         @if ($client->phone)
             <a class="quick-action" href="{{ Phone::href($client->phone) }}"><x-icon name="phone" /> Appeler</a>
-            <a class="quick-action" href="sms:{{ preg_replace('/\s/', '', $client->phone) }}"><x-icon name="message" /> SMS</a>
+            <a class="quick-action" href="sms:{{ preg_replace('/\s/', '', $client->phone) }}"><x-icon name="sms" /> SMS</a>
         @endif
         @if ($client->email)
             <a class="quick-action" href="{{ route('emails.create', ['client' => $client->id]) }}"><x-icon name="mail" /> Email</a>
@@ -37,7 +37,7 @@
 
     <div class="grid grid-2">
         <div class="card">
-            <div class="card-head"><h2>Coordonnées</h2></div>
+            <div class="card-head"><h2><x-icon name="user" class="card-title-icon" /> Coordonnées</h2></div>
             <dl class="details">
                 @if ($client->phone)<dt>Téléphone</dt><dd><a href="{{ Phone::href($client->phone) }}">{{ $client->phone }}</a></dd>@endif
                 @if ($client->phone_2)<dt>Autre téléphone</dt><dd><a href="{{ Phone::href($client->phone_2) }}">{{ $client->phone_2 }}</a></dd>@endif
@@ -55,7 +55,7 @@
 
         <div class="card">
             <div class="card-head">
-                <h2>Chantiers</h2>
+                <h2><x-icon name="house" class="card-title-icon" /> Chantiers</h2>
                 <a class="btn btn-secondary btn-sm" href="{{ route('worksites.create', $client) }}"><x-icon name="plus" /> Ajouter</a>
             </div>
             @forelse ($client->worksites as $worksite)
@@ -68,7 +68,7 @@
                         <a class="btn btn-secondary btn-sm" href="{{ route('worksites.edit', $worksite) }}">Modifier</a>
                     </div>
                     <div class="chips chips-wrap">
-                        <a class="chip" href="{{ $worksite->mapsUrl() }}" target="_blank" rel="noopener" data-nav="{{ $worksite->fullAddress() }}"><x-icon name="map" /> Itinéraire</a>
+                        <a class="chip" href="{{ $worksite->mapsUrl() }}" target="_blank" rel="noopener" data-nav="{{ $worksite->fullAddress() }}"><x-icon name="navigation" /> Itinéraire</a>
                         <a class="chip" href="{{ route('photos.worksite', $worksite) }}"><x-icon name="camera" /> Photos ({{ $worksite->photos->count() }})</a>
                         @if ($worksite->contact_phone)
                             <a class="chip" href="{{ Phone::href($worksite->contact_phone) }}"><x-icon name="phone" /> {{ $worksite->contact_name ?: 'Contact sur place' }}</a>
@@ -105,7 +105,7 @@
 
     <div class="card">
         <div class="card-head">
-            <h2>Devis</h2>
+            <h2><x-icon name="quote" class="card-title-icon" /> Devis</h2>
             <a class="btn btn-secondary btn-sm" href="{{ route('quotes.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Nouveau</a>
         </div>
         @if ($client->quotes->isEmpty())
@@ -125,7 +125,7 @@
     @if (auth()->user()->canOpen('invoices.index'))
     <div class="card">
         <div class="card-head">
-            <h2>Factures</h2>
+            <h2><x-icon name="receipt" class="card-title-icon" /> Factures</h2>
             <a class="btn btn-secondary btn-sm" href="{{ route('invoices.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Nouvelle</a>
         </div>
         @if ($client->invoices->isEmpty())
@@ -144,8 +144,9 @@
     @endif
 
     @if ($client->wixArchives->isNotEmpty() && auth()->user()->isAdmin())
-        <div class="card">
-            <div class="card-head"><h2>Historique Wix</h2><a class="small" href="{{ route('archives.index') }}">Archives</a></div>
+        <details class="card fold" id="historique-wix" data-fold>
+            <summary class="card-head"><h2><x-icon name="archive" class="card-title-icon" /> Historique Wix</h2><span class="muted small">{{ $client->wixArchives->count() }} document(s) <x-icon name="chevron-down" class="fold-chevron" /></span></summary>
+            <p class="small" style="margin:0 0 .5rem"><a href="{{ route('archives.index') }}">Toutes les archives</a></p>
             <ul class="stat-list">
                 @foreach ($client->wixArchives as $archive)
                     <li>
@@ -154,11 +155,11 @@
                     </li>
                 @endforeach
             </ul>
-        </div>
+        </details>
     @endif
 
     <div class="card" id="rapports">
-        <div class="card-head"><h2>Rapports d'intervention</h2><a class="btn btn-secondary btn-sm" href="{{ route('reports.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Rapport</a></div>
+        <div class="card-head"><h2><x-icon name="note" class="card-title-icon" /> Rapports d'intervention</h2><a class="btn btn-secondary btn-sm" href="{{ route('reports.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Rapport</a></div>
         @if ($client->reports->isNotEmpty())
             <ul class="stat-list">
                 @foreach ($client->reports as $report)
@@ -174,7 +175,7 @@
     </div>
 
     <div class="card" id="metres">
-        <div class="card-head"><h2>Métrés</h2><a class="btn btn-secondary btn-sm" href="{{ route('measurements.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Métré</a></div>
+        <div class="card-head"><h2><x-icon name="ruler" class="card-title-icon" /> Métrés</h2><a class="btn btn-secondary btn-sm" href="{{ route('measurements.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Métré</a></div>
         @if ($measurements->isNotEmpty())
             <ul class="stat-list">
                 @foreach ($measurements as $measurement)
@@ -190,7 +191,7 @@
     </div>
 
     <div class="card" id="entretiens">
-        <div class="card-head"><h2>Entretiens</h2><a class="small" href="{{ route('maintenance.index') }}">Tous les entretiens</a></div>
+        <div class="card-head"><h2><x-icon name="tool" class="card-title-icon" /> Entretiens</h2><a class="small" href="{{ route('maintenance.index') }}">Tous les entretiens</a></div>
         @if ($client->maintenanceReminders->isNotEmpty())
             <ul class="stat-list">
                 @foreach ($client->maintenanceReminders as $reminder)
@@ -218,8 +219,11 @@
 
     @include('documents._attachments', ['document' => $client])
 
-    <div class="card">
-        <div class="card-head"><h2>Historique</h2></div>
+    <details class="card fold" id="historique" data-fold>
+        <summary class="card-head">
+            <h2><x-icon name="clock" class="card-title-icon" /> Historique</h2>
+            <span class="muted small">{{ $history->count() }} événement(s) <x-icon name="chevron-down" class="fold-chevron" /></span>
+        </summary>
         @if ($history->isEmpty())
             <p class="muted">Aucun événement.</p>
         @else
@@ -241,5 +245,5 @@
                 @endforeach
             </ol>
         @endif
-    </div>
+    </details>
 @endsection

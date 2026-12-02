@@ -12,6 +12,7 @@
     <div class="page-head">
         <div>
             <h1>Devis {{ $quote->displayNumber() }}</h1>
+            <p class="doc-amount"><strong>{{ Money::format($quote->total_ttc) }}</strong> <span class="muted">{{ $quote->isFranchise() ? '' : 'TTC' }}{{ $quote->title ? ($quote->isFranchise() ? '' : ' · ').$quote->title : '' }}</span></p>
             <p>
                 @include('quotes._status')
                 @if ($quote->client)
@@ -48,7 +49,7 @@
     @endif
     @if ($quote->canConfirmUrgent())
         <div class="card" id="urgence">
-            <div class="card-head"><h2>Intervention urgente ?</h2></div>
+            <div class="card-head"><h2><x-icon name="lightning" class="card-title-icon" /> Intervention urgente ?</h2></div>
             <p class="small muted" style="margin-top:0">Devis signé chez le client le {{ $quote->signed_at->format('d/m/Y') }} : paiement possible à partir du {{ $quote->paymentAllowedFrom()->format('d/m/Y') }}.
                 Si le client vous a demandé d'intervenir en urgence (fuite, tuiles envolées…), il peut le confirmer en signant : le paiement est alors possible tout de suite.
                 Uniquement pour une vraie urgence demandée par le client ; sa confirmation est gardée comme preuve, le devis signé ne change pas.</p>
@@ -69,12 +70,12 @@
         @if ($quote->status !== 'replaced')
             <a class="btn" href="{{ route('emails.create', ['devis' => $quote->id]) }}"><x-icon name="mail" /> Envoyer par email</a>
         @endif
-        <a class="btn btn-secondary" href="{{ \App\Http\Controllers\PdfViewerController::link(route('quotes.pdf', $quote), 'Devis '.$quote->displayNumber()) }}"><x-icon name="file" /> PDF</a>
+        <a class="btn btn-secondary" href="{{ \App\Http\Controllers\PdfViewerController::link(route('quotes.pdf', $quote), 'Devis '.$quote->displayNumber()) }}"><x-icon name="pdf" /> PDF</a>
         @if ($quote->isDraft() || $quote->canBeSignedOnline())
-            <a class="btn" href="{{ route('quotes.on-site', $quote) }}"><x-icon name="check" /> Faire signer sur place</a>
+            <a class="btn" href="{{ route('quotes.on-site', $quote) }}"><x-icon name="signature" /> Faire signer sur place</a>
         @endif
         @if ($quote->isDraft())
-            <a class="btn" href="{{ route('quotes.edit', $quote) }}"><x-icon name="file" /> Modifier</a>
+            <a class="btn" href="{{ route('quotes.edit', $quote) }}"><x-icon name="edit" /> Modifier</a>
             <form method="POST" action="{{ route('quotes.send', $quote) }}" data-confirm="Marquer ce devis comme envoyé ? Il recevra son numéro définitif. Pour le changer ensuite, « Modifier » en préparera une nouvelle version.">
                 @csrf
                 <button class="btn btn-secondary" type="submit"><x-icon name="send" /> Marquer comme envoyé</button>
@@ -90,12 +91,12 @@
         @if (! $quote->isDraft() && $quote->status !== 'replaced' && ! $quote->invoices()->exists())
             @php $pendingVersion = \App\Models\Quote::query()->where('replaces_id', $quote->id)->where('status', 'draft')->first(); @endphp
             @if ($pendingVersion)
-                <a class="btn" href="{{ route('quotes.edit', $pendingVersion) }}"><x-icon name="file" /> Reprendre la modification</a>
+                <a class="btn" href="{{ route('quotes.edit', $pendingVersion) }}"><x-icon name="edit" /> Reprendre la modification</a>
             @else
                 <form method="POST" action="{{ route('quotes.revise', $quote) }}"
                     data-confirm="Modifier ce devis ? Une version modifiable est préparée. À l'envoi, elle deviendra {{ app(\App\Services\QuoteService::class)->versionNumber($quote->number) }} et remplacera celui-ci{{ $quote->status === 'accepted' ? ' : le client devra l\'accepter de nouveau' : '' }}.">
                     @csrf
-                    <button class="btn" type="submit"><x-icon name="file" /> Modifier</button>
+                    <button class="btn" type="submit"><x-icon name="edit" /> Modifier</button>
                 </form>
             @endif
         @endif
@@ -146,7 +147,7 @@
         @endphp
         <div class="card">
             <div class="card-head">
-                <h2>Facturation et règlements</h2>
+                <h2><x-icon name="euro" class="card-title-icon" /> Facturation et règlements</h2>
                 <span class="muted small">Facturé {{ Money::format($billed) }} sur {{ Money::format($quote->total_ttc) }}</span>
             </div>
             <ul class="stat-list">
@@ -196,15 +197,15 @@
 
     @if (auth()->user()->isAdmin() && app(\App\Services\JobCostService::class)->isJob($quote))
         @php $jobs = app(\App\Services\JobCostService::class); $job = $jobs->job($jobs->projectForQuote($quote)); @endphp
-        <div class="card" id="frais">
-            <div class="card-head">
-                <h2>Frais du chantier</h2>
-                <span class="badge">Visible par vous seul</span>
-            </div>
+        <details class="card fold" id="frais" data-fold>
+            <summary class="card-head">
+                <h2><x-icon name="cart" class="card-title-icon" /> Frais du chantier</h2>
+                <span class="badge">Visible par vous seul <x-icon name="chevron-down" class="fold-chevron" /></span>
+            </summary>
             @include('expenses._documents', ['job' => $job, 'current' => 'q'.$quote->id])
             @include('expenses._attach', ['job' => $job, 'clientId' => $quote->client_id, 'what' => 'ce devis', 'action' => route('expenses.attach.quote', $quote)])
             @include('expenses._panel', ['job' => $job, 'action' => route('expenses.quote.store', $quote), 'retour' => 'devis'])
-        </div>
+        </details>
     @endif
 
     @include('documents._photos', ['document' => $quote, 'route' => 'quotes.photos'])
@@ -212,7 +213,7 @@
 
     @if ($quote->internal_notes)
         <div class="card">
-            <h2>Notes internes</h2>
+            <h2><x-icon name="lock" class="card-title-icon" /> Notes internes</h2>
             <p class="pre-line" style="margin:0">{{ $quote->internal_notes }}</p>
         </div>
     @endif
@@ -308,11 +309,11 @@
         $quick = match (true) {
             $quote->isDraft() => [
                 ['Envoyer', 'mail', route('emails.create', ['devis' => $quote->id]), null],
-                ['Faire signer', 'check', route('quotes.on-site', $quote), null],
+                ['Faire signer', 'signature', route('quotes.on-site', $quote), null],
             ],
             $quote->awaitsAnswer() => array_values(array_filter([
-                $quote->canBeSignedOnline() ? ['Faire signer', 'check', route('quotes.on-site', $quote), null] : null,
-                ['Relancer', 'send', route('emails.create', ['devis' => $quote->id, 'relance' => 1]), null],
+                $quote->canBeSignedOnline() ? ['Faire signer', 'signature', route('quotes.on-site', $quote), null] : null,
+                ['Relancer', 'bell', route('emails.create', ['devis' => $quote->id, 'relance' => 1]), null],
                 ['Accepté', 'check', null, 'data-quick-submit="accept-form"'],
             ])),
             $quote->status === 'accepted' => array_values(array_filter([

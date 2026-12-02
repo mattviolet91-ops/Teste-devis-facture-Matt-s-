@@ -24,8 +24,8 @@
             </div>
             <textarea rows="5" aria-label="Message au client" data-share-message style="margin-top:.5rem;width:100%">{{ $freeMessage }}</textarea>
             <div class="chips chips-wrap" style="margin-top:.5rem">
-                <a class="chip" href="#" data-share-to="whatsapp" data-phone=""><x-icon name="message" /> WhatsApp</a>
-                <a class="chip" href="#" data-share-to="sms" data-phone=""><x-icon name="message" /> SMS</a>
+                <a class="chip" href="#" data-share-to="whatsapp" data-phone=""><x-icon name="whatsapp" /> WhatsApp</a>
+                <a class="chip" href="#" data-share-to="sms" data-phone=""><x-icon name="sms" /> SMS</a>
                 <button class="chip" type="button" data-share-to="copy"><x-icon name="copy" /> Copier le message</button>
             </div>
         </details>

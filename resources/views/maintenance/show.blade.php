@@ -32,8 +32,8 @@
             <textarea id="maintenance-message" rows="8" data-share-message>{{ $message }}</textarea>
         </div>
         <div class="share-buttons">
-            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="message" /> WhatsApp</a>
-            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="whatsapp" /> WhatsApp</a>
+            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
             @if ($reminder->client->email)
                 <a class="btn" href="{{ route('emails.create', ['client' => $reminder->client->id, 'entretien' => $reminder->id]) }}"><x-icon name="mail" /> Email</a>
             @endif

@@ -24,8 +24,8 @@
 
     <div class="action-bar">
         <button class="btn" type="button" data-open-sheet="quote-dialog"><x-icon name="file" /> Créer un devis</button>
-        <a class="btn btn-secondary" href="{{ route('measurements.edit', $measurement) }}"><x-icon name="pen" /> Modifier</a>
-        <a class="btn btn-secondary" href="{{ route('measurements.order', $measurement) }}"><x-icon name="cart" /> Liste de commande</a>
+        <a class="btn btn-secondary" href="{{ route('measurements.edit', $measurement) }}"><x-icon name="edit" /> Modifier</a>
+        <a class="btn btn-secondary" href="{{ route('measurements.order', $measurement) }}"><x-icon name="truck" /> Liste de commande</a>
         <form method="POST" action="{{ route('measurements.duplicate', $measurement) }}">
             @csrf
             <button class="btn btn-secondary" type="submit"><x-icon name="copy" /> Dupliquer</button>

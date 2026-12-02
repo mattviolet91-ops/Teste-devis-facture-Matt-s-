@@ -23,7 +23,7 @@
                         @endif
                     </div>
                     @unless ($attachment->isSigned())
-                        <a class="btn btn-sm" style="margin-top:.5rem" href="{{ route('portal.document', $attachment->public_token) }}"><x-icon name="pen" /> Lire et signer</a>
+                        <a class="btn btn-sm" style="margin-top:.5rem" href="{{ route('portal.document', $attachment->public_token) }}"><x-icon name="signature" /> Lire et signer</a>
                     @endunless
                 </li>
             @endforeach

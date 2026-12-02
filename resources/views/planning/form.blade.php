@@ -21,7 +21,7 @@
             <div class="chips chips-wrap" role="radiogroup" aria-label="Type" style="margin-bottom:1rem">
                 @foreach (\App\Models\Intervention::KINDS as $key => $label)
                     <label class="chip chip-radio"><input type="radio" name="kind" value="{{ $key }}" @checked(old('kind', $intervention->kind) === $key) data-planning-kind>
-                        <x-icon :name="match ($key) { 'rdv' => 'users', 'rappel' => 'calendar', default => 'tool' }" /> {{ $label }}</label>
+                        <x-icon :name="match ($key) { 'rdv' => 'calendar', 'rappel' => 'bell', default => 'hard-hat' }" /> {{ $label }}</label>
                 @endforeach
             </div>
             <p class="small muted" data-kind-only="rappel" style="margin:-.5rem 0 1rem">Une tâche à une date et une heure (ex. « Rappeler M. Martin ») : une notification arrive sur le téléphone à l'heure prévue.</p>

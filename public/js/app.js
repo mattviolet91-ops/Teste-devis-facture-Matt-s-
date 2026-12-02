@@ -192,6 +192,26 @@
     card.addEventListener('submit', block, true);
   });
 
+  // Blocs repliables (Photos, Documents, Historique…) : l'état choisi est retenu sur ce téléphone,
+  // et un lien vers un élément à l'intérieur (ex. #documents) ouvre le bloc.
+  document.querySelectorAll('details[data-fold]').forEach(function (fold) {
+    var key = 'fold:' + fold.id;
+    try {
+      var saved = window.localStorage.getItem(key);
+      if (saved === '1') { fold.open = true; } else if (saved === '0' && !fold.querySelector('.alert-error, .error')) { fold.open = false; }
+    } catch (e) { /* stockage indisponible : état par défaut */ }
+    fold.addEventListener('toggle', function () {
+      try { window.localStorage.setItem(key, fold.open ? '1' : '0'); } catch (e) { /* rien */ }
+    });
+  });
+  function openTarget() {
+    var target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    var fold = target && target.closest('details');
+    while (fold) { fold.open = true; fold = fold.parentElement && fold.parentElement.closest('details'); }
+  }
+  openTarget();
+  window.addEventListener('hashchange', openTarget);
+
   // Formulaire client : les champs « société » ne concernent que les professionnels.
   document.querySelectorAll('[data-client-type]').forEach(function (group) {
     var form = group.closest('form');

@@ -90,7 +90,7 @@
                                     @endif
                                 </a>
                                 <span class="today-actions">
-                                    @if ($address)<a class="btn btn-secondary btn-sm" href="{{ \App\Support\Maps::directions($address) }}" target="_blank" rel="noopener" data-nav="{{ $address }}"><x-icon name="map" /> Itinéraire</a>@endif
+                                    @if ($address)<a class="btn btn-secondary btn-sm" href="{{ \App\Support\Maps::directions($address) }}" target="_blank" rel="noopener" data-nav="{{ $address }}"><x-icon name="navigation" /> Itinéraire</a>@endif
                                     @if ($phone)<a class="btn btn-secondary btn-sm" href="tel:{{ $phone }}"><x-icon name="phone" /> Appeler</a>@endif
                                 </span>
                             </li>
@@ -124,36 +124,40 @@
             @endif
                 @break
             @case('kpis')
-            <div class="grid grid-3">
-                <a class="card kpi kpi-accent kpi-link" href="{{ route('invoices.index', ['status' => 'unpaid']) }}">
+            @php $admin = auth()->user()->isAdmin(); @endphp
+            <div class="kpi-grid">
+                <a class="kpi-tile kpi-hero tone-warning" href="{{ route('invoices.index', ['status' => 'unpaid']) }}">
+                    <span class="kpi-icon"><x-icon name="wallet" /></span>
                     <span class="label">Montant à encaisser</span>
                     <span class="value">{{ Money::format($kpis['to_collect']) }}</span>
-                    @if ($stats['overdue_invoices'])<span class="small" style="color:var(--danger, #c0392b)">{{ $stats['overdue_invoices'] }} facture(s) en retard</span>@endif
+                    @if ($stats['overdue_invoices'])<span class="kpi-note is-danger">{{ $stats['overdue_invoices'] }} facture(s) en retard</span>@endif
                 </a>
-                <a class="card kpi kpi-accent kpi-link" href="{{ route('quotes.index', ['status' => 'sent']) }}">
+                <a class="kpi-tile tone-info" href="{{ route('quotes.index', ['status' => 'sent']) }}">
+                    <span class="kpi-icon"><x-icon name="quote" /></span>
                     <span class="label">Devis en attente de réponse</span>
                     <span class="value">{{ $kpis['pending_quotes'] }}</span>
-                    @if ($kpis['pending_amount'])<span class="muted small">{{ Money::format($kpis['pending_amount']) }} au total</span>@endif
+                    @if ($kpis['pending_amount'])<span class="kpi-note">{{ Money::format($kpis['pending_amount']) }} au total</span>@endif
                 </a>
-                <a class="card kpi kpi-accent kpi-link" href="{{ route('payments.index') }}">
+                <a class="kpi-tile tone-success" href="{{ route('payments.index') }}">
+                    <span class="kpi-icon"><x-icon name="check-circle" /></span>
                     <span class="label">Encaissé {{ $periodLabel }} (TTC)</span>
                     <span class="value">{{ Money::format($kpis['collected']) }}</span>
                 </a>
-            </div>
-            @if (auth()->user()->isAdmin())
-                <div class="grid grid-2">
-                    <a class="card kpi kpi-link" href="{{ route('expenses.index') }}">
+                @if ($admin)
+                    <a class="kpi-tile tone-neutral" href="{{ route('expenses.index') }}">
+                        <span class="kpi-icon"><x-icon name="cart" /></span>
                         <span class="label">Frais {{ $periodLabel }} (TTC)</span>
                         <span class="value">{{ Money::format($kpis['spent']) }}</span>
-                        <span class="muted small">Chantiers et frais généraux</span>
+                        <span class="kpi-note">Chantiers et frais généraux</span>
                     </a>
-                    <a class="card kpi kpi-link" href="{{ route('expenses.index') }}">
+                    <a class="kpi-tile {{ $kpis['gain'] < 0 ? 'tone-danger' : 'tone-accent' }}" href="{{ route('expenses.index') }}">
+                        <span class="kpi-icon"><x-icon name="chart" /></span>
                         <span class="label">Gain {{ $periodLabel }} (TTC)</span>
-                        <span class="value" @if ($kpis['gain'] < 0) style="color:var(--danger, #c0392b)" @endif>{{ Money::format($kpis['gain']) }}</span>
-                        <span class="muted small">Encaissé {{ Money::format($kpis['collected']) }} − frais {{ Money::format($kpis['spent']) }}</span>
+                        <span class="value">{{ Money::format($kpis['gain']) }}</span>
+                        <span class="kpi-note">Encaissé {{ Money::format($kpis['collected']) }} − frais {{ Money::format($kpis['spent']) }}</span>
                     </a>
-                </div>
-            @endif
+                @endif
+            </div>
                 @break
             @case('activity')
             <div class="card">
@@ -276,11 +280,13 @@
             @case('shortcuts')
             <div class="card">
                 <div class="card-head"><h2>Raccourcis</h2></div>
-                <div class="quick-actions" style="margin:0">
-                    <a class="quick-action" href="{{ route('quotes.create') }}"><x-icon name="file" /> Devis</a>
-                    <a class="quick-action" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> Rendez-vous</a>
-                    <a class="quick-action" href="{{ route('clients.create') }}"><x-icon name="users" /> Client</a>
-                    @if (auth()->user()->canOpen('invoices.create'))<a class="quick-action" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> Facture</a>@endif
+                <div class="shortcut-grid">
+                    <a class="shortcut" href="{{ route('quotes.create') }}"><x-icon name="quote" /> <span>Devis</span></a>
+                    <a class="shortcut" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> <span>Métré</span></a>
+                    <a class="shortcut" href="{{ route('photos.index') }}"><x-icon name="camera" /> <span>Photo</span></a>
+                    <a class="shortcut" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> <span>Rendez-vous</span></a>
+                    <a class="shortcut" href="{{ route('clients.create') }}"><x-icon name="user-plus" /> <span>Client</span></a>
+                    @if (auth()->user()->canOpen('invoices.create'))<a class="shortcut" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> <span>Facture</span></a>@endif
                 </div>
             </div>
                 @break

@@ -18,7 +18,7 @@
                 @if ($report->sent_at)<span class="badge badge-success">Envoyé le {{ $report->sent_at->format('d/m') }}</span>@endif</p>
         </div>
         <div class="action-bar" style="margin:0">
-            <a class="btn" href="{{ \App\Http\Controllers\PdfViewerController::link(route('reports.pdf', $report), 'Rapport du '.$report->visit_date->format('d/m/Y')) }}"><x-icon name="file" /> Voir le PDF</a>
+            <a class="btn" href="{{ \App\Http\Controllers\PdfViewerController::link(route('reports.pdf', $report), 'Rapport du '.$report->visit_date->format('d/m/Y')) }}"><x-icon name="pdf" /> Voir le PDF</a>
             <a class="btn btn-secondary" href="{{ route('reports.edit', $report) }}">Modifier</a>
         </div>
     </div>
@@ -48,8 +48,8 @@
             <textarea id="report-message" rows="7" data-share-message>{{ $shareMessage }}</textarea>
         </div>
         <div class="share-buttons">
-            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="message" /> WhatsApp</a>
-            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="message" /> SMS</a>
+            <a class="btn" href="#" data-share-to="whatsapp" data-phone="{{ $whatsappPhone }}" @if (! $phone) aria-disabled="true" @endif><x-icon name="whatsapp" /> WhatsApp</a>
+            <a class="btn" href="#" data-share-to="sms" data-phone="{{ $phone }}"><x-icon name="sms" /> SMS</a>
             <button class="btn btn-secondary" type="button" data-share-to="copy"><x-icon name="copy" /> Copier</button>
         </div>
     </div>

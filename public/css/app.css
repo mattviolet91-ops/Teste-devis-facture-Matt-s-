@@ -248,7 +248,11 @@ img { max-width: 100%; }
 }
 .icon-btn:hover { background: rgba(127, 127, 127, .15); }
 
+/* Icônes bicolores : trait couleur du texte, fond (.duo) léger ; teinté de la couleur de marque dans la navigation, les tuiles et les pages vides. */
 .icon { width: 22px; height: 22px; flex: none; }
+.icon .duo { opacity: .22; }
+.icon-brand .duo, .sheet-item .icon .duo, .bottom-nav .icon .duo, .sidebar .nav-link .icon .duo, .empty > .icon .duo, .kpi-icon .icon .duo, .quick-action .icon .duo, .card-title-icon .duo { fill: var(--brand-accent); opacity: .45; }
+.btn:not(.btn-secondary):not(.btn-danger-outline) .icon .duo, .chip.is-active .icon .duo, .fab-circle .icon .duo { fill: currentColor; opacity: .25; }
 
 .chips { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; }
 .chips-wrap { flex-wrap: wrap; overflow-x: visible; }
@@ -261,7 +265,7 @@ img { max-width: 100%; }
 
 .badge { display: inline-block; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--surface-2); color: var(--text-muted); }
 .badge-success { background: var(--success-soft); color: var(--success); }
-.badge .badge-icon { width: 12px; height: 12px; margin-right: .25rem; vertical-align: -1px; stroke-width: 2.2; }
+.badge .badge-icon { width: 13px; height: 13px; margin-right: .25rem; vertical-align: -2px; }
 
 /* ---------- Formulaires ---------- */
 
@@ -986,3 +990,162 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .roof-saved .measure-subtitle { margin-top: .25rem; }
 .roof-saved .chips { margin: .5rem 0; }
 .order-text { width: 100%; font-family: inherit; }
+
+/* =====================================================================
+   Design 2026 : navigation, tuiles, listes, fiches, pages vides.
+   Placé en fin de fichier : complète les règles ci-dessus sans les casser.
+   ===================================================================== */
+
+/* ---------- Barre du haut ---------- */
+.topbar { box-shadow: 0 1px 0 rgba(0, 0, 0, .06), 0 6px 18px rgba(16, 24, 40, .10); }
+.topbar .brand img { border-radius: 8px; }
+.topbar .icon-btn .duo { fill: currentColor; opacity: .25; }
+
+/* ---------- Barre du bas : onglet actif en pastille, icône remplie de la couleur de marque ---------- */
+.bottom-nav { border-top: 0; box-shadow: 0 -1px 0 var(--border), 0 -8px 24px rgba(16, 24, 40, .06); }
+.bottom-nav a, .bottom-nav button { gap: 3px; }
+.bottom-nav a .icon, .bottom-nav button:not(.fab) .icon {
+  width: 56px; height: 30px; padding: 4px 16px; border-radius: 999px;
+  transition: background-color .15s ease, color .15s ease;
+}
+.bottom-nav .is-active { color: var(--accent-strong); font-weight: 700; }
+.bottom-nav .is-active .icon { background: var(--accent-soft); }
+.bottom-nav .is-active .icon .duo { fill: var(--brand-accent); opacity: 1; }
+.bottom-nav .fab span.fab-circle {
+  width: 54px; height: 54px; margin-top: -22px;
+  box-shadow: 0 0 0 4px var(--surface), 0 8px 18px color-mix(in srgb, var(--brand-accent) 40%, transparent);
+  transition: transform .12s ease;
+}
+.bottom-nav .fab .icon { width: 26px; height: 26px; }
+.bottom-nav .fab:active span.fab-circle { transform: scale(.94); }
+:root[data-big] .bottom-nav a .icon, :root[data-big] .bottom-nav button:not(.fab) .icon { width: 64px; height: 36px; padding: 4px 18px; }
+
+/* ---------- Menus (bouton +, Plus) ---------- */
+@media (max-width: 899px) {
+  dialog.sheet::before { content: ""; display: block; width: 40px; height: 4px; margin: -.25rem auto .75rem; border-radius: 999px; background: var(--border); }
+}
+.sheet-item { background: var(--surface); box-shadow: var(--shadow); transition: transform .12s ease, border-color .12s ease; }
+.sheet-item:hover { border-color: color-mix(in srgb, var(--brand-accent) 55%, var(--border)); }
+.sheet-item:active { transform: scale(.97); }
+.sheet-item .icon { width: 50px; height: 50px; padding: 11px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-strong); }
+.sheet-list .icon { color: var(--accent-strong); }
+.sheet-list .icon .duo, .nav-pref .icon .duo { fill: var(--brand-accent); opacity: .45; }
+
+/* ---------- Ordinateur : barre latérale ---------- */
+@media (min-width: 900px) {
+  .sidebar .nav-link .icon { color: var(--text-muted); }
+  .sidebar .nav-link.is-active .icon { color: var(--accent-strong); }
+  .sidebar .nav-link.is-active .icon .duo { opacity: 1; }
+}
+
+/* ---------- Accueil : chiffres clés en tuiles ---------- */
+.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.kpi-grid + .card, .card + .kpi-grid, .kpi-grid + .kpi-grid { margin-top: 1rem; }
+.kpi-tile {
+  --tone: var(--accent-strong); --tone-soft: var(--accent-soft);
+  display: flex; flex-direction: column; gap: .125rem; min-width: 0; padding: .875rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px); box-shadow: var(--shadow);
+  color: var(--text); text-decoration: none; transition: border-color .15s ease, transform .12s ease;
+}
+.kpi-tile:hover { border-color: color-mix(in srgb, var(--tone) 45%, var(--border)); }
+.kpi-tile:active { transform: scale(.985); }
+.kpi-tile .kpi-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; margin-bottom: .375rem; border-radius: 12px; background: var(--tone-soft); color: var(--tone); }
+.kpi-tile .kpi-icon .icon { width: 22px; height: 22px; }
+.kpi-tile .kpi-icon .icon .duo { fill: var(--tone); opacity: .3; }
+.kpi-tile .label { color: var(--text-muted); font-size: .8125rem; font-weight: 600; line-height: 1.3; }
+.kpi-tile .value { font-family: var(--font-heading); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi-tile .kpi-note { color: var(--text-muted); font-size: .75rem; line-height: 1.35; }
+.kpi-tile .kpi-note.is-danger { color: var(--danger); font-weight: 600; }
+.kpi-hero { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; column-gap: .875rem; align-items: center; }
+.kpi-hero .kpi-icon { grid-row: span 3; width: 48px; height: 48px; margin: 0; border-radius: 14px; }
+.kpi-hero .kpi-icon .icon { width: 28px; height: 28px; }
+.kpi-hero .value { font-size: 1.625rem; }
+.tone-warning { --tone: var(--warning); --tone-soft: var(--warning-soft); }
+.tone-success { --tone: var(--success); --tone-soft: var(--success-soft); }
+.tone-danger { --tone: var(--danger); --tone-soft: var(--danger-soft); }
+.tone-neutral { --tone: var(--text-muted); --tone-soft: var(--surface-2); }
+.tone-info, .tone-accent { --tone: var(--accent-strong); --tone-soft: var(--accent-soft); }
+@media (min-width: 900px) {
+  .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .kpi-hero { grid-column: span 2; }
+}
+
+/* ---------- Raccourcis ---------- */
+.shortcut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+@media (min-width: 640px) { .shortcut-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.shortcut {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .375rem; min-height: 86px; padding: .625rem .25rem;
+  border-radius: 14px; background: var(--surface-2); border: 1px solid transparent;
+  color: var(--text); text-decoration: none; font-size: .8125rem; font-weight: 600; text-align: center;
+  transition: border-color .15s ease, transform .12s ease;
+}
+.shortcut:hover { border-color: color-mix(in srgb, var(--brand-accent) 50%, transparent); }
+.shortcut:active { transform: scale(.96); }
+.shortcut .icon { width: 44px; height: 44px; padding: 10px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-strong); }
+.shortcut .icon .duo { fill: var(--brand-accent); opacity: .5; }
+
+/* ---------- Listes : pastilles colorées, statuts avec icône ---------- */
+.list { border-radius: calc(var(--radius) + 4px); box-shadow: var(--shadow); }
+.list-item { transition: background-color .12s ease; }
+.list-item:active { background: var(--surface-2); }
+.list-main strong { font-weight: 700; }
+.list-main .list-badge { align-self: flex-start; margin-top: .25rem; }
+.list-meta .amount { font-family: var(--font-heading); font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge { display: inline-flex; align-items: center; gap: .125rem; white-space: nowrap; }
+.badge .badge-icon .duo { opacity: .3; }
+.avatar { --h: #1D6FB8; background: color-mix(in srgb, var(--h) 15%, var(--surface)); color: color-mix(in srgb, var(--h) var(--avatar-ink, 82%), var(--text)); }
+.avatar.avatar-muted { background: var(--surface-2); color: var(--text-muted); }
+.avatar.hue-0 { --h: #1D6FB8; } .avatar.hue-1 { --h: #0F7C7A; } .avatar.hue-2 { --h: #2E7D32; } .avatar.hue-3 { --h: #9A6700; }
+.avatar.hue-4 { --h: #C2410C; } .avatar.hue-5 { --h: #BE185D; } .avatar.hue-6 { --h: #6D28D9; } .avatar.hue-7 { --h: #475569; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .avatar { --avatar-ink: 55%; } }
+:root[data-theme="dark"] .avatar { --avatar-ink: 55%; }
+/* Menus « Créer » et « Plus » : 3 tuiles par ligne. */
+.sheet-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.sheet-item { padding: .75rem .25rem; font-size: .8125rem; line-height: 1.25; }
+.sheet-item .icon { width: 46px; height: 46px; padding: 10px; }
+
+/* ---------- Fiches : montant en tête, blocs repliables ---------- */
+.doc-amount { margin: -.125rem 0 .375rem; }
+.doc-amount strong { font-family: var(--font-heading); font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.card-head h2 { display: flex; align-items: center; gap: .5rem; }
+.card-title-icon { width: 22px; height: 22px; color: var(--accent-strong); }
+details.fold > summary { cursor: pointer; list-style: none; margin-bottom: 0; min-height: 44px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold[open] > summary { margin-bottom: .75rem; }
+details.fold > summary > :last-child { display: inline-flex; align-items: center; gap: .375rem; }
+.fold-chevron { width: 18px; height: 18px; color: var(--text-muted); transition: transform .15s ease; }
+details.fold[open] > summary .fold-chevron { transform: rotate(180deg); }
+details.fold > summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand-accent) 60%, transparent); outline-offset: 4px; border-radius: 6px; }
+
+/* ---------- Composants : arrondis, ombres, réaction au toucher ---------- */
+:root { --radius: 14px; --radius-sm: 10px; }
+.btn { transition: transform .1s ease, filter .15s ease, box-shadow .15s ease, border-color .15s ease, background-color .15s ease; }
+.btn:not(.btn-secondary):not(.btn-danger-outline):not(.btn-danger) { box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 3px 8px color-mix(in srgb, var(--brand-accent) 26%, transparent); }
+.btn:active, .icon-btn:active, .chip:active { transform: scale(.97); }
+.btn-secondary:hover { filter: none; border-color: color-mix(in srgb, var(--brand-accent) 55%, var(--border)); }
+.btn-secondary .icon { color: var(--accent-strong); }
+.btn-secondary .icon .duo { fill: var(--brand-accent); opacity: .35; }
+input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"],
+input[type="number"], input[type="search"], input[type="date"], input[type="time"], input[type="datetime-local"], select, textarea {
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, input[type="url"]:focus, input[type="tel"]:focus,
+input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, input[type="datetime-local"]:focus, select:focus, textarea:focus {
+  border-color: var(--brand-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+}
+.card { box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 14px rgba(16, 24, 40, .05); }
+.alert { border-radius: var(--radius-sm); border-left: 4px solid currentColor; }
+.chip { transition: background-color .15s ease, border-color .15s ease, transform .1s ease; }
+.radio-card { transition: border-color .15s ease, background-color .15s ease; }
+
+/* ---------- Pages vides : grande icône dans une pastille ---------- */
+.empty > .icon { width: 72px; height: 72px; padding: 16px; margin-bottom: .75rem; border-radius: 22px; background: var(--accent-soft); color: var(--accent-strong); }
+.empty .btn .icon, .empty a .icon, .empty p .icon { width: 22px; height: 22px; padding: 0; margin: 0; border-radius: 0; background: none; color: inherit; }
+.empty h2 { color: var(--text); }
+
+/* ---------- Connexion ---------- */
+.auth { background:
+  radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--brand-accent) 22%, transparent) 0%, transparent 70%),
+  var(--bg); }
+.auth-card > .card { padding: 1.5rem; box-shadow: 0 10px 30px rgba(16, 24, 40, .10), 0 2px 6px rgba(16, 24, 40, .06); }
+.auth-brand img { filter: drop-shadow(0 2px 6px rgba(16, 24, 40, .12)); }

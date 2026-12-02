@@ -60,7 +60,7 @@
             @foreach ($clients as $client)
                 <li>
                     <a class="list-item" href="{{ route('clients.show', $client) }}">
-                        <span class="avatar">{{ $client->initials() }}</span>
+                        <x-avatar :client="$client" />
                         <span class="list-main">
                             <strong>{{ $client->displayName() }}</strong>
                             <span class="muted small">

@@ -18,9 +18,9 @@
 
     @if ($attachment->isSigned())
         <div class="card portal-status portal-ok">
-            <h2><x-icon name="check" /> Document signé</h2>
+            <h2><x-icon name="check-circle" /> Document signé</h2>
             <p>Signé par <strong>{{ $attachment->signed_name }}</strong> le {{ $attachment->signed_at->format('d/m/Y à H:i') }}. Merci !</p>
-            <a class="btn btn-secondary" href="{{ $fileUrl }}?telecharger=1"><x-icon name="file" /> Télécharger le document signé</a>
+            <a class="btn btn-secondary" href="{{ $fileUrl }}?telecharger=1"><x-icon name="download" /> Télécharger le document signé</a>
         </div>
     @endif
 
@@ -57,7 +57,7 @@
             </div>
             <label class="check"><input type="checkbox" name="agree" value="1" required>
                 <span><strong>Lu et approuvé.</strong> J'ai pris connaissance du document « {{ $attachment->name }} » et je l'accepte.</span></label>
-            <div class="form-actions"><button class="btn" type="submit"><x-icon name="check" /> Signer le document</button></div>
+            <div class="form-actions"><button class="btn" type="submit"><x-icon name="signature" /> Signer le document</button></div>
         </form>
 
         <script src="{{ asset('js/signature.js') }}?v={{ filemtime(public_path('js/signature.js')) }}" defer></script>
