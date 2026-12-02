@@ -1,13 +1,13 @@
-@php $p = "openings[$i]"; @endphp
+@php $p = "openings[$i]"; $id = "openings-$i"; @endphp
 <fieldset class="measure-row" data-row>
     <legend class="small"><strong data-row-number>Ouverture</strong> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
     <div class="line-grid">
-        <div class="field span-2"><label>Repère</label><input type="text" name="{{ $p }}[label]" value="{{ $o['label'] ?? '' }}" placeholder="ex. Fenêtre de toit, porte de garage" maxlength="120"></div>
-        <div class="field"><label>Largeur (m)</label><input type="text" inputmode="decimal" name="{{ $p }}[w]" value="{{ $o['w'] ?? '' }}"></div>
-        <div class="field"><label>Hauteur (m)</label><input type="text" inputmode="decimal" name="{{ $p }}[h]" value="{{ $o['h'] ?? '' }}"></div>
-        <div class="field"><label>Nombre</label><input type="text" inputmode="numeric" name="{{ $p }}[count]" value="{{ $o['count'] ?? '1' }}"></div>
-        <div class="field"><label>Déduire de</label>
-            <select name="{{ $p }}[surface]" data-surface-ref data-selected="{{ $o['surface'] ?? '' }}">
+        <div class="field span-2"><label for="{{ $id }}-label">Repère</label><input id="{{ $id }}-label" type="text" name="{{ $p }}[label]" value="{{ $o['label'] ?? '' }}" placeholder="ex. Fenêtre de toit, porte de garage" maxlength="120"></div>
+        <div class="field"><label for="{{ $id }}-w">Largeur (m)</label><input id="{{ $id }}-w" type="text" inputmode="decimal" name="{{ $p }}[w]" value="{{ $o['w'] ?? '' }}"></div>
+        <div class="field"><label for="{{ $id }}-h">Hauteur (m)</label><input id="{{ $id }}-h" type="text" inputmode="decimal" name="{{ $p }}[h]" value="{{ $o['h'] ?? '' }}"></div>
+        <div class="field"><label for="{{ $id }}-count">Nombre</label><input id="{{ $id }}-count" type="text" inputmode="numeric" name="{{ $p }}[count]" value="{{ $o['count'] ?? '1' }}"></div>
+        <div class="field"><label for="{{ $id }}-surface">Déduire de</label>
+            <select id="{{ $id }}-surface" name="{{ $p }}[surface]" data-surface-ref data-selected="{{ $o['surface'] ?? '' }}">
                 @foreach ($surfaces as $n => $s)
                     <option value="{{ $n + 1 }}" @selected((string) ($o['surface'] ?? '1') === (string) ($n + 1))>Surface {{ $n + 1 }}{{ ($s['label'] ?? '') !== '' ? ' — '.$s['label'] : '' }}</option>
                 @endforeach

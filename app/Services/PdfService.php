@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\Measurement;
 use App\Models\Quote;
 use App\Models\Report;
 use App\Models\Snapshot;
@@ -200,6 +201,35 @@ class PdfService
 
         return Str::of('Rapport d\'intervention '.$report->visit_date->format('Y-m-d').($client ? ' - '.$client : ''))
             ->ascii()->replaceMatches('/[^A-Za-z0-9 ._\'-]/', '')->squish().'.pdf';
+    }
+
+    /**
+     * Liste de matériaux d'un métré, à envoyer au fournisseur (sans prix).
+     *
+     * @param  list<array<string, mixed>>  $materials
+     */
+    public function renderMaterialsList(Measurement $measurement, array $materials): string
+    {
+        $html = view('pdf.materials', [
+            'measurement' => $measurement,
+            'materials' => $materials,
+            'company' => $this->settings->group('company'),
+            'colors' => $this->settings->group('branding'),
+            'logo' => $this->logoPath(),
+        ])->render();
+
+        $mpdf = $this->mpdf();
+        $mpdf->SetTitle(Str::beforeLast($this->materialsFilename($measurement), '.pdf'));
+        $mpdf->SetAuthor((string) $this->settings->get('company.trade_name'));
+        $mpdf->WriteHTML($html);
+
+        return $mpdf->Output('', 'S');
+    }
+
+    /** « Matériaux - Maison Dupont.pdf » */
+    public function materialsFilename(Measurement $measurement): string
+    {
+        return Str::of('Matériaux - '.$measurement->title)->ascii()->replaceMatches('/[^A-Za-z0-9 ._\'-]/', '')->squish()->limit(120, '').'.pdf';
     }
 
     /** @return array<string, mixed> */

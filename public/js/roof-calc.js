@@ -69,16 +69,62 @@
   dialog.addEventListener('input', recalc);
   dialog.addEventListener('change', recalc);
 
-  dialog.querySelector('[data-roof-apply]').addEventListener('click', function () {
-    if (!target || total <= 0) { dialog.close(); return; }
+  // Remplit la quantité (et l'unité m² ou ml si elle existe) de la ligne qui a ouvert la fenêtre.
+  function applyQuantity(text, unitCode) {
+    if (!target) { dialog.close(); return; }
     var quantity = target.querySelector('[name$="[quantity]"]');
-    quantity.value = fmt(total).replace(/\s/g, '').replace(/ /g, '');
+    quantity.value = text;
     quantity.dispatchEvent(new Event('input', { bubbles: true }));
     var unit = target.querySelector('select[name$="[unit]"]');
     if (unit) {
-      var m2 = Array.prototype.find.call(unit.options, function (o) { return o.value === 'm²' || o.value === 'm2'; });
-      if (m2) { unit.value = m2.value; unit.dispatchEvent(new Event('change', { bubbles: true })); }
+      var codes = unitCode === 'ml' ? ['ml', 'm'] : ['m²', 'm2'];
+      var match = Array.prototype.find.call(unit.options, function (o) { return codes.indexOf(o.value) !== -1; });
+      if (match) { unit.value = match.value; unit.dispatchEvent(new Event('change', { bubbles: true })); }
     }
     dialog.close();
+  }
+
+  dialog.querySelector('[data-roof-apply]').addEventListener('click', function () {
+    if (total <= 0) { dialog.close(); return; }
+    applyQuantity(fmt(total).replace(/[\s\u202F]/g, ''), 'm²');
   });
+
+  // Métrés enregistrés : ceux du client du document d'abord ; un total touché remplit la quantité.
+  var saved = [];
+  try { saved = JSON.parse((document.getElementById('measurements-data') || {}).textContent || '[]'); } catch (e) { saved = []; }
+  var savedSelect = dialog.querySelector('[data-roof-saved-select]');
+  var savedTotals = dialog.querySelector('[data-roof-saved-totals]');
+  function renderSavedTotals() {
+    savedTotals.replaceChildren();
+    var measurement = saved.filter(function (m) { return String(m.id) === savedSelect.value; })[0];
+    if (!measurement) { return; }
+    measurement.totals.forEach(function (t) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip';
+      button.textContent = t.label + ' : ' + t.value + ' ' + t.unit;
+      button.addEventListener('click', function () { applyQuantity(t.value, t.unit); });
+      savedTotals.appendChild(button);
+    });
+  }
+  function fillSaved() {
+    if (!savedSelect) { return; }
+    var clientSelect = document.querySelector('[data-client-select]');
+    var client = clientSelect ? clientSelect.value : '';
+    var mine = saved.filter(function (m) { return client !== '' && String(m.client_id) === client; });
+    var others = saved.filter(function (m) { return mine.indexOf(m) === -1; });
+    savedSelect.replaceChildren();
+    [['Ce client', mine], [mine.length ? 'Autres métrés' : 'Métrés récents', others]].forEach(function (pair) {
+      if (!pair[1].length) { return; }
+      var group = document.createElement('optgroup');
+      group.label = pair[0];
+      pair[1].forEach(function (m) { group.appendChild(new Option(m.title, String(m.id))); });
+      savedSelect.appendChild(group);
+    });
+    renderSavedTotals();
+  }
+  if (savedSelect) {
+    savedSelect.addEventListener('change', renderSavedTotals);
+    document.addEventListener('click', function (event) { if (event.target.closest('[data-roof-calc]')) { fillSaved(); } });
+  }
 })();

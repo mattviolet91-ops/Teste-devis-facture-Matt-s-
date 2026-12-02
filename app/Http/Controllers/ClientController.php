@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ClientRequest;
 use App\Models\ActivityLog;
 use App\Models\Client;
+use App\Models\Measurement;
 use App\Models\Payment;
 use App\Models\PaymentRequest;
 use App\Models\Worksite;
@@ -96,7 +97,9 @@ class ClientController extends Controller
             ->limit(30)
             ->get();
 
-        return view('clients.show', compact('client', 'history'));
+        $measurements = Measurement::query()->where('client_id', $client->id)->visibleTo($user)->latest('id')->get();
+
+        return view('clients.show', compact('client', 'history', 'measurements'));
     }
 
     public function edit(Client $client): View

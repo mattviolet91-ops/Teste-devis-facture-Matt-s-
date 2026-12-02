@@ -39,6 +39,7 @@ final class Guide
         'planning.*' => 'planning',
         'reports.*' => 'rapports',
         'photos.*' => 'photos',
+        'measurements.*' => 'metres',
         'maintenance.*' => 'entretiens',
         'reviews.*' => 'avis',
         'catalog.*' => 'prestations',
@@ -242,6 +243,21 @@ final class Guide
                     'Les photos peuvent être ajoutées dans le PDF du devis ou du rapport.',
                 ],
                 'tips' => [],
+            ],
+            [
+                'id' => 'metres', 'title' => 'Métrés et matériaux', 'icon' => 'ruler', 'route' => 'measurements.index', 'link' => 'Ouvrir les métrés',
+                'intro' => 'Les surfaces de toiture, pignons et façades, les longueurs et les quantités de matériaux, calculées dans le téléphone (même sans réseau).',
+                'steps' => [
+                    '« + Nouveau » → Métré, ou « + Métré » sur la fiche du client.',
+                    '« Modèle de toiture » : 2 pans, 4 pans ou appentis ; donnez la longueur, la largeur, la pente et le débord, les pans et les longueurs sont créés.',
+                    'Ou saisissez chaque surface : le schéma montre quelle cote mesurer (A, B, H). Pan mesuré au sol : la pente, ou la hauteur du pan.',
+                    'Cochez les matériaux à calculer et ajoutez vos prestations (ex. traitement × surface de la toiture).',
+                    '« Créer un devis » : prestations et/ou fournitures, prix de votre bibliothèque. « Liste de commande » : à envoyer au fournisseur.',
+                ],
+                'tips' => [
+                    'Dans un devis, le bouton « m² » d\'une ligne reprend la surface ou la longueur d\'un métré enregistré.',
+                    'Réglages → Matériaux : ajustez les quantités au m², les rendements et les conditionnements à vos produits.',
+                ],
             ],
             [
                 'id' => 'entretiens', 'title' => 'Entretiens à proposer', 'icon' => 'tool', 'route' => 'maintenance.index', 'link' => 'Ouvrir les entretiens',

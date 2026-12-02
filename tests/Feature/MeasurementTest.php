@@ -158,7 +158,9 @@ class MeasurementTest extends TestCase
         $this->assertSame(2000, $lines[0]->quantity, '22 L → 2 bidons de 20 L');
         $this->assertSame('Gouttière zinc posée', $lines[1]->title);
         $this->assertSame(4500, $lines[1]->unit_price);
-        $this->assertSame(6000, $lines[1]->quantity, '22 ml → 6 longueurs de 4 m');
+        $this->assertSame(22000, $lines[1]->quantity, 'Prestation en ml : les 22 ml calculés, pas 6 longueurs.');
+        $this->assertNull($lines[0]->description, 'Le calcul ne s\'imprime pas sur le devis du client.');
+        $this->assertStringContainsString('Démoussant : 22 L', $quote->internal_notes);
     }
 
     public function test_quote_needs_a_client_and_title_is_required(): void
@@ -169,14 +171,6 @@ class MeasurementTest extends TestCase
 
         $this->post(route('measurements.quote', Measurement::query()->firstOrFail()))->assertSessionHasErrors('client_id');
         $this->assertSame(0, Quote::query()->count());
-    }
-
-    public function test_live_preview_computes_without_saving(): void
-    {
-        $this->actingAs($this->admin());
-        $this->postJson(route('measurements.preview'), $this->form())->assertOk()
-            ->assertJsonPath('html', fn ($html) => str_contains($html, '100 m²') && str_contains($html, 'Démoussant'));
-        $this->assertSame(0, Measurement::query()->count());
     }
 
     public function test_commercial_sees_only_own_measurements(): void
@@ -211,9 +205,152 @@ class MeasurementTest extends TestCase
         $this->assertEquals(7, $library['peinture_facade']['coverage']);
         $this->assertSame(3, $library['peinture_facade']['coats']);
         $this->assertFalse($library['ardoise']['enabled'], 'Décoché : plus proposé dans le métré.');
-        $this->get(route('measurements.create'))->assertSee('Tuiles Romane')->assertDontSee('Ardoises naturelles');
+        $this->get(route('measurements.create'))->assertSee('Tuiles Romane')
+            ->assertSee('materials[tuile_meca_gm][on]', false)->assertDontSee('materials[ardoise][on]', false);
 
         $this->post(route('settings.materials.reset'));
         $this->assertSame('Tuiles mécaniques grand moule', app(MaterialLibrary::class)->all()['tuile_meca_gm']['name']);
+    }
+
+    public function test_slope_from_the_height_of_the_pan(): void
+    {
+        // Pan de 5 m au sol qui monte de 5 m : 45°, rampant 7,07 m.
+        $r = $this->calc(['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5', 'slope' => '5', 'slope_unit' => 'rise']]]);
+        $this->assertSame(70.71, $r['by_surface']['roof']);
+        $this->assertSame(7.07, $r['surfaces'][0]['rampant']);
+        $this->assertSame(45.0, $r['surfaces'][0]['slope_deg']);
+        $this->assertSame(100.0, $r['surfaces'][0]['slope_pct']);
+
+        // Pignon sans hauteur au faîtage : simple rectangle, pas 0.
+        $r = $this->calc(['surfaces' => [['type' => 'gable', 'shape' => 'gable', 'a' => '8', 'h' => '3']]]);
+        $this->assertSame(24.0, $r['by_surface']['gable']);
+    }
+
+    private function catalogItem(string $name, string $unit, int $price): CatalogItem
+    {
+        return CatalogItem::query()->create(['name' => $name, 'unit' => $unit, 'unit_price' => $price, 'vat_rate' => 1000, 'is_active' => true, 'description' => "Description de $name"]);
+    }
+
+    public function test_services_from_the_catalog_go_into_the_quote(): void
+    {
+        $this->actingAs($this->admin());
+        $client = Client::factory()->create();
+        $treatment = $this->catalogItem('Traitement de toiture', 'm²', 800);
+        $trip = $this->catalogItem('Déplacement', 'forfait', 5000);
+        $trip->forceFill(['vat_rate' => null])->save(); // prestations reprises de Wix : sans taux, taux par défaut
+
+        $this->post(route('measurements.store'), $this->form([
+            'client_id' => $client->id,
+            'services' => [
+                ['catalog_item_id' => (string) $treatment->id, 'basis' => 'surface:roof'],
+                ['catalog_item_id' => (string) $trip->id, 'basis' => 'fixed', 'qty' => '1'],
+                ['catalog_item_id' => '', 'basis' => 'surface:roof'],
+            ],
+        ]))->assertSessionHasNoErrors();
+        $measurement = Measurement::query()->firstOrFail();
+        $this->assertCount(3, $measurement->data['services']);
+
+        // Page du métré : montant des prestations (100 m² × 8 € + 50 €).
+        $this->get(route('measurements.show', $measurement))->assertOk()
+            ->assertSee('Traitement de toiture')->assertSee('Toiture (m²) : 100 m² × 8,00', false)->assertSee('850,00', false);
+
+        // Prestations et fournitures : deux sections.
+        $this->post(route('measurements.quote', $measurement))->assertRedirect();
+        $quote = Quote::query()->latest('id')->firstOrFail();
+        $lines = $quote->lines->values();
+        $this->assertSame(['section', 'item', 'item', 'section', 'item', 'item'], $lines->pluck('type')->all());
+        $this->assertSame(['Travaux', 'Traitement de toiture', 'Déplacement', 'Fournitures', 'Démoussant', 'Gouttière'], $lines->pluck('title')->all());
+        $this->assertSame(100000, $lines[1]->quantity);
+        $this->assertSame(800, $lines[1]->unit_price);
+        $this->assertSame('Description de Traitement de toiture', $lines[1]->description);
+        $this->assertSame(1000, $lines[2]->quantity);
+        $this->assertSame(85000 + 0, $quote->total_ht);
+
+        // Seulement les prestations : pas de section.
+        $this->post(route('measurements.quote', $measurement), ['with_services' => '1', 'with_materials' => '0'])->assertRedirect();
+        $quote = Quote::query()->latest('id')->firstOrFail();
+        $this->assertSame(['item', 'item'], $quote->lines->pluck('type')->all());
+
+        // Seulement les fournitures.
+        $this->post(route('measurements.quote', $measurement), ['with_services' => '0', 'with_materials' => '1'])->assertRedirect();
+        $quote = Quote::query()->latest('id')->firstOrFail();
+        $this->assertSame(['Fournitures', 'Démoussant', 'Gouttière'], $quote->lines->pluck('title')->all());
+
+        // Rien de coché.
+        $this->post(route('measurements.quote', $measurement), ['with_services' => '0', 'with_materials' => '0'])->assertSessionHasErrors('materials');
+    }
+
+    public function test_linked_material_in_another_unit_counts_packs(): void
+    {
+        $this->actingAs($this->admin());
+        $client = Client::factory()->create();
+        $can = $this->catalogItem('Démoussant (bidon)', 'u', 9000);
+        app(Settings::class)->set(['metre.materials' => ['demoussant' => ['catalog_item_id' => $can->id]]]);
+
+        $this->post(route('measurements.store'), $this->form(['client_id' => $client->id]));
+        $this->post(route('measurements.quote', Measurement::query()->firstOrFail()))->assertRedirect();
+        $line = Quote::query()->latest('id')->firstOrFail()->lines->firstWhere('title', 'Démoussant (bidon)');
+        $this->assertSame(2000, $line->quantity, '22 L → 2 bidons de 20 L');
+        $this->assertSame(9000, $line->unit_price);
+    }
+
+    public function test_duplicate_order_list_and_pdf(): void
+    {
+        $this->actingAs($this->admin());
+        $client = Client::factory()->create();
+        $this->post(route('measurements.store'), $this->form(['client_id' => $client->id]));
+        $measurement = Measurement::query()->firstOrFail();
+
+        $this->post(route('measurements.duplicate', $measurement))->assertRedirect();
+        $copy = Measurement::query()->latest('id')->firstOrFail();
+        $this->assertNotSame($measurement->id, $copy->id);
+        $this->assertSame('Maison Dupont (copie)', $copy->title);
+        $this->assertSame($measurement->data, $copy->data);
+
+        $this->get(route('measurements.order', $measurement))->assertOk()
+            ->assertSee('Liste de matériaux')->assertSee('2 × bidon de 20 L')->assertSee('6 × longueur de 4 m')
+            ->assertSee('Copier la liste')->assertSee('- Démoussant : 2 × bidon de 20 L (22 L)', false);
+        $pdf = $this->get(route('measurements.order.pdf', $measurement))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+    }
+
+    public function test_client_page_lists_measurements_and_editor_offers_them(): void
+    {
+        $this->actingAs($this->admin());
+        $client = Client::factory()->create();
+        $this->post(route('measurements.store'), $this->form(['client_id' => $client->id]));
+
+        $this->get(route('clients.show', $client))->assertOk()->assertSee('Métrés')->assertSee('Maison Dupont')
+            ->assertSee(route('measurements.create', ['client' => $client->id]), false);
+
+        // Bouton « m² » de l'éditeur : les totaux du métré sont proposés.
+        $this->get(route('quotes.create'))->assertOk()->assertSee('Reprendre un métré enregistré')
+            ->assertSee('"title":"Maison Dupont"', false)->assertSee('"label":"Toiture","value":"100"', false);
+        $this->get(route('invoices.create'))->assertOk()->assertSee('"title":"Maison Dupont"', false);
+    }
+
+    public function test_measurement_pages_are_kept_for_offline_use(): void
+    {
+        $this->actingAs($this->admin());
+        $this->post(route('measurements.store'), $this->form());
+        $measurement = Measurement::query()->firstOrFail();
+
+        $urls = $this->getJson(route('offline.pages'))->assertOk()->json('urls');
+        $this->assertContains(route('measurements.create'), $urls);
+        $this->assertContains(route('measurements.edit', $measurement), $urls);
+        $this->get(route('measurements.create'))->assertSee('data-offline="Métré"', false)->assertSee('measure-core.js');
+    }
+
+    public function test_commercial_cannot_copy_or_order_someone_elses_measurement(): void
+    {
+        $this->actingAs($this->admin())->post(route('measurements.store'), $this->form());
+        $theirs = Measurement::query()->firstOrFail();
+
+        $this->actingAs(User::factory()->create(['role' => 'commercial']));
+        $this->post(route('measurements.duplicate', $theirs))->assertForbidden();
+        $this->get(route('measurements.order', $theirs))->assertForbidden();
+        $this->get(route('measurements.order.pdf', $theirs))->assertForbidden();
+        $this->post(route('measurements.quote', $theirs))->assertForbidden();
+        $this->assertSame(1, Measurement::query()->count());
     }
 }

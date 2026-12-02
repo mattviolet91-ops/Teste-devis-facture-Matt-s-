@@ -31,6 +31,19 @@
         <h2 id="roof-title">Surface de toiture</h2>
         <button class="icon-btn" type="button" data-close-sheet><x-icon name="x" /><span class="visually-hidden">Fermer</span></button>
     </div>
+    <div class="roof-saved" data-roof-saved>
+        <h3 class="measure-subtitle">Reprendre un métré enregistré</h3>
+        @if (! empty($measurements))
+            <div class="field">
+                <label for="roof-saved-select">Métré</label>
+                <select id="roof-saved-select" data-roof-saved-select></select>
+            </div>
+            <div class="chips chips-wrap" data-roof-saved-totals role="group" aria-label="Totaux du métré : touchez pour remplir la quantité"></div>
+        @else
+            <p class="small muted">Aucun métré enregistré pour le moment : menu « Métrés » pour mesurer pans, pignons, ouvertures et matériaux.</p>
+        @endif
+    </div>
+    <h3 class="measure-subtitle">Ou calculer ici</h3>
     <p class="small muted">Un bloc par pan de toit. Mesure au sol (emprise) : indiquez la pente, la surface réelle est calculée. Mesure sur le rampant : laissez la pente vide.</p>
     <div data-roof-pans></div>
     <button type="button" class="btn btn-secondary btn-sm" data-roof-add><x-icon name="plus" /> Ajouter un pan</button>
@@ -41,6 +54,7 @@
     <p class="roof-result">Surface totale : <strong data-roof-total>0,00 m²</strong></p>
     <div class="form-actions"><button type="button" class="btn" data-roof-apply><x-icon name="check" /> Utiliser cette quantité</button></div>
 </dialog>
+<script type="application/json" id="measurements-data">@json($measurements ?? [])</script>
 <template id="tpl-roof-pan">
     <fieldset class="roof-pan" data-roof-pan>
         <legend class="small"><span data-roof-label>Pan</span> <button type="button" class="link-btn small" data-roof-remove>Retirer</button></legend>

@@ -6,22 +6,31 @@
     $surfaces = array_values((array) ($data['surfaces'] ?? []));
     $openings = array_values((array) ($data['openings'] ?? []));
     $lengths = array_values((array) ($data['lengths'] ?? []));
+    $services = array_values((array) ($data['services'] ?? []));
     $chosen = collect((array) ($data['materials'] ?? []))->filter(fn ($m) => is_array($m) && (old() ? ! empty($m['on']) : true))->keyBy('key');
     $clientId = old('client_id', $measurement->client_id);
+    $config = [
+        'library' => $library,
+        'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
+        'surfaceTotals' => MaterialLibrary::SURFACE_TOTALS,
+        'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
+        'serviceBases' => MaterialLibrary::serviceBases(),
+        'catalog' => (object) $catalog->mapWithKeys(fn ($item) => [$item->id => ['name' => $item->name, 'unit' => $item->unit, 'price' => $item->unit_price]])->all(),
+    ];
 @endphp
 
 @section('content')
     <div class="page-head">
         <div>
             <h1>{{ $measurement->exists ? 'Modifier le métré' : 'Nouveau métré' }}</h1>
-            <p>Saisissez les cotes en mètres (virgule acceptée). Les surfaces et les matériaux se calculent pendant la saisie.</p>
+            <p>Saisissez les cotes en mètres (virgule acceptée). Le calcul se fait dans le téléphone, même sans réseau.</p>
         </div>
     </div>
 
     @include('documents._errors')
 
     <form method="POST" action="{{ $measurement->exists ? route('measurements.update', $measurement) : route('measurements.store') }}"
-        data-measure-form data-preview-url="{{ route('measurements.preview') }}" novalidate>
+        data-measure-form data-offline="Métré" novalidate>
         @csrf
         @if ($measurement->exists) @method('PUT') @endif
 
@@ -51,9 +60,12 @@
             </div>
         </div>
 
-        <div class="card">
-            <div class="card-head"><h2>Surfaces</h2></div>
-            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Pan mesuré au sol : indiquez la pente, la surface réelle est calculée. Mesuré sur le rampant : laissez la pente vide.</p>
+        <div class="card" id="surfaces">
+            <div class="card-head">
+                <h2>Surfaces</h2>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="home" /> Modèle de toiture</button>
+            </div>
+            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Modèle de toiture » crée les pans, le faîtage, les égouts, les rives et les arêtiers à partir des dimensions de la maison.</p>
             <div data-rows="surfaces">
                 @foreach ($surfaces as $i => $s)
                     @include('measurements._surface', ['i' => $i, 's' => $s])
@@ -97,14 +109,14 @@
                         <legend>{{ $categoryLabel }}</legend>
                         @foreach ($items as $key => $m)
                             @php $on = $chosen->has($key); @endphp
-                            <div class="material-choice">
+                            <div class="material-choice" data-material="{{ $key }}">
                                 <input type="hidden" name="materials[{{ $key }}][key]" value="{{ $key }}">
                                 <label class="check">
                                     <input type="checkbox" name="materials[{{ $key }}][on]" value="1" @checked($on)>
                                     <span>{{ $m['name'] }}<br><span class="small muted">
                                         {{ $m['mode'] === 'coverage'
-                                            ? \App\Services\MeasurementCalculator::number($m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre'
-                                            : str_replace('.', ',', (string) $m['per']).' '.$m['unit'].($m['basis'] === 'length' ? ' par ml' : ' par m²') }}
+                                            ? \App\Services\MeasurementCalculator::format((float) $m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre'
+                                            : \App\Services\MeasurementCalculator::format((float) $m['per']).' '.$m['unit'].($m['basis'] === 'length' ? ' par ml' : ' par m²') }}
                                         · {{ collect($m['applies'])->map(fn ($t) => $m['basis'] === 'length' ? MaterialLibrary::LENGTH_TYPES[$t] : MaterialLibrary::SURFACE_TYPES[$t])->implode(', ') }}
                                     </span></span>
                                 </label>
@@ -121,9 +133,24 @@
             @endif
         </div>
 
+        <div class="card">
+            <div class="card-head"><h2>Prestations à mettre dans le devis</h2></div>
+            <p class="small muted" style="margin-top:0">Votre main d'œuvre, prise dans la bibliothèque de prestations : la quantité vient du métré (ex. traitement de toiture × surface de la toiture).</p>
+            @if ($catalog->isEmpty())
+                <p class="small muted">Aucune prestation dans la bibliothèque pour le moment.</p>
+            @else
+                <div data-rows="services">
+                    @foreach ($services as $i => $v)
+                        @include('measurements._service', ['i' => $i, 'v' => $v])
+                    @endforeach
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-add-row="services"><x-icon name="plus" /> Ajouter une prestation</button>
+            @endif
+        </div>
+
         <div class="card measure-result-card">
-            <div class="card-head"><h2>Résultat</h2><span class="small muted" data-measure-status role="status" aria-live="polite"></span></div>
-            <div data-measure-result>@include('measurements._result', ['result' => $result])</div>
+            <div class="card-head"><h2>Résultat</h2></div>
+            <div data-measure-result aria-live="polite">@include('measurements._result', ['result' => $result, 'catalog' => $catalog->keyBy('id')])</div>
         </div>
 
         <div class="form-actions sticky-actions">
@@ -132,8 +159,15 @@
         </div>
     </form>
 
+    @include('measurements._template-dialog')
+
     <template id="tpl-surfaces">@include('measurements._surface', ['i' => '__i__', 's' => ['type' => 'roof', 'shape' => 'rect', 'count' => '1', 'slope_unit' => 'deg']])</template>
     <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1'], 'surfaces' => $surfaces])</template>
     <template id="tpl-lengths">@include('measurements._length', ['i' => '__i__', 'l' => ['type' => 'eaves', 'count' => '1']])</template>
+    @if ($catalog->isNotEmpty())
+        <template id="tpl-services">@include('measurements._service', ['i' => '__i__', 'v' => ['basis' => 'surface:roof']])</template>
+    @endif
+    <script type="application/json" id="measure-config">@json($config)</script>
+    <script src="{{ asset('js/measure-core.js') }}?v={{ filemtime(public_path('js/measure-core.js')) }}" defer></script>
     <script src="{{ asset('js/measure.js') }}?v={{ filemtime(public_path('js/measure.js')) }}" defer></script>
 @endsection

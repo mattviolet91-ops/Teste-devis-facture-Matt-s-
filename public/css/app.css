@@ -968,3 +968,21 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .measure-detail { margin-top: .75rem; }
 .measure-detail summary { cursor: pointer; font-weight: 600; padding: .625rem 0; }
 .measure-materials strong { text-align: right; }
+.measure-row-body { display: grid; gap: .75rem; }
+@media (min-width: 720px) { .measure-row-body { grid-template-columns: 1fr 150px; align-items: start; } }
+.shape-diagrams { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; color: var(--text-muted); }
+.shape-diagrams [hidden] { display: none !important; }
+.shape-diagram { width: 132px; height: 84px; overflow: visible; }
+.shape-diagram .shape { fill: color-mix(in srgb, var(--brand-accent) 14%, transparent); stroke: currentColor; stroke-width: 1.5; }
+.shape-diagram .dim-line { stroke: currentColor; stroke-width: 1; fill: none; }
+.shape-diagram .dashed { stroke-dasharray: 3 3; }
+.shape-diagram .dim-text { fill: currentColor; font-size: 11px; font-weight: 700; text-anchor: middle; }
+.shape-diagram .small-text { font-size: 9px; font-weight: 600; }
+.shape-diagram .start { text-anchor: start; }
+.dim { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .25em; border-radius: .375rem; background: var(--brand-accent); color: var(--on-accent); font-size: .75rem; font-weight: 700; }
+.row-info { margin: .375rem 0 0; font-weight: 600; font-size: .875rem; }
+.row-info:empty { display: none; }
+.roof-saved { border-bottom: 1px solid var(--border); margin-bottom: .5rem; padding-bottom: .5rem; }
+.roof-saved .measure-subtitle { margin-top: .25rem; }
+.roof-saved .chips { margin: .5rem 0; }
+.order-text { width: 100%; font-family: inherit; }

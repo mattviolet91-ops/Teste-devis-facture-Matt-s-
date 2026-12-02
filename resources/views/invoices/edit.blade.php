@@ -2,7 +2,7 @@
 
 @php
     $lines = \App\Support\LineInput::forEditor($invoice, $defaultVatRate);
-    $editor = compact('lines', 'clients', 'units', 'vatRates', 'steps', 'franchise', 'catalog', 'defaultVatRate')
+    $editor = compact('lines', 'clients', 'units', 'vatRates', 'steps', 'franchise', 'catalog', 'defaultVatRate', 'measurements')
         + ['document' => $invoice, 'subjectLabel' => 'Objet de la facture', 'subjectPlaceholder' => 'ex. Traitement de toiture',
             // Facture sans devis : choix du chantier (une facture de devis suit son devis).
             'projectSelect' => ! $invoice->quote_id && ! $invoice->isCredit()];

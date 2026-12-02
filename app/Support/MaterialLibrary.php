@@ -31,6 +31,36 @@ final class MaterialLibrary
         'other' => 'Autre longueur',
     ];
 
+    /** Totaux par type de surface (libellés du résultat). */
+    public const SURFACE_TOTALS = [
+        'roof' => 'Toiture',
+        'gable' => 'Pignons',
+        'wall' => 'Murs et façades',
+        'wood' => 'Boiseries',
+        'other' => 'Autres surfaces',
+    ];
+
+    /**
+     * Quantité d'une prestation du catalogue reprise du métré.
+     *
+     * @return array<string, string>
+     */
+    public static function serviceBases(): array
+    {
+        $bases = [];
+        foreach (self::SURFACE_TOTALS as $type => $label) {
+            $bases["surface:$type"] = "$label (m²)";
+        }
+        $bases['surface:all'] = 'Toutes les surfaces (m²)';
+        foreach (self::LENGTH_TYPES as $type => $label) {
+            $bases["length:$type"] = "$label (ml)";
+        }
+        $bases['length:all'] = 'Toutes les longueurs (ml)';
+        $bases['fixed'] = 'Quantité saisie';
+
+        return $bases;
+    }
+
     public const CATEGORIES = [
         'couverture' => 'Couverture',
         'zinguerie' => 'Zinguerie',

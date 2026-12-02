@@ -2,7 +2,7 @@
 
 @php
     $lines = \App\Support\LineInput::forEditor($quote, $defaultVatRate);
-    $editor = compact('lines', 'clients', 'units', 'vatRates', 'steps', 'franchise', 'catalog', 'defaultVatRate')
+    $editor = compact('lines', 'clients', 'units', 'vatRates', 'steps', 'franchise', 'catalog', 'defaultVatRate', 'measurements')
         + ['document' => $quote, 'subjectLabel' => 'Objet du devis', 'subjectPlaceholder' => 'ex. Traitement de toiture et remplacement de faîtières'];
 @endphp
 

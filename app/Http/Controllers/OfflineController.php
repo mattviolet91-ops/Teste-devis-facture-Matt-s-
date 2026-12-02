@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\Invoice;
+use App\Models\Measurement;
 use App\Models\Quote;
 use App\Support\Guide;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,7 @@ class OfflineController extends Controller
             route('planning.index'), route('planning.index', ['date' => today()->addWeek()->toDateString()]),
             route('quotes.create'), route('invoices.create'), route('clients.create'), route('planning.create'),
             route('catalog.index'), route('maintenance.index'), route('reminders.index'), route('payments.index'),
+            route('measurements.index'), route('measurements.create'),
             route('guide'), ...Guide::images(auth()->user()),
         ];
 
@@ -45,6 +47,11 @@ class OfflineController extends Controller
         }
         foreach (Invoice::query()->visibleTo(auth()->user())->latest('updated_at')->limit(60)->pluck('id') as $id) {
             $urls[] = route('invoices.show', $id);
+        }
+        // Métrés : la page et le formulaire, pour les compléter sur le toit sans réseau.
+        foreach (Measurement::query()->visibleTo(auth()->user())->latest('updated_at')->limit(30)->pluck('id') as $id) {
+            $urls[] = route('measurements.show', $id);
+            $urls[] = route('measurements.edit', $id);
         }
         for ($page = 2; $page <= (int) ceil($clients->count() / 25); $page++) {
             $urls[] = route('clients.index', ['page' => $page]);

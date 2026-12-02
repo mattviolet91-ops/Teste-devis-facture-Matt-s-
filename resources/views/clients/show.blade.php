@@ -173,6 +173,22 @@
         @endif
     </div>
 
+    <div class="card" id="metres">
+        <div class="card-head"><h2>Métrés</h2><a class="btn btn-secondary btn-sm" href="{{ route('measurements.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Métré</a></div>
+        @if ($measurements->isNotEmpty())
+            <ul class="stat-list">
+                @foreach ($measurements as $measurement)
+                    <li>
+                        <a href="{{ route('measurements.show', $measurement) }}">{{ $measurement->title }}</a>
+                        <span class="muted small">{{ $measurement->updated_at->format('d/m/Y') }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        @else
+            <p class="muted small" style="margin:0">Surfaces de toiture, pignons, façades et quantités de matériaux, pour préparer le devis.</p>
+        @endif
+    </div>
+
     <div class="card" id="entretiens">
         <div class="card-head"><h2>Entretiens</h2><a class="small" href="{{ route('maintenance.index') }}">Tous les entretiens</a></div>
         @if ($client->maintenanceReminders->isNotEmpty())

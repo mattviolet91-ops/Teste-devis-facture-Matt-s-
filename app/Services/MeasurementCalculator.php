@@ -6,8 +6,11 @@ use App\Support\MaterialLibrary;
 
 /**
  * Calcul d'un métré : surfaces (pans de toiture corrigés de la pente, pignons,
- * murs…), ouvertures déduites, longueurs, puis quantités de matériaux.
- * Les saisies sont des textes (virgule acceptée) ; les résultats sont arrondis au centième.
+ * murs…), ouvertures déduites, longueurs, quantités de matériaux et de prestations.
+ *
+ * Le même calcul tourne dans le téléphone (public/js/measure-core.js), pour un
+ * résultat immédiat même sans réseau : toute modification ici doit y être reportée
+ * (un test compare les deux).
  */
 class MeasurementCalculator
 {
@@ -24,9 +27,25 @@ class MeasurementCalculator
         return max(0.0, (float) $text);
     }
 
+    /** Arrondi au plus proche d'un nombre positif, fait exactement comme dans le téléphone. */
+    public static function round(float $value, int $decimals = 2): float
+    {
+        $factor = 10 ** $decimals;
+
+        return floor($value * $factor + 0.5 + 1e-9) / $factor;
+    }
+
+    /** « 1 250,5 » : deux décimales au plus, zéros inutiles retirés. */
+    public static function format(float $value, int $decimals = 2): string
+    {
+        $text = number_format($value, $decimals, ',', "\u{202F}");
+
+        return $decimals > 0 ? rtrim(rtrim($text, '0'), ',') : $text;
+    }
+
     /**
      * @param  array<string, mixed>  $data
-     * @return array{surfaces: list<array<string, mixed>>, lengths: list<array<string, mixed>>, by_surface: array<string, float>, by_length: array<string, float>, materials: list<array<string, mixed>>, margin: float, problems: list<string>}
+     * @return array{surfaces: list<array<string, mixed>>, lengths: list<array<string, mixed>>, by_surface: array<string, float>, by_length: array<string, float>, materials: list<array<string, mixed>>, services: list<array<string, mixed>>, margin: float, problems: list<string>}
      */
     public function calculate(array $data): array
     {
@@ -52,13 +71,13 @@ class MeasurementCalculator
 
                 continue;
             }
-            $surfaces[$target]['openings'] = round($surfaces[$target]['openings'] + $area, 2);
-            $surfaces[$target]['area'] = round(max(0, $surfaces[$target]['gross'] - $surfaces[$target]['openings']), 2);
+            $surfaces[$target]['openings'] = self::round($surfaces[$target]['openings'] + $area);
+            $surfaces[$target]['area'] = self::round(max(0, $surfaces[$target]['gross'] - $surfaces[$target]['openings']));
         }
 
         $bySurface = array_fill_keys(array_keys(MaterialLibrary::SURFACE_TYPES), 0.0);
         foreach ($surfaces as $surface) {
-            $bySurface[$surface['type']] = round($bySurface[$surface['type']] + $surface['area'], 2);
+            $bySurface[$surface['type']] = self::round($bySurface[$surface['type']] + $surface['area']);
         }
 
         // Longueurs
@@ -67,9 +86,9 @@ class MeasurementCalculator
         foreach (array_values((array) ($data['lengths'] ?? [])) as $length) {
             $length = (array) $length;
             $type = array_key_exists($length['type'] ?? '', MaterialLibrary::LENGTH_TYPES) ? $length['type'] : 'other';
-            $total = round(self::number($length['length'] ?? 0) * max(1, (int) self::number($length['count'] ?? 1)), 2);
+            $total = self::round(self::number($length['length'] ?? 0) * max(1, (int) self::number($length['count'] ?? 1)));
             $lengths[] = ['type' => $type, 'type_label' => MaterialLibrary::LENGTH_TYPES[$type], 'label' => trim((string) ($length['label'] ?? '')), 'total' => $total];
-            $byLength[$type] = round($byLength[$type] + $total, 2);
+            $byLength[$type] = self::round($byLength[$type] + $total);
         }
 
         // Matériaux choisis
@@ -84,20 +103,53 @@ class MeasurementCalculator
             $materials[] = $this->material($material, $choice, $bySurface, $byLength, $margin);
         }
 
+        // Prestations du catalogue (main d'œuvre) : quantité reprise d'un total du métré.
+        $bases = MaterialLibrary::serviceBases();
+        $services = [];
+        foreach (array_values((array) ($data['services'] ?? [])) as $service) {
+            $service = (array) $service;
+            $basis = array_key_exists($service['basis'] ?? '', $bases) ? $service['basis'] : 'fixed';
+            $services[] = [
+                'catalog_item_id' => (int) ($service['catalog_item_id'] ?? 0) ?: null,
+                'basis' => $basis,
+                'basis_label' => $bases[$basis],
+                'quantity' => $this->basisQuantity($basis, $service['qty'] ?? '', $bySurface, $byLength),
+            ];
+        }
+
         return [
             'surfaces' => $surfaces,
             'lengths' => $lengths,
             'by_surface' => $bySurface,
             'by_length' => $byLength,
             'materials' => $materials,
+            'services' => $services,
             'margin' => $margin,
             'problems' => $problems,
         ];
     }
 
     /**
+     * @param  array<string, float>  $bySurface
+     * @param  array<string, float>  $byLength
+     */
+    private function basisQuantity(string $basis, mixed $fixed, array $bySurface, array $byLength): float
+    {
+        $sum = fn (array $values) => self::round(array_sum($values));
+
+        return match (true) {
+            $basis === 'fixed' => self::round(self::number($fixed)),
+            $basis === 'surface:all' => $sum($bySurface),
+            $basis === 'length:all' => $sum($byLength),
+            str_starts_with($basis, 'surface:') => $bySurface[substr($basis, 8)] ?? 0.0,
+            default => $byLength[substr($basis, 7)] ?? 0.0,
+        };
+    }
+
+    /**
      * Une surface : rectangle, trapèze, triangle ou pignon (rectangle + triangle).
      * Pan de toiture mesuré au sol : la pente agrandit la surface (÷ cosinus de l'angle).
+     * La pente se donne en degrés, en %, ou par la hauteur (dénivelé sur la profondeur H).
      *
      * @param  array<string, mixed>  $s
      * @param  list<string>  $problems
@@ -112,29 +164,39 @@ class MeasurementCalculator
         $h = self::number($s['h'] ?? 0);
         $h2 = self::number($s['h2'] ?? 0);
         $count = max(1, (int) self::number($s['count'] ?? 1));
+        // Pignon sans hauteur au faîtage : simple rectangle.
+        $top = $h2 > 0 ? $h2 : $h;
 
         $area = match ($shape) {
             'trapeze' => ($a + $b) / 2 * $h,
             'triangle' => $a * $h / 2,
-            'gable' => $a * min($h, $h2) + $a * max(0, $h2 - $h) / 2,
+            'gable' => $a * min($h, $top) + $a * max(0, $top - $h) / 2,
             default => $a * $h,
         };
-        if ($shape === 'gable' && $h2 > 0 && $h2 < $h) {
+        if ($shape === 'gable' && $top < $h) {
             $problems[] = "Surface $number : la hauteur au faîtage est plus petite que la hauteur à l'égout.";
         }
 
         $factor = 1.0;
+        $angle = null;
         $slope = self::number($s['slope'] ?? 0);
         if ($type === 'roof' && $slope > 0) {
-            $angle = ($s['slope_unit'] ?? 'deg') === 'pct' ? atan($slope / 100) : deg2rad($slope);
-            if ($angle >= deg2rad(85)) {
-                $problems[] = "Surface $number : pente trop forte (85° maximum).";
+            $unit = $s['slope_unit'] ?? 'deg';
+            if ($unit === 'rise') {
+                $angle = $h > 0 ? atan($slope / $h) : null;
             } else {
+                $angle = $unit === 'pct' ? atan($slope / 100) : $slope / 180 * M_PI;
+            }
+            if ($angle !== null && $angle >= 85 / 180 * M_PI) {
+                $problems[] = "Surface $number : pente trop forte (85° maximum).";
+                $angle = null;
+            }
+            if ($angle !== null) {
                 $factor = 1 / cos($angle);
             }
         }
 
-        $gross = round($area * $factor * $count, 2);
+        $gross = self::round($area * $factor * $count);
 
         return [
             'number' => $number,
@@ -142,11 +204,15 @@ class MeasurementCalculator
             'type_label' => MaterialLibrary::SURFACE_TYPES[$type],
             'shape' => $shape,
             'label' => trim((string) ($s['label'] ?? '')),
-            'factor' => round($factor, 3),
+            'factor' => self::round($factor, 3),
             'count' => $count,
             'gross' => $gross,
             'openings' => 0.0,
             'area' => $gross,
+            // Pan de toiture : longueur réelle du rampant et pente, pour vérifier la saisie.
+            'rampant' => $angle !== null ? self::round($h * $factor) : null,
+            'slope_deg' => $angle !== null ? self::round($angle * 180 / M_PI, 1) : null,
+            'slope_pct' => $angle !== null ? self::round(tan($angle) * 100, 0) : null,
         ];
     }
 
@@ -160,27 +226,28 @@ class MeasurementCalculator
     private function material(array $m, array $choice, array $bySurface, array $byLength, float $margin): array
     {
         $totals = $m['basis'] === 'length' ? $byLength : $bySurface;
-        $base = round(array_sum(array_map(fn ($type) => $totals[$type] ?? 0, (array) $m['applies'])), 2);
+        $base = self::round(array_sum(array_map(fn ($type) => $totals[$type] ?? 0, (array) $m['applies'])));
         $baseUnit = $m['basis'] === 'length' ? 'ml' : 'm²';
 
         if ($m['mode'] === 'coverage') {
             $coats = max(1, (int) (self::number($choice['coats'] ?? 0) ?: $m['coats'] ?: 1));
             $coverage = max(0.01, (float) $m['coverage']);
             $raw = $base * $coats / $coverage;
-            $detail = $this->format($base).' '.$baseUnit.' × '.$coats.' couche'.($coats > 1 ? 's' : '').' ÷ '.$this->format($coverage).' '.$baseUnit.'/L';
+            $detail = self::format($base).' '.$baseUnit.' × '.$coats.' couche'.($coats > 1 ? 's' : '').' ÷ '.self::format($coverage).' '.$baseUnit.'/L';
         } else {
             $coats = null;
-            $raw = $base * (float) $m['per'];
-            $detail = (float) $m['per'] === 1.0 && $m['unit'] === $baseUnit
-                ? $this->format($base).' '.$baseUnit
-                : $this->format($base).' '.$baseUnit.' × '.$this->format((float) $m['per']).' '.$m['unit'].'/'.$baseUnit;
+            $per = (float) $m['per'];
+            $raw = $base * $per;
+            $detail = $per === 1.0 && $m['unit'] === $baseUnit
+                ? self::format($base).' '.$baseUnit
+                : self::format($base).' '.$baseUnit.' × '.self::format($per).' '.$m['unit'].'/'.$baseUnit;
         }
 
         $needed = $raw * (1 + $margin / 100);
-        // Pièces : nombre entier ; mètres, m² et litres : au centième.
-        $needed = $m['unit'] === 'u' ? (float) ceil(round($needed, 6)) : round(ceil(round($needed * 100, 6)) / 100, 2);
+        // Pièces : nombre entier ; mètres, m² et litres : au centième supérieur.
+        $needed = $m['unit'] === 'u' ? ceil(self::round($needed, 6)) : self::round(ceil(self::round($needed * 100, 6)) / 100);
         $pack = (float) ($m['pack'] ?? 0);
-        $packs = $pack > 0 ? (int) ceil(round($needed / $pack, 6)) : null;
+        $packs = $pack > 0 ? (int) ceil(self::round($needed / $pack, 6)) : null;
 
         return [
             'key' => $m['key'],
@@ -189,7 +256,7 @@ class MeasurementCalculator
             'base' => $base,
             'base_unit' => $baseUnit,
             'coats' => $coats,
-            'detail' => $detail.($margin > 0 ? ' + '.$this->format($margin).' % de marge' : ''),
+            'detail' => $detail.($margin > 0 ? ' + '.self::format($margin).' % de marge' : ''),
             'quantity' => $needed,
             'unit' => $m['unit'],
             'pack' => $pack > 0 ? $pack : null,
@@ -197,10 +264,5 @@ class MeasurementCalculator
             'packs' => $packs,
             'catalog_item_id' => $m['catalog_item_id'] ?? null,
         ];
-    }
-
-    private function format(float $n): string
-    {
-        return rtrim(rtrim(number_format($n, 2, ',', "\u{202F}"), '0'), ',');
     }
 }

@@ -273,8 +273,12 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::post('/paiements/{payment}/rattacher', [PaymentController::class, 'attach'])->whereNumber('payment')->name('payments.attach');
 
     // Métré et calcul des matériaux.
-    Route::post('/metres/apercu', [MeasurementController::class, 'preview'])->middleware('throttle:120,1')->name('measurements.preview');
-    Route::post('/metres/{measurement}/devis', [MeasurementController::class, 'toQuote'])->whereNumber('measurement')->name('measurements.quote');
+    Route::prefix('metres/{measurement}')->whereNumber('measurement')->name('measurements.')->group(function () {
+        Route::post('/devis', [MeasurementController::class, 'toQuote'])->name('quote');
+        Route::post('/dupliquer', [MeasurementController::class, 'duplicate'])->name('duplicate');
+        Route::get('/commande', [MeasurementController::class, 'order'])->name('order');
+        Route::get('/commande.pdf', [MeasurementController::class, 'orderPdf'])->name('order.pdf');
+    });
     Route::resource('metres', MeasurementController::class)->parameters(['metres' => 'measurement'])->names('measurements')->whereNumber('measurement');
 
     Route::get('/photos', [PhotoController::class, 'index'])->name('photos.index');

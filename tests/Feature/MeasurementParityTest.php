@@ -1,0 +1,169 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\MeasurementCalculator;
+use App\Support\MaterialLibrary;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+/**
+ * Le calcul du téléphone (public/js/measure-core.js) donne exactement le même résultat
+ * que le serveur, et les modèles de toiture créent les bonnes surfaces et longueurs.
+ */
+class MeasurementParityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @return array{results: list<array<string, mixed>>, templates: list<array<string, mixed>>} */
+    private function node(array $cases, array $templates = []): array
+    {
+        $node = (new ExecutableFinder)->find('node');
+        if (! $node) {
+            $this->markTestSkipped('Node.js absent : le calcul du téléphone ne peut pas être comparé ici.');
+        }
+        $library = app(MaterialLibrary::class);
+        $config = [
+            'library' => $library->all(),
+            'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
+            'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
+            'serviceBases' => MaterialLibrary::serviceBases(),
+        ];
+        $process = new Process([$node, base_path('tests/js/measure-cli.js')]);
+        $process->setInput(json_encode(['cases' => $cases, 'config' => $config, 'templates' => $templates]));
+        $process->mustRun();
+
+        return json_decode($process->getOutput(), true);
+    }
+
+    /** Valeurs comparées (les textes d'explication peuvent différer, pas les nombres). */
+    private function numbers(array $r): array
+    {
+        return [
+            'surfaces' => array_map(fn ($s) => [$s['type'], $s['gross'], $s['openings'], $s['area'], $s['factor'], $s['rampant'], $s['slope_deg'], $s['slope_pct']], $r['surfaces']),
+            'lengths' => array_map(fn ($l) => [$l['type'], $l['total']], $r['lengths']),
+            'by_surface' => $r['by_surface'],
+            'by_length' => $r['by_length'],
+            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats']], $r['materials']),
+            'services' => array_map(fn ($s) => [$s['catalog_item_id'], $s['basis'], $s['quantity']], $r['services']),
+            'problems' => count($r['problems']),
+        ];
+    }
+
+    /** Toutes les valeurs numériques en flottants (JSON écrit 10.0 comme 10). */
+    private function normalize(mixed $value): mixed
+    {
+        return is_array($value) ? array_map(fn ($v) => $this->normalize($v), $value) : (is_int($value) ? (float) $value : $value);
+    }
+
+    public function test_phone_and_server_compute_the_same_results(): void
+    {
+        $allMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], array_keys(MaterialLibrary::DEFAULTS));
+        $cases = [
+            [
+                'margin' => '10',
+                'surfaces' => [
+                    ['type' => 'roof', 'shape' => 'rect', 'a' => '12,35', 'h' => '4,87', 'slope' => '37', 'slope_unit' => 'deg', 'count' => '2'],
+                    ['type' => 'roof', 'shape' => 'trapeze', 'a' => '13', 'b' => '4,4', 'h' => '4,3', 'slope' => '45', 'slope_unit' => 'pct', 'count' => '2'],
+                    ['type' => 'roof', 'shape' => 'triangle', 'a' => '8,6', 'h' => '4,3', 'slope' => '2,15', 'slope_unit' => 'rise', 'count' => '2'],
+                    ['type' => 'gable', 'shape' => 'gable', 'a' => '7,9', 'h' => '2,6', 'h2' => '6,05', 'count' => '2'],
+                    ['type' => 'wall', 'shape' => 'rect', 'a' => '1 250,5', 'h' => '0,333', 'count' => '3'],
+                    ['type' => 'wood', 'shape' => 'rect', 'a' => '24,7', 'h' => '0,25'],
+                    ['type' => 'other', 'shape' => 'trapeze', 'a' => 'abc', 'b' => '', 'h' => '3'],
+                    ['type' => 'roof', 'shape' => 'rect', 'a' => '5', 'h' => '5', 'slope' => '89'],
+                ],
+                'openings' => [
+                    ['label' => 'Velux', 'w' => '0,78', 'h' => '1,18', 'count' => '3', 'surface' => '1'],
+                    ['label' => 'Fenêtres', 'w' => '1,2', 'h' => '1,35', 'count' => '2', 'surface' => '4'],
+                    ['label' => 'Perdue', 'w' => '1', 'h' => '1', 'surface' => '42'],
+                ],
+                'lengths' => [
+                    ['type' => 'ridge', 'length' => '12,35'], ['type' => 'eaves', 'length' => '13,1', 'count' => '2'],
+                    ['type' => 'verge', 'length' => '6,07', 'count' => '4'], ['type' => 'hip', 'length' => '6,2', 'count' => '4'],
+                    ['type' => 'valley', 'length' => '3,3'], ['type' => 'downpipe', 'length' => '5,5', 'count' => '3'], ['type' => 'nope', 'length' => '1'],
+                ],
+                'materials' => $allMaterials,
+                'services' => [
+                    ['catalog_item_id' => '3', 'basis' => 'surface:roof', 'qty' => ''],
+                    ['catalog_item_id' => '4', 'basis' => 'surface:all', 'qty' => ''],
+                    ['catalog_item_id' => '5', 'basis' => 'length:eaves', 'qty' => ''],
+                    ['catalog_item_id' => '6', 'basis' => 'length:all', 'qty' => ''],
+                    ['catalog_item_id' => '', 'basis' => 'fixed', 'qty' => '2,5'],
+                    ['catalog_item_id' => '7', 'basis' => 'inconnu', 'qty' => '1'],
+                ],
+            ],
+            ['margin' => '0', 'surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'materials' => [['key' => 'peinture_toiture', 'coats' => '3'], ['key' => 'lasure', 'coats' => '0']]],
+            ['margin' => '7,5', 'surfaces' => [], 'lengths' => [['type' => 'eaves', 'length' => '33,33', 'count' => '3']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets'], ['key' => 'peinture_zinguerie']]],
+            [],
+        ];
+        // Cas tirés au hasard (toujours les mêmes).
+        mt_srand(2026);
+        for ($i = 0; $i < 40; $i++) {
+            $n = fn () => str_replace('.', ',', (string) (mt_rand(1, 3000) / 100));
+            $cases[] = [
+                'margin' => (string) mt_rand(0, 25),
+                'surfaces' => [
+                    ['type' => 'roof', 'shape' => ['rect', 'trapeze', 'triangle'][mt_rand(0, 2)], 'a' => $n(), 'b' => $n(), 'h' => $n(), 'slope' => (string) mt_rand(0, 70), 'slope_unit' => ['deg', 'pct', 'rise'][mt_rand(0, 2)], 'count' => (string) mt_rand(1, 4)],
+                    ['type' => 'gable', 'shape' => 'gable', 'a' => $n(), 'h' => $n(), 'h2' => $n(), 'count' => (string) mt_rand(1, 2)],
+                    ['type' => 'wall', 'shape' => 'rect', 'a' => $n(), 'h' => $n()],
+                ],
+                'openings' => [['w' => $n(), 'h' => $n(), 'count' => '1', 'surface' => (string) mt_rand(1, 3)]],
+                'lengths' => [['type' => 'eaves', 'length' => $n(), 'count' => (string) mt_rand(1, 3)], ['type' => 'ridge', 'length' => $n()]],
+                'materials' => $allMaterials,
+                'services' => [['catalog_item_id' => '1', 'basis' => 'surface:all'], ['catalog_item_id' => '2', 'basis' => 'length:eaves']],
+            ];
+        }
+
+        $phone = $this->node($cases)['results'];
+        $server = app(MeasurementCalculator::class);
+        foreach ($cases as $i => $case) {
+            $this->assertSame(
+                $this->normalize($this->numbers($server->calculate($case))),
+                $this->normalize($this->numbers($phone[$i])),
+                "Cas $i : le téléphone et le serveur ne calculent pas pareil."
+            );
+        }
+    }
+
+    public function test_roof_templates_create_the_expected_surfaces_and_lengths(): void
+    {
+        $templates = [
+            // 2 pans, 10 × 8 m, 45°, sans débord, murs de 2,5 m
+            ['kind' => 'gable2', 'length' => '10', 'width' => '8', 'slope' => '45', 'slopeUnit' => 'deg', 'overhang' => '', 'wallHeight' => '2,5'],
+            // 4 pans, 12 × 8 m, 30°, débord 0,5 m (largeur donnée en premier : remise dans le bon sens)
+            ['kind' => 'hip4', 'length' => '8', 'width' => '12', 'slope' => '30', 'slopeUnit' => 'deg', 'overhang' => '0,5', 'wallHeight' => ''],
+            // Appentis 6 × 3 m, 1 m de hauteur
+            ['kind' => 'shed', 'length' => '6', 'width' => '3', 'slope' => '1', 'slopeUnit' => 'rise', 'overhang' => '0', 'wallHeight' => '2'],
+            // Pente manquante
+            ['kind' => 'gable2', 'length' => '10', 'width' => '8', 'slope' => '', 'slopeUnit' => 'deg'],
+        ];
+        $generated = $this->node([], $templates)['templates'];
+        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths']]);
+
+        $r = $calc($generated[0]);
+        $this->assertSame(113.14, $r['by_surface']['roof']);   // 2 × 10 × 4 ÷ cos 45°
+        $this->assertSame(72.0, $r['by_surface']['gable']);    // 2 × (8 × 2,5 + 8 × 4 ÷ 2)
+        $this->assertSame(50.0, $r['by_surface']['wall']);     // 2 × 10 × 2,5
+        $this->assertSame(10.0, $r['by_length']['ridge']);
+        $this->assertSame(20.0, $r['by_length']['eaves']);
+        $this->assertSame(22.64, $r['by_length']['verge']);    // 4 × 5,66
+
+        $r = $calc($generated[1]);
+        $this->assertSame(135.1, $r['by_surface']['roof']);    // 13 × 9 ÷ cos 30°
+        $this->assertSame(4.0, $r['by_length']['ridge']);      // 13 − 9
+        $this->assertSame(44.0, $r['by_length']['eaves']);     // 2 × 13 + 2 × 9
+        $this->assertSame(27.48, $r['by_length']['hip']);      // 4 × 6,87
+        $this->assertSame(0.0, $r['by_surface']['wall']);
+
+        $r = $calc($generated[2]);
+        $this->assertSame('18,43', $generated[2]['surfaces'][0]['slope']);  // hauteur 1 m sur 3 m → 18,43°
+        $this->assertSame(18.97, $r['by_surface']['roof']);
+        $this->assertSame(6.32, $r['by_length']['verge']);
+        $this->assertSame(6.0, $r['by_length']['other']);      // haut de pente
+        $this->assertSame(27.0, $r['by_surface']['wall']);     // façade basse 6 × 2 + 2 murs de côté (3 + 2) ÷ 2 × 3
+        $this->assertNotEmpty($generated[3]['problems']);
+        $this->assertSame([], $generated[3]['surfaces']);
+    }
+}
