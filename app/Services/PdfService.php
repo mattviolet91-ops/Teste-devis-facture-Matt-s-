@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Models\Measurement;
+use App\Models\Photo;
 use App\Models\Quote;
 use App\Models\Report;
 use App\Models\Snapshot;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -265,7 +267,7 @@ class PdfService
     /**
      * Devis : surfaces et longueurs du métré relié, imprimées en annexe (sans prix), si demandé.
      *
-     * @return array{title: string, result: array<string, mixed>}|null
+     * @return array{title: string, result: array<string, mixed>, aerial: Collection<int, Photo>}|null
      */
     private function measurementAnnex(Quote $quote): ?array
     {
@@ -281,8 +283,12 @@ class PdfService
         if (collect($result['surfaces'])->sum('area') <= 0 && ! array_filter($result['by_length'])) {
             return null;
         }
+        // Images des tracés de la vue aérienne (photos du même client, encore présentes).
+        $aerial = Photo::query()->whereIn('id', array_map('intval', (array) ($measurement->data['aerial_photos'] ?? [])))
+            ->where('client_id', $quote->client_id)->orderBy('id')->get()
+            ->filter(fn (Photo $photo) => Storage::disk('local')->exists($photo->displayPath()))->values();
 
-        return ['title' => $measurement->title, 'result' => $result];
+        return ['title' => $measurement->title, 'result' => $result, 'aerial' => $aerial];
     }
 
     /** @return array{cover: bool, cgv: bool, insurance: bool} */

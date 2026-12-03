@@ -305,7 +305,7 @@ class MeasurementTest extends TestCase
         $copy = Measurement::query()->latest('id')->firstOrFail();
         $this->assertNotSame($measurement->id, $copy->id);
         $this->assertSame('Maison Dupont (copie)', $copy->title);
-        $this->assertSame($measurement->data, $copy->data);
+        $this->assertSame($measurement->data + ['copied_from' => $measurement->id], $copy->data);
 
         $this->get(route('measurements.order', $measurement))->assertOk()
             ->assertSee('Liste de matériaux')->assertSee('2 × bidon de 20 L')->assertSee('6 × longueur de 4 m')

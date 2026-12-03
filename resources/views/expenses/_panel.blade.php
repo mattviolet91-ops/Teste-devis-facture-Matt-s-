@@ -20,6 +20,10 @@
 
 @include('expenses._list', ['expenses' => $job['expenses'], 'empty' => 'Aucun frais pour ce chantier.'])
 
+@unless (request()->routeIs('expenses.project'))
+    <p class="small" style="margin:.5rem 0"><a href="{{ $job['url'] }}#heures"><x-icon name="clock" /> Heures passées et rentabilité du chantier</a>@if ($job['hours'] > 0) <span class="muted">· {{ \App\Services\MeasurementCalculator::format($job['hours']) }} h</span>@endif</p>
+@endunless
+
 <details id="ajouter" @if (($open ?? false) || $errors->hasAny(['expense_label', 'expense_amount', 'expense_vat', 'expense_date', 'receipt'])) open @endif>
     <summary>Ajouter un frais</summary>
     <form method="POST" action="{{ $action }}" enctype="multipart/form-data" class="form-grid cols-2" style="margin-top:.75rem">

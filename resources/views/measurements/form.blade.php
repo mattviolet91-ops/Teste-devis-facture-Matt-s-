@@ -95,6 +95,17 @@
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="house" /> Modèle de toiture</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog"><x-icon name="map-trifold" /> Vue aérienne</button>
             </div>
+            @php $aerialImages = array_values(array_filter((array) old('aerial_images', []), fn ($img) => is_array($img) && str_starts_with((string) ($img['data'] ?? ''), 'data:image/jpeg;base64,'))); @endphp
+            <div class="aerial-images" data-aerial-images @if (! $aerialImages) hidden @endif>
+                @foreach ($aerialImages as $n => $img)
+                    <figure class="aerial-image" data-aerial-image>
+                        <img src="{{ $img['data'] }}" alt="Vue aérienne : {{ $img['caption'] ?? '' }}">
+                        <figcaption class="small">Vue aérienne · {{ $img['caption'] ?? '' }} — gardée en enregistrant le métré. <button type="button" class="link-btn small" data-remove-aerial-image>Retirer</button></figcaption>
+                        <input type="hidden" name="aerial_images[{{ $n }}][data]" value="{{ $img['data'] }}">
+                        <input type="hidden" name="aerial_images[{{ $n }}][caption]" value="{{ $img['caption'] ?? '' }}">
+                    </figure>
+                @endforeach
+            </div>
             <div data-rows="surfaces">
                 @foreach ($surfaces as $i => $s)
                     @include('measurements._surface', ['i' => $i, 's' => $s])

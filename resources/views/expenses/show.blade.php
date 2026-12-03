@@ -24,6 +24,9 @@
         ])
     </div>
 
+    @include('expenses._hours', ['job' => $job])
+    @include('expenses._profit', ['job' => $job, 'profit' => $profit])
+
     <details class="card">
         <summary>Nom du chantier</summary>
         <form method="POST" action="{{ route('expenses.project.rename', $job['project']) }}" class="form-grid" style="margin-top:.75rem">

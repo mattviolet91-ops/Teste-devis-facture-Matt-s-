@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Chantier : un ou plusieurs devis et leurs factures, avec les frais. Visible par le gérant seul. */
+/** Chantier : un ou plusieurs devis et leurs factures, avec les frais et les heures passées. Visible par le gérant seul. */
 class Project extends Model
 {
     protected $fillable = ['client_id', 'worksite_id', 'title'];
@@ -34,5 +34,11 @@ class Project extends Model
     public function expenses(): HasMany
     {
         return $this->hasMany(Expense::class);
+    }
+
+    /** Heures passées sur le chantier, par personne. */
+    public function workHours(): HasMany
+    {
+        return $this->hasMany(WorkHour::class);
     }
 }

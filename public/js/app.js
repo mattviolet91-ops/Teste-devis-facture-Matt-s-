@@ -226,6 +226,17 @@
     refresh();
   });
 
+  // Bouton qui remplit une case (ex. « Journée (7 h) » dans les heures passées).
+  document.querySelectorAll('[data-set-value]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var input = document.getElementById(button.getAttribute('data-set-target'));
+      if (!input) { return; }
+      input.value = button.getAttribute('data-set-value');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    });
+  });
+
   // Chantier : reprendre l'adresse du client.
   document.querySelectorAll('[data-fill-address]').forEach(function (button) {
     button.addEventListener('click', function () {

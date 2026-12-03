@@ -188,6 +188,7 @@ final class Guide
                 'tips' => [
                     'Une facture envoyée ne se modifie plus (obligation légale) : « Modifier » émet un avoir qui l\'annule et prépare une copie corrigée avec un nouveau numéro.',
                     'Frais : notez les dépenses du chantier (matériaux, location, déchetterie…) avec la photo du ticket, à tout moment : « + Nouveau » → Frais, sur le devis accepté, sur la facture ou dans menu Plus → « Frais ». Un chantier apparaît dès que son devis est accepté ; les dépenses sans chantier vont dans « Frais généraux ». Plusieurs devis pour le même chantier : sur le devis, « Frais du chantier » → « Ranger ce devis dans un autre chantier » ; leurs factures et leurs frais sont alors additionnés. Ils sont classés par chantier : acompte, situation et solde d\'un même devis comptent ensemble, et l\'application calcule ce qu\'il vous reste. Le client ne les voit jamais.',
+                    'Heures passées : sur la page du chantier (menu Plus → Frais → le chantier), notez qui a travaillé et combien d\'heures. Avec le coût d\'une heure de chacun (Réglages → Main d\'œuvre), « Rentabilité » compare la marge réelle à celle prévue par le métré.',
                     'Chaque paiement est ajouté au PDF de la facture (date, moyen de paiement, montant) et « Facture acquittée » apparaît une fois soldée. « Mettre à jour le PDF » refait la dernière version ; le PDF d\'origine, tel qu\'envoyé, reste disponible.',
                     'Après paiement : « Envoyer un remerciement » et « Demander un avis Google ».',
                 ],
@@ -250,11 +251,12 @@ final class Guide
                 'steps' => [
                     '« + Nouveau » → Métré, ou « + Métré » sur la fiche du client.',
                     '« Modèle de toiture » : 2 pans, 4 pans, toit en L, mansarde, appentis ou auvent, lucarne ; donnez les dimensions et la pente, les pans et les longueurs sont créés.',
-                    '« Vue aérienne » : la photo aérienne de l\'IGN s\'ouvre sur l\'adresse du chantier ; touchez les coins du toit, indiquez la pente, la surface est créée. À vérifier sur place.',
+                    '« Vue aérienne » : la photo aérienne de l\'IGN s\'ouvre sur l\'adresse du chantier. « Surface » : touchez les coins du toit, indiquez la pente, la surface est créée ; « Longueur » : gouttière, faîtage, rive… Plusieurs tracés à la suite, puis « Terminer » : l\'image des tracés est gardée avec le métré et imprimée avec le devis. À vérifier sur place.',
                     'Ou saisissez chaque surface : le schéma montre quelle cote mesurer (A, B, H). Un petit calcul est accepté (4,20+3,15 ou 12×2). « Copier » reprend une ligne semblable.',
                     'Cochez les matériaux (tuiles comptées rang par rang, bac acier en plaques sur mesure, zinguerie, fixations), l\'échafaudage, la dépose, et vos prestations avec leur temps.',
                     '« Créer un devis » : prestations et fournitures (options comprises), durée des travaux, déchets et surfaces en annexe du PDF. « Liste de commande » : à copier ou à envoyer au fournisseur.',
                     'Après le chantier : « Prévu et réel » sur la page du métré, puis « Ajuster » pour que les prochains métrés tombent juste.',
+                    'Deux solutions (tuiles ou bac acier…) : « Dupliquer » le métré, modifiez la copie, puis « Comparer » : prix, matériaux et temps côte à côte, et un devis avec l\'une, l\'autre ou les deux (la seconde en option).',
                 ],
                 'tips' => [
                     '« Dicter » : touchez une case, puis dites la mesure (« quatre mètres vingt », « trois fois quatre »).',

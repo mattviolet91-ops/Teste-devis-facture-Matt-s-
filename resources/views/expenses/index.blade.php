@@ -46,7 +46,7 @@
                                 $job['quotes']->isNotEmpty() ? ($job['quotes']->count() > 1 ? $job['quotes']->count().' devis' : 'Devis '.$job['quotes']->first()->number) : null,
                                 $job['numbers'], $job['address'],
                             ])->filter()->implode(' · ') }}</span>
-                            <span class="small">{{ $job['expenses_count'] }} frais · {{ Money::format($job['expenses_ttc']) }}</span>
+                            <span class="small">{{ $job['expenses_count'] }} frais · {{ Money::format($job['expenses_ttc']) }}@if ($job['hours'] > 0) · {{ \App\Services\MeasurementCalculator::format($job['hours']) }} h · marge réelle {{ Money::format($job['planned'] - $job['expenses_total'] - $job['labor']) }}{{ $job['franchise'] ? '' : ' HT' }}@endif</span>
                         </span>
                         <span class="list-meta">
                             @if ($job['billed'])

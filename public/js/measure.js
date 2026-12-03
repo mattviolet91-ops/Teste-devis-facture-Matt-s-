@@ -637,17 +637,56 @@
     });
   }
 
-  // ---------- Vue aérienne : surface (et contour) mesurés sur la photo ----------
+  // ---------- Vue aérienne : surfaces et longueurs mesurées sur la photo ----------
   document.addEventListener('measure:add-rows', function (event) {
     var detail = event.detail || {};
-    removeEmpty('surfaces', ['a', 'b', 'h', 'h2']);
+    if ((detail.surfaces || []).length) { removeEmpty('surfaces', ['a', 'b', 'h', 'h2']); }
     (detail.surfaces || []).forEach(function (values) { addRow('surfaces', values); });
     if ((detail.lengths || []).length) { removeEmpty('lengths', ['length']); }
     (detail.lengths || []).forEach(function (values) { addRow('lengths', values); });
     renumber();
     recalc();
-    say('Surface ajoutée depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');
-    goTo('surfaces');
+    say('Ajouté depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');
+    if (!detail.keepOpen) { goTo('surfaces'); }
+  });
+  document.addEventListener('measure:say', function (event) { say(String(event.detail || '')); });
+
+  // Image des tracés de la vue aérienne : gardée à l'enregistrement du métré (photo du chantier).
+  var imagesBox = form.querySelector('[data-aerial-images]');
+  document.addEventListener('measure:add-aerial-image', function (event) {
+    if (!imagesBox || !event.detail || !event.detail.data) { return; }
+    var n = counter++;
+    var figure = el('figure', 'aerial-image');
+    figure.setAttribute('data-aerial-image', '');
+    var img = el('img');
+    img.src = event.detail.data;
+    img.alt = 'Vue aérienne : ' + event.detail.caption;
+    var caption = el('figcaption', 'small', 'Vue aérienne · ' + event.detail.caption + ' — gardée en enregistrant le métré. ');
+    var remove = el('button', 'link-btn small', 'Retirer');
+    remove.type = 'button';
+    remove.setAttribute('data-remove-aerial-image', '');
+    caption.appendChild(remove);
+    figure.appendChild(img);
+    figure.appendChild(caption);
+    [['data', event.detail.data], ['caption', event.detail.caption]].forEach(function (pair) {
+      var input = el('input');
+      input.type = 'hidden';
+      input.name = 'aerial_images[' + n + '][' + pair[0] + ']';
+      input.value = pair[1];
+      figure.appendChild(input);
+    });
+    imagesBox.appendChild(figure);
+    imagesBox.hidden = false;
+    say(clientSelect && !clientSelect.value
+      ? 'Image gardée : choisissez le client du métré pour l\'enregistrer (elle est rangée sur sa fiche).'
+      : 'Image de la vue aérienne gardée : elle sera enregistrée avec le métré.');
+  });
+  form.addEventListener('click', function (event) {
+    var remove = event.target.closest('[data-remove-aerial-image]');
+    if (remove) {
+      remove.closest('[data-aerial-image]').remove();
+      if (imagesBox && !imagesBox.querySelector('[data-aerial-image]')) { imagesBox.hidden = true; }
+    }
   });
 
   renumber();

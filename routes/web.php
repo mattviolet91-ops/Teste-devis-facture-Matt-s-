@@ -43,6 +43,7 @@ use App\Http\Controllers\SiteStatsController;
 use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\WixArchiveController;
+use App\Http\Controllers\WorkHourController;
 use App\Http\Controllers\WorksiteController;
 use Illuminate\Support\Facades\Route;
 
@@ -242,6 +243,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::get('/frais/facture/{invoice}', [ExpenseController::class, 'invoice'])->whereNumber('invoice')->name('expenses.invoice');
     Route::post('/factures/{invoice}/frais', [ExpenseController::class, 'store'])->whereNumber('invoice')->name('expenses.store');
     Route::delete('/frais/{expense}', [ExpenseController::class, 'destroy'])->whereNumber('expense')->name('expenses.destroy');
+    // Heures passées sur un chantier (gérant seul, comme les frais).
+    Route::post('/frais/chantier/{project}/heures', [WorkHourController::class, 'store'])->whereNumber('project')->name('expenses.hours.store');
+    Route::delete('/frais/heures/{workHour}', [WorkHourController::class, 'destroy'])->whereNumber('workHour')->name('expenses.hours.destroy');
     Route::get('/frais/{expense}/ticket', [ExpenseController::class, 'receipt'])->whereNumber('expense')->name('expenses.receipt');
 
     Route::get('/demandes', [QuoteRequestController::class, 'index'])->name('requests.index');
@@ -275,6 +279,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     // Métré et calcul des matériaux.
     Route::prefix('metres/{measurement}')->whereNumber('measurement')->name('measurements.')->group(function () {
         Route::post('/devis', [MeasurementController::class, 'toQuote'])->name('quote');
+        Route::post('/devis-variantes', [MeasurementController::class, 'toQuoteVariants'])->name('quote.variants');
+        Route::get('/comparer', [MeasurementController::class, 'compare'])->name('compare');
         Route::post('/dupliquer', [MeasurementController::class, 'duplicate'])->name('duplicate');
         Route::get('/commande', [MeasurementController::class, 'order'])->name('order');
         Route::get('/commande.pdf', [MeasurementController::class, 'orderPdf'])->name('order.pdf');
@@ -385,6 +391,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::put('/materiaux', [Settings\MaterialsController::class, 'update']);
         Route::post('/materiaux/reinitialiser', [Settings\MaterialsController::class, 'reset'])->name('materials.reset');
         Route::post('/materiaux/ajuster', [Settings\MaterialsController::class, 'adjust'])->name('materials.adjust');
+
+        Route::get('/main-d-oeuvre', [Settings\LaborController::class, 'edit'])->name('labor');
+        Route::put('/main-d-oeuvre', [Settings\LaborController::class, 'update']);
 
         Route::get('/textes', [Settings\TextTemplateController::class, 'edit'])->name('texts');
         Route::post('/textes', [Settings\TextTemplateController::class, 'store'])->name('texts.store');

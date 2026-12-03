@@ -90,7 +90,7 @@ class ExpenseController extends Controller
     {
         $job = $this->jobs->job($project);
 
-        return view('expenses.show', ['job' => $job]);
+        return view('expenses.show', ['job' => $job, 'profit' => $this->jobs->profitability($job)]);
     }
 
     /** Ajout depuis la page du chantier. */

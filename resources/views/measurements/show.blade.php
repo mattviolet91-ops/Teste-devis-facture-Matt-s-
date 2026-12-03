@@ -43,6 +43,10 @@
         ];
     });
     $filled = $compare->filter(fn ($m) => $m['actual'] !== null);
+    // Copie d'un autre métré (variante) : comparaison directe avec l'original.
+    $original = ! empty($measurement->data['copied_from'])
+        ? \App\Models\Measurement::query()->visibleTo(auth()->user())->find((int) $measurement->data['copied_from'])
+        : null;
 @endphp
 
 @section('content')
@@ -70,6 +74,7 @@
             @csrf
             <button class="btn btn-secondary" type="submit"><x-icon name="copy" /> Dupliquer</button>
         </form>
+        <a class="btn btn-secondary" href="{{ route('measurements.compare', $original ? [$measurement, 'avec' => $original->id] : $measurement) }}"><x-icon name="files" /> {{ $original ? 'Comparer avec l\'original' : 'Comparer' }}</a>
         <form method="POST" action="{{ route('measurements.destroy', $measurement) }}" data-confirm="Supprimer ce métré ?">
             @csrf
             @method('DELETE')

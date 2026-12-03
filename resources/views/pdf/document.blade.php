@@ -411,6 +411,13 @@
             </td>
         </tr>
     </table>
+    @foreach ($measurementAnnex['aerial'] ?? [] as $photo)
+        <div style="margin-top: 10pt; page-break-inside: avoid;">
+            <div class="label" style="margin-bottom: 3pt;">Vue aérienne (vue du dessus)</div>
+            <img src="{{ \Illuminate\Support\Facades\Storage::disk('local')->path($photo->displayPath()) }}" style="width: 170mm; border: 0.5pt solid #D5DDE1;" />
+            <div class="small muted" style="margin-top: 3pt;">{{ $photo->caption }} · surfaces au sol sur la photo ; le métré tient compte de la pente. Photo aérienne : IGN.</div>
+        </div>
+    @endforeach
 @endif
 
 @if ($document->photos->isNotEmpty())

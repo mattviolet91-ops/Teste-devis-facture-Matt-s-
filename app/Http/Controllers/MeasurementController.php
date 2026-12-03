@@ -11,6 +11,7 @@ use App\Services\ActivityLogger;
 use App\Services\EmailService;
 use App\Services\MeasurementCalculator;
 use App\Services\PdfService;
+use App\Services\PhotoService;
 use App\Services\QuoteService;
 use App\Services\Settings;
 use App\Support\MaterialLibrary;
@@ -19,6 +20,7 @@ use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -57,7 +59,7 @@ class MeasurementController extends Controller
         $measurement->save();
         ActivityLogger::log('measurement.created', 'Métré créé : '.$measurement->title, $measurement);
 
-        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.');
+        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->saveAerialImages($measurement, $request));
     }
 
     public function show(Measurement $measurement): View
@@ -85,7 +87,58 @@ class MeasurementController extends Controller
         $this->fill($measurement, $request);
         $measurement->save();
 
-        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.');
+        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->saveAerialImages($measurement, $request));
+    }
+
+    /**
+     * Images des tracés de la vue aérienne (JPEG dessiné dans le téléphone) : rangées comme
+     * photos du client, reliées au métré et imprimées en annexe du devis.
+     */
+    private function saveAerialImages(Measurement $measurement, Request $request): string
+    {
+        $images = array_slice(array_filter((array) $request->input('aerial_images', []), 'is_array'), 0, 5);
+        if (! $images) {
+            return '';
+        }
+        $measurement->loadMissing('client', 'worksite');
+        if (! $measurement->client) {
+            return ' Image de la vue aérienne non gardée : choisissez le client du métré (elle est rangée sur sa fiche).';
+        }
+
+        $photos = app(PhotoService::class);
+        $position = (int) $measurement->photos()->max('position');
+        $ids = [];
+        foreach ($images as $image) {
+            $data = (string) ($image['data'] ?? '');
+            $prefix = 'data:image/jpeg;base64,';
+            $binary = str_starts_with($data, $prefix) ? base64_decode(substr($data, strlen($prefix)), true) : false;
+            $info = $binary !== false && strlen($binary) <= 6 * 1024 * 1024 ? @getimagesizefromstring($binary) : false;
+            if (! $info || $info[2] !== IMAGETYPE_JPEG) {
+                continue;
+            }
+            $path = tempnam(sys_get_temp_dir(), 'vue-aerienne');
+            file_put_contents($path, $binary);
+            try {
+                $caption = Str::limit('Vue aérienne (IGN)'.(($text = trim((string) ($image['caption'] ?? ''))) !== '' ? ' — '.$text : ''), 255, '');
+                $photo = $photos->store(new UploadedFile($path, 'vue-aerienne.jpg', 'image/jpeg', null, true), $measurement->client, $measurement->worksite, 'autre', $caption);
+            } catch (\RuntimeException) {
+                continue;
+            } finally {
+                @unlink($path);
+            }
+            $measurement->photos()->attach($photo->id, ['position' => ++$position]);
+            $ids[] = $photo->id;
+        }
+        if (! $ids) {
+            return '';
+        }
+        $data = $measurement->data;
+        $data['aerial_photos'] = array_values(array_unique(array_merge(array_map('intval', (array) ($data['aerial_photos'] ?? [])), $ids)));
+        $measurement->data = $data;
+        $measurement->save();
+        ActivityLogger::log('photo.added', count($ids).' image(s) de la vue aérienne ajoutée(s) au métré', $measurement);
+
+        return ' Image de la vue aérienne gardée (photos du métré).';
     }
 
     public function destroy(Measurement $measurement): RedirectResponse
@@ -104,11 +157,13 @@ class MeasurementController extends Controller
         $copy->title = Str::limit($measurement->title.' (copie)', 255, '');
         $data = $copy->data;
         unset($data['actuals']);
+        // Variante : la copie garde le lien vers l'original, pour les comparer.
+        $data['copied_from'] = $measurement->id;
         $copy->data = $data;
         $copy->save();
         ActivityLogger::log('measurement.created', 'Métré copié de « '.$measurement->title.' »', $copy);
 
-        return redirect()->route('measurements.edit', $copy)->with('status', 'Copie créée : modifiez-la puis enregistrez.');
+        return redirect()->route('measurements.edit', $copy)->with('status', 'Copie créée : modifiez-la (autre couverture, autres options…) puis enregistrez. « Comparer » montre ensuite les deux variantes côte à côte.');
     }
 
     /** Liste de commande pour le fournisseur : matériaux et conditionnements, sans prix. */
@@ -203,44 +258,171 @@ class MeasurementController extends Controller
         }
         $result = $this->calculator->calculate($measurement->data);
         $catalog = $this->catalog()->keyBy('id');
-        $services = collect($result['services'])->filter(fn ($s) => $s['quantity'] > 0 && $catalog->has($s['catalog_item_id']));
-        $materials = collect($result['materials'])->filter(fn ($m) => $m['quantity'] > 0);
-
-        $withServices = $request->boolean('with_services', true) && $services->isNotEmpty();
-        $withMaterials = $request->boolean('with_materials', true) && $materials->isNotEmpty();
-        if (! $withServices && ! $withMaterials) {
+        $parts = $this->quoteParts($result, $catalog, $request->boolean('with_services', true), $request->boolean('with_materials', true));
+        if (! $parts['services'] && ! $parts['materials']) {
             return back()->withErrors(['materials' => 'Rien à mettre dans le devis : ajoutez des prestations ou cochez des matériaux, et saisissez les mesures.']);
         }
 
-        $defaultRate = (int) (VatRate::query()->where('is_default', true)->value('rate') ?? 0);
-        $section = fn (string $title) => ['type' => 'section', 'title' => $title, 'quantity' => 0, 'unit_price' => 0, 'vat_rate' => 0];
         $lines = [];
-
-        if ($withServices) {
-            if ($withMaterials) {
-                $lines[] = $section('Travaux');
+        if ($parts['services']) {
+            if ($parts['materials']) {
+                $lines[] = $this->section('Travaux');
             }
-            foreach ($services as $s) {
-                $item = $catalog[$s['catalog_item_id']];
-                $lines[] = $this->line($item->name, $item->description, $s['quantity'], $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $s['option']);
-            }
+            array_push($lines, ...$parts['services']);
+        }
+        if ($parts['materials']) {
+            $lines[] = $this->section('Fournitures');
+            array_push($lines, ...$parts['materials']);
         }
 
+        $quote = $quotes->saveDraft(new Quote(['status' => 'draft']), $this->quoteHeader($measurement, $result, $settings, [
+            'measurement_annex' => $request->boolean('with_annex', true) && collect($result['surfaces'])->sum('area') > 0,
+            // Le détail du calcul reste pour vous (notes internes, jamais imprimées).
+            'internal_notes' => $this->summary($measurement, $result),
+        ]), $lines);
+        ActivityLogger::log('quote.created', 'Devis créé depuis le métré « '.$measurement->title.' »', $quote);
+
+        return redirect()->route('quotes.edit', $quote)->with('status', 'Devis préparé depuis le métré.'.$this->missingPrices($parts['missing']));
+    }
+
+    /**
+     * Deux variantes comparées (ex. tuiles ou bac acier) dans un même devis : la première en
+     * lignes normales, la seconde en lignes « Option » (hors total), au choix du client.
+     */
+    public function toQuoteVariants(Request $request, Measurement $measurement, QuoteService $quotes, Settings $settings): RedirectResponse
+    {
+        $other = Measurement::query()->visibleTo($request->user())->whereKeyNot($measurement->id)->find($request->integer('other'));
+        if (! $measurement->client_id) {
+            return back()->withErrors(['client_id' => 'Choisissez d\'abord le client du métré (bouton « Modifier »).']);
+        }
+        if (! $other || ($other->client_id && (int) $other->client_id !== (int) $measurement->client_id)) {
+            return back()->withErrors(['other' => 'Choisissez une deuxième variante du même client (ou sans client).']);
+        }
+
+        $catalog = $this->catalog()->keyBy('id');
+        $first = $this->calculator->calculate($measurement->data);
+        $second = $this->calculator->calculate($other->data);
+        $a = $this->quoteParts($first, $catalog, true, true);
+        $b = $this->quoteParts($second, $catalog, true, true, true);
+        if (! array_merge($a['services'], $a['materials']) || ! array_merge($b['services'], $b['materials'])) {
+            return back()->withErrors(['other' => 'Une des deux variantes n\'a rien à mettre dans le devis (prestations ou matériaux).']);
+        }
+
+        $lines = array_merge(
+            [$this->section('Variante 1 : '.Str::limit($measurement->title, 150, ''))], $a['services'], $a['materials'],
+            [$this->section('Variante 2 : '.Str::limit($other->title, 120, '').' (au choix, en option)')], $b['services'], $b['materials'],
+        );
+        $quote = $quotes->saveDraft(new Quote(['status' => 'draft']), $this->quoteHeader($measurement, $first, $settings, [
+            'title' => Str::limit($measurement->title.' — 2 variantes', 255, ''),
+            'measurement_annex' => collect($first['surfaces'])->sum('area') > 0,
+            'internal_notes' => Str::limit("Variante 1\n".$this->summary($measurement, $first)."\n\nVariante 2 (en option)\n".$this->summary($other, $second), 5000, ''),
+        ]), $lines);
+        ActivityLogger::log('quote.created', 'Devis à deux variantes créé depuis les métrés « '.$measurement->title.' » et « '.$other->title.' »', $quote);
+
+        return redirect()->route('quotes.edit', $quote)->with('status', 'Devis préparé avec les deux variantes : la seconde est en option, hors total.'.$this->missingPrices($a['missing'] + $b['missing']));
+    }
+
+    /** Page côte à côte : deux métrés (variantes d'un même chantier) comparés. */
+    public function compare(Request $request, Measurement $measurement): View
+    {
+        $user = $request->user();
+        $candidates = Measurement::query()->visibleTo($user)->whereKeyNot($measurement->id)
+            ->orderByRaw('CASE WHEN client_id = ? THEN 0 ELSE 1 END', [(int) $measurement->client_id])
+            ->latest('id')->limit(60)->get(['id', 'title', 'client_id', 'created_by', 'updated_at']);
+        $other = $request->integer('avec') ? Measurement::query()->visibleTo($user)->whereKeyNot($measurement->id)->find($request->integer('avec')) : null;
+        $catalog = $this->catalog()->keyBy('id');
+
+        return view('measurements.compare', [
+            'measurement' => $measurement->loadMissing('client'),
+            'other' => $other?->loadMissing('client'),
+            'candidates' => $candidates,
+            'a' => $this->variant($measurement, $catalog),
+            'b' => $other ? $this->variant($other, $catalog) : null,
+        ]);
+    }
+
+    /**
+     * Chiffres d'une variante pour la comparaison : résultat, montants HT estimés.
+     *
+     * @param  Collection<int, CatalogItem>  $catalog
+     * @return array<string, mixed>
+     */
+    private function variant(Measurement $measurement, Collection $catalog): array
+    {
+        $result = $this->calculator->calculate($measurement->data);
+        $services = collect($result['services'])->filter(fn ($s) => ! $s['option'] && $s['quantity'] > 0 && $catalog->has($s['catalog_item_id']))
+            ->sum(fn ($s) => (int) round($s['quantity'] * $catalog[$s['catalog_item_id']]->unit_price));
+        $firm = collect($result['materials'])->reject(fn ($m) => $m['option']);
+        $selling = $firm->sum(fn ($m) => (int) MeasurementQuote::selling($m, $m['catalog_item_id'] ? $catalog->get((int) $m['catalog_item_id']) : null));
+
+        return [
+            'result' => $result,
+            'services' => (int) $services,
+            'selling' => (int) $selling,
+            'price' => (int) $services + (int) $selling,
+            'unpriced' => $firm->filter(fn ($m) => $m['quantity'] > 0 && ! ($m['catalog_item_id'] && $catalog->has($m['catalog_item_id'])))->count(),
+        ];
+    }
+
+    /**
+     * Lignes de devis d'un métré : prestations (prix de la bibliothèque) et fournitures.
+     *
+     * @param  array<string, mixed>  $result
+     * @param  Collection<int, CatalogItem>  $catalog
+     * @return array{services: list<array<string, mixed>>, materials: list<array<string, mixed>>, missing: int}
+     */
+    private function quoteParts(array $result, Collection $catalog, bool $withServices, bool $withMaterials, bool $allOptional = false): array
+    {
+        $defaultRate = (int) (VatRate::query()->where('is_default', true)->value('rate') ?? 0);
+        $services = [];
+        $materials = [];
+        $missing = 0;
+
+        if ($withServices) {
+            foreach ($result['services'] as $s) {
+                if ($s['quantity'] <= 0 || ! $catalog->has($s['catalog_item_id'])) {
+                    continue;
+                }
+                $item = $catalog[$s['catalog_item_id']];
+                $services[] = $this->line($item->name, $item->description, $s['quantity'], $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $allOptional || $s['option']);
+            }
+        }
         if ($withMaterials) {
-            $lines[] = $section('Fournitures');
-            foreach ($materials as $m) {
+            foreach ($result['materials'] as $m) {
+                if ($m['quantity'] <= 0) {
+                    continue;
+                }
                 $item = $m['catalog_item_id'] ? $catalog->get((int) $m['catalog_item_id']) : null;
                 $quantity = MeasurementQuote::quantity($m, $item);
                 if ($item) {
-                    $lines[] = $this->line($item->name, $item->description, $quantity, $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $m['option']);
+                    $materials[] = $this->line($item->name, $item->description, $quantity, $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $allOptional || $m['option']);
                 } else {
+                    $missing++;
                     $unit = $m['packs'] !== null ? Str::limit((string) $m['pack_label'], 20, '') : $m['unit'];
-                    $lines[] = $this->line($m['name'], null, $quantity, $unit, 0, $defaultRate, null, $m['option']);
+                    $materials[] = $this->line($m['name'], null, $quantity, $unit, 0, $defaultRate, null, $allOptional || $m['option']);
                 }
             }
         }
 
-        $quote = $quotes->saveDraft(new Quote(['status' => 'draft']), [
+        return ['services' => $services, 'materials' => $materials, 'missing' => $missing];
+    }
+
+    /** @return array<string, mixed> */
+    private function section(string $title): array
+    {
+        return ['type' => 'section', 'title' => $title, 'quantity' => 0, 'unit_price' => 0, 'vat_rate' => 0];
+    }
+
+    /**
+     * En-tête du devis préparé depuis un métré : client, chantier, durée, déchets, métré relié.
+     *
+     * @param  array<string, mixed>  $result
+     * @param  array<string, mixed>  $extra
+     * @return array<string, mixed>
+     */
+    private function quoteHeader(Measurement $measurement, array $result, Settings $settings, array $extra): array
+    {
+        return $extra + [
             'client_id' => $measurement->client_id,
             'worksite_id' => $measurement->worksite_id,
             'title' => Str::limit($measurement->title, 255, ''),
@@ -250,15 +432,12 @@ class MeasurementController extends Controller
             'work_duration' => $this->duration($result['time']),
             'waste_estimate' => $this->waste($result['removal']),
             'measurement_id' => $measurement->id,
-            'measurement_annex' => $request->boolean('with_annex', true) && collect($result['surfaces'])->sum('area') > 0,
-            // Le détail du calcul reste pour vous (notes internes, jamais imprimées).
-            'internal_notes' => $this->summary($measurement, $result),
-        ], $lines);
-        ActivityLogger::log('quote.created', 'Devis créé depuis le métré « '.$measurement->title.' »', $quote);
+        ];
+    }
 
-        $missing = $withMaterials ? $materials->filter(fn ($m) => ! $m['catalog_item_id'] || ! $catalog->has($m['catalog_item_id']))->count() : 0;
-
-        return redirect()->route('quotes.edit', $quote)->with('status', 'Devis préparé depuis le métré.'.($missing ? " Indiquez le prix des $missing fourniture(s) à 0 € (ou reliez ces matériaux à votre bibliothèque dans Réglages → Matériaux)." : ''));
+    private function missingPrices(int $missing): string
+    {
+        return $missing ? " Indiquez le prix des $missing fourniture(s) à 0 € (ou reliez ces matériaux à votre bibliothèque dans Réglages → Matériaux)." : '';
     }
 
     /** « environ 2,5 jours (2 personnes) » pour la durée du devis, ou null. */
@@ -394,15 +573,20 @@ class MeasurementController extends Controller
     private function fill(Measurement $measurement, Request $request): void
     {
         $request->validate([
+            'aerial_images' => ['nullable', 'array', 'max:5'],
+            'aerial_images.*.data' => ['nullable', 'string', 'max:9000000'],
+            'aerial_images.*.caption' => ['nullable', 'string', 'max:255'],
             'title' => ['required', 'string', 'max:255'],
             'client_id' => ['nullable', Rule::exists('clients', 'id')],
             'worksite_id' => ['nullable', Rule::exists('worksites', 'id')->where('client_id', $request->input('client_id'))],
         ], ['title.required' => 'Donnez un nom au métré (ex. Maison Dupont, toiture et pignons).']);
 
         $data = $this->data($request);
-        // Les quantités réelles (après le chantier) se saisissent sur la page du métré : on les garde.
-        if (! empty($measurement->data['actuals'])) {
-            $data['actuals'] = $measurement->data['actuals'];
+        // Quantités réelles (page du métré) et images de la vue aérienne : gardées.
+        foreach (['actuals', 'aerial_photos', 'copied_from'] as $kept) {
+            if (! empty($measurement->data[$kept])) {
+                $data[$kept] = $measurement->data[$kept];
+            }
         }
 
         $measurement->fill([

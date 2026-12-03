@@ -4,8 +4,11 @@ namespace App\Services;
 
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\Measurement;
 use App\Models\Project;
 use App\Models\Quote;
+use App\Models\WorkHour;
+use App\Support\LaborTeam;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -138,7 +141,7 @@ class JobCostService
         $this->ensureProjects();
 
         $projects = Project::query()
-            ->with(['client', 'worksite', 'quotes', 'invoices', 'expenses'])
+            ->with(['client', 'worksite', 'quotes', 'invoices', 'expenses', 'workHours'])
             ->when($search, function ($query) use ($search) {
                 $query->where(fn ($w) => $w->where('title', 'like', '%'.$search.'%')
                     ->orWhereHas('client', fn ($c) => $c->search($search))
@@ -170,9 +173,67 @@ class JobCostService
     /** Un chantier, avec ses frais (du plus récent au plus ancien). */
     public function job(Project $project): array
     {
-        $project->load(['client', 'worksite', 'quotes', 'invoices', 'expenses' => fn ($q) => $q->with('invoice', 'quote')->latest('spent_on')->latest('id')]);
+        $project->load([
+            'client', 'worksite', 'quotes', 'invoices',
+            'expenses' => fn ($q) => $q->with('invoice', 'quote')->latest('spent_on')->latest('id'),
+            'workHours' => fn ($q) => $q->latest('worked_on')->latest('id'),
+        ]);
 
-        return $this->summaryOf($project) + ['expenses' => $project->expenses];
+        return $this->summaryOf($project) + ['expenses' => $project->expenses, 'work_hours' => $project->workHours];
+    }
+
+    /**
+     * Rentabilité : prévu (d'après le métré des devis acceptés) et réel (frais et heures
+     * saisis), montants HT. Le prévu n'existe que si un devis a été préparé depuis un métré.
+     *
+     * @param  array<string, mixed>  $job  résultat de job()
+     * @return array<string, mixed>
+     */
+    public function profitability(array $job): array
+    {
+        $team = app(LaborTeam::class);
+        $calculator = app(MeasurementCalculator::class);
+        $measurementIds = $job['quotes']->pluck('measurement_id')->filter()->unique()->values();
+        $measurements = $measurementIds->isEmpty() ? collect() : Measurement::query()->whereIn('id', $measurementIds)->get();
+
+        $plannedHours = 0.0;
+        $plannedMaterials = 0;
+        $materialsPriced = false;
+        foreach ($measurements as $measurement) {
+            $result = $calculator->calculate((array) $measurement->data);
+            $plannedHours += $result['time']['hours'];
+            $plannedMaterials += $result['cost'];
+            $materialsPriced = $materialsPriced || collect($result['materials'])->contains(fn ($m) => ! $m['option'] && $m['cost'] !== null);
+        }
+
+        $sale = (int) $job['planned'];
+        $rate = $team->averageRate();
+        $plannedLabor = $rate !== null ? (int) round($plannedHours * $rate) : null;
+        $planned = $measurements->isNotEmpty() ? [
+            'hours' => MeasurementCalculator::round($plannedHours),
+            'materials' => $materialsPriced ? $plannedMaterials : null,
+            'labor' => $plannedHours > 0 ? $plannedLabor : null,
+        ] : null;
+        if ($planned) {
+            $planned['margin'] = $sale - (int) $planned['materials'] - (int) $planned['labor'];
+        }
+
+        $real = [
+            'hours' => MeasurementCalculator::round((float) $job['hours']),
+            'costs' => (int) $job['expenses_total'],
+            'labor' => (int) $job['labor'],
+        ];
+        $real['margin'] = $sale - $real['costs'] - $real['labor'];
+
+        return [
+            'sale' => $sale,
+            'planned' => $planned,
+            'real' => $real,
+            'rate' => $rate,
+            'missing_rates' => (int) $job['labor_missing'],
+            'measurements' => $measurements,
+            'gap' => $planned ? $real['margin'] - $planned['margin'] : null,
+        ];
     }
 
     /** Chantier d'une facture (pour la section « Frais » de la page facture). */
@@ -210,6 +271,7 @@ class JobCostService
         $plannedTtc = max((int) $quotes->sum('total_ttc') + (int) $invoices->whereNull('quote_id')->sum('total_ttc'), $invoicedTtc);
         $costsTtc = (int) $expenses->sum('amount_ttc');
         $first = $quotes->first() ?? $invoices->first() ?? $project->quotes->first();
+        $hours = $project->workHours;
 
         return [
             'key' => 'chantier-'.$project->id,
@@ -235,6 +297,10 @@ class JobCostService
             'remaining_ttc' => $invoicedTtc - $costsTtc,
             'expected_ttc' => $plannedTtc - $costsTtc,
             'franchise' => $first ? $first->isFranchise() : true,
+            // Heures passées et leur coût (HT, au coût horaire de chaque personne).
+            'hours' => (float) $hours->sum('hours'),
+            'labor' => (int) $hours->sum(fn (WorkHour $h) => (int) $h->cost()),
+            'labor_missing' => $hours->filter(fn (WorkHour $h) => $h->hourly_cost === null)->count(),
             'last' => $invoices->max('issue_date') ?? $quotes->max('accepted_at') ?? $project->updated_at,
             'url' => route('expenses.project', $project),
         ];
@@ -245,6 +311,7 @@ class JobCostService
     {
         if (! $project->quotes()->exists() && ! $project->invoices()->exists()) {
             $project->expenses()->update(['project_id' => $target->id]);
+            $project->workHours()->update(['project_id' => $target->id]);
             $project->delete();
         }
     }
