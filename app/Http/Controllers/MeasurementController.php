@@ -8,11 +8,14 @@ use App\Models\Measurement;
 use App\Models\Quote;
 use App\Models\VatRate;
 use App\Services\ActivityLogger;
+use App\Services\EmailService;
 use App\Services\MeasurementCalculator;
 use App\Services\PdfService;
 use App\Services\QuoteService;
 use App\Services\Settings;
 use App\Support\MaterialLibrary;
+use App\Support\MeasurementQuote;
+use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -33,7 +36,7 @@ class MeasurementController extends Controller
         ]);
     }
 
-    public function create(Request $request): View
+    public function create(Request $request): Response
     {
         $client = $request->integer('client') ? Client::query()->find($request->integer('client')) : null;
         $measurement = new Measurement([
@@ -59,16 +62,20 @@ class MeasurementController extends Controller
 
     public function show(Measurement $measurement): View
     {
+        $measurement->load('client', 'worksite', 'photos');
         $result = $this->calculator->calculate($measurement->data);
+        $catalog = $this->catalog()->keyBy('id');
 
         return view('measurements.show', [
-            'measurement' => $measurement->load('client', 'worksite'),
+            'measurement' => $measurement,
             'result' => $result,
-            'catalog' => $this->catalog()->keyBy('id'),
+            'catalog' => $catalog,
+            'library' => $this->library->all(),
+            'quotes' => $measurement->quotes()->visibleTo(auth()->user())->latest('id')->get(),
         ]);
     }
 
-    public function edit(Measurement $measurement): View
+    public function edit(Measurement $measurement): Response
     {
         return $this->form($measurement);
     }
@@ -95,6 +102,9 @@ class MeasurementController extends Controller
         $copy = $measurement->replicate(['created_by']);
         $copy->created_by = $request->user()->id;
         $copy->title = Str::limit($measurement->title.' (copie)', 255, '');
+        $data = $copy->data;
+        unset($data['actuals']);
+        $copy->data = $data;
         $copy->save();
         ActivityLogger::log('measurement.created', 'Métré copié de « '.$measurement->title.' »', $copy);
 
@@ -106,28 +116,85 @@ class MeasurementController extends Controller
     {
         $measurement->load('client', 'worksite');
         $result = $this->calculator->calculate($measurement->data);
+        $materials = $this->orderMaterials($result);
+
+        $company = (string) $settings->get('company.trade_name');
 
         return view('measurements.order', [
             'measurement' => $measurement,
-            'materials' => $result['materials'],
-            'text' => $this->orderText($measurement, $result['materials'], (string) $settings->get('company.trade_name')),
+            'materials' => $materials,
+            'text' => $this->orderText($measurement, $materials, $company),
+            'company' => $company,
+            'suppliers' => array_values((array) $settings->get('metre.suppliers', [])),
         ]);
     }
 
     public function orderPdf(Measurement $measurement, PdfService $pdf): Response
     {
         $measurement->load('client', 'worksite');
-        $result = $this->calculator->calculate($measurement->data);
 
-        return response($pdf->renderMaterialsList($measurement, $result['materials']), 200, [
+        return response($pdf->renderMaterialsList($measurement, $this->orderMaterials($this->calculator->calculate($measurement->data))), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$pdf->materialsFilename($measurement).'"',
         ]);
     }
 
+    /** Liste de commande envoyée par email au fournisseur, seulement quand on appuie sur « Envoyer ». */
+    public function sendOrder(Request $request, Measurement $measurement, EmailService $emails, PdfService $pdf, Settings $settings): RedirectResponse
+    {
+        $data = $request->validate([
+            'to' => ['required', 'email', 'max:160'],
+            'message' => ['required', 'string', 'max:5000'],
+        ], [], ['to' => 'adresse email du fournisseur', 'message' => 'message']);
+        if (! $measurement->client) {
+            return back()->withErrors(['to' => 'Choisissez d\'abord le client du métré (bouton « Modifier ») : l\'envoi est rangé dans son historique.']);
+        }
+
+        $materials = $this->orderMaterials($this->calculator->calculate($measurement->data));
+        $log = $emails->send($measurement->client, null, [$data['to']], [], 'Commande de matériaux — '.$measurement->title.' — '.$settings->get('company.trade_name'),
+            $data['message'], false, false, null, null,
+            ['content' => $pdf->renderMaterialsList($measurement->loadMissing('worksite'), $materials), 'name' => $pdf->materialsFilename($measurement)]);
+
+        return $log->isSent()
+            ? back()->with('status', 'Liste envoyée à '.$data['to'].'.')
+            : back()->withErrors(['to' => 'L\'email n\'est pas parti : '.$log->error])->withInput();
+    }
+
+    /** Après le chantier : quantités réellement utilisées, pour comparer avec le calcul. */
+    public function actuals(Request $request, Measurement $measurement): RedirectResponse
+    {
+        $data = $measurement->data;
+        $data['actuals'] = collect((array) $request->input('actuals', []))
+            ->filter(fn ($v, $k) => isset($this->library->all()[$k]) && trim((string) $v) !== '')
+            ->map(fn ($v) => Str::limit(trim((string) $v), 20, ''))
+            ->all();
+        $measurement->data = $data;
+        $measurement->save();
+
+        return redirect()->to(route('measurements.show', $measurement).'#reel')->with('status', 'Quantités réelles enregistrées.');
+    }
+
+    /** Devis : métré lié et surfaces en annexe du PDF (tant que le PDF peut encore changer). */
+    public function annex(Request $request, Quote $quote, PdfService $pdf): RedirectResponse
+    {
+        abort_unless($quote->photosEditable(), 403, 'Le devis est accepté : son PDF ne change plus.');
+        $id = $request->integer('measurement_id') ?: null;
+        $measurement = $id ? Measurement::query()->visibleTo($request->user())->where('client_id', $quote->client_id)->find($id) : null;
+        $quote->forceFill([
+            'measurement_id' => $measurement?->id,
+            'measurement_annex' => $measurement !== null && $request->boolean('measurement_annex'),
+        ])->save();
+        if (! $quote->isDraft()) {
+            $pdf->freeze($quote->fresh());
+        }
+
+        return back()->with('status', $quote->measurement_annex ? 'Les surfaces du métré seront imprimées en annexe du PDF.' : 'Pas de métré en annexe du PDF.');
+    }
+
     /**
      * Devis brouillon : les prestations choisies (quantités du métré, prix du catalogue)
-     * et/ou les matériaux (prix du catalogue s'ils y sont reliés).
+     * et/ou les matériaux (prix du catalogue s'ils y sont reliés) ; les options deviennent
+     * des lignes « Option » ; durée, déchets et annexe du métré remplis.
      */
     public function toQuote(Request $request, Measurement $measurement, QuoteService $quotes, Settings $settings): RedirectResponse
     {
@@ -155,7 +222,7 @@ class MeasurementController extends Controller
             }
             foreach ($services as $s) {
                 $item = $catalog[$s['catalog_item_id']];
-                $lines[] = $this->line($item->name, $item->description, $s['quantity'], $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id);
+                $lines[] = $this->line($item->name, $item->description, $s['quantity'], $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $s['option']);
             }
         }
 
@@ -163,14 +230,12 @@ class MeasurementController extends Controller
             $lines[] = $section('Fournitures');
             foreach ($materials as $m) {
                 $item = $m['catalog_item_id'] ? $catalog->get((int) $m['catalog_item_id']) : null;
+                $quantity = MeasurementQuote::quantity($m, $item);
                 if ($item) {
-                    // Même unité que le matériau (ml, m², L…) : la quantité calculée ; sinon le nombre de conditionnements.
-                    $sameUnit = $this->unitKey((string) $item->unit) === $this->unitKey($m['unit']);
-                    $qty = $sameUnit || $m['packs'] === null ? $m['quantity'] : $m['packs'];
-                    $lines[] = $this->line($item->name, $item->description, $qty, $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id);
+                    $lines[] = $this->line($item->name, $item->description, $quantity, $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $m['option']);
                 } else {
-                    $lines[] = $this->line($m['name'], null, $m['packs'] ?? $m['quantity'],
-                        $m['packs'] !== null ? Str::limit((string) $m['pack_label'], 20, '') : $m['unit'], 0, $defaultRate, null);
+                    $unit = $m['packs'] !== null ? Str::limit((string) $m['pack_label'], 20, '') : $m['unit'];
+                    $lines[] = $this->line($m['name'], null, $quantity, $unit, 0, $defaultRate, null, $m['option']);
                 }
             }
         }
@@ -182,6 +247,10 @@ class MeasurementController extends Controller
             'validity_days' => (int) $settings->get('documents.quote_validity_days', 30),
             'discount_type' => null,
             'discount_value' => 0,
+            'work_duration' => $this->duration($result['time']),
+            'waste_estimate' => $this->waste($result['removal']),
+            'measurement_id' => $measurement->id,
+            'measurement_annex' => $request->boolean('with_annex', true) && collect($result['surfaces'])->sum('area') > 0,
             // Le détail du calcul reste pour vous (notes internes, jamais imprimées).
             'internal_notes' => $this->summary($measurement, $result),
         ], $lines);
@@ -192,8 +261,30 @@ class MeasurementController extends Controller
         return redirect()->route('quotes.edit', $quote)->with('status', 'Devis préparé depuis le métré.'.($missing ? " Indiquez le prix des $missing fourniture(s) à 0 € (ou reliez ces matériaux à votre bibliothèque dans Réglages → Matériaux)." : ''));
     }
 
+    /** « environ 2,5 jours (2 personnes) » pour la durée du devis, ou null. */
+    private function duration(array $time): ?string
+    {
+        if ($time['days'] <= 0) {
+            return null;
+        }
+
+        return 'environ '.MeasurementCalculator::format($time['days'], 1).' jour'.($time['days'] > 1 ? 's' : '').' ('.$time['team'].' personne'.($time['team'] > 1 ? 's' : '').')';
+    }
+
+    /** Mention des déchets de dépose pour le devis, ou null. */
+    private function waste(?array $removal): ?string
+    {
+        if (! $removal) {
+            return null;
+        }
+
+        return 'environ '.MeasurementCalculator::format($removal['weight'] / 1000, 1).' t de '.mb_strtolower($removal['label'])
+            .' (≈ '.MeasurementCalculator::format($removal['volume'], 1).' m³, '.$removal['big_bags'].' big bag'.($removal['big_bags'] > 1 ? 's' : '')
+            .' ou '.$removal['skips'].' benne'.($removal['skips'] > 1 ? 's' : '').' de 8 m³)';
+    }
+
     /** @return array<string, mixed> */
-    private function line(string $title, ?string $description, float $quantity, ?string $unit, int $price, int $vatRate, ?int $catalogId): array
+    private function line(string $title, ?string $description, float $quantity, ?string $unit, int $price, int $vatRate, ?int $catalogId, bool $optional = false): array
     {
         return [
             'type' => 'item',
@@ -204,28 +295,14 @@ class MeasurementController extends Controller
             'unit_price' => $price,
             'vat_rate' => $vatRate,
             'discount_percent' => 0,
-            'is_optional' => false,
+            'is_optional' => $optional,
             'is_offered' => false,
             'catalog_item_id' => $catalogId,
         ];
     }
 
-    /** Unités comparables : « m2 » = « m² », « L » = « l », « m » = « ml ». */
-    private function unitKey(string $unit): string
-    {
-        $unit = mb_strtolower(trim($unit));
-
-        return match ($unit) {
-            'm2', 'm²' => 'm²',
-            'm', 'ml', 'mètre', 'mètres' => 'ml',
-            'l', 'litre', 'litres' => 'l',
-            'u', 'unité', 'unités', 'pièce', 'pièces', 'pce', 'pcs' => 'u',
-            default => $unit,
-        };
-    }
-
     /**
-     * Résumé du métré pour les notes internes du devis.
+     * Résumé du métré pour les notes internes du devis (avec le coût d'achat si renseigné).
      *
      * @param  array<string, mixed>  $result
      */
@@ -235,10 +312,29 @@ class MeasurementController extends Controller
             ->merge(collect($result['by_length'])->filter()->map(fn ($v, $t) => MaterialLibrary::LENGTH_TYPES[$t].' '.MeasurementCalculator::format($v).' ml'));
         $lines = ['Métré « '.$measurement->title.' » : '.$totals->implode(' · ')];
         foreach ($result['materials'] as $m) {
-            $lines[] = '- '.$m['name'].' : '.MeasurementCalculator::format($m['quantity']).' '.$m['unit'].($m['packs'] !== null ? ' ('.$m['packs'].' × '.$m['pack_label'].')' : '').' — '.$m['detail'];
+            $lines[] = '- '.$m['name'].($m['option'] ? ' (option)' : '').' : '.MeasurementCalculator::format($m['quantity']).' '.$m['unit']
+                .($m['packs'] !== null ? ' ('.$m['packs'].' × '.$m['pack_label'].')' : '').' — '.$m['detail']
+                .($m['cost'] ? ' — achat '.Money::format($m['cost']).' HT' : '');
+        }
+        if ($result['cost'] > 0) {
+            $lines[] = 'Coût d\'achat des matériaux (hors options) : '.Money::format($result['cost']).' HT';
+        }
+        if ($result['time']['hours'] > 0) {
+            $lines[] = 'Temps estimé : '.MeasurementCalculator::format($result['time']['hours']).' h ('.$this->duration($result['time']).')';
         }
 
         return Str::limit(implode("\n", $lines), 5000, '');
+    }
+
+    /**
+     * Matériaux à commander : hors options, quantités utiles uniquement.
+     *
+     * @param  array<string, mixed>  $result
+     * @return list<array<string, mixed>>
+     */
+    private function orderMaterials(array $result): array
+    {
+        return array_values(array_filter($result['materials'], fn ($m) => ! $m['option'] && $m['quantity'] > 0));
     }
 
     /**
@@ -256,12 +352,23 @@ class MeasurementController extends Controller
             '',
         ], fn ($l) => $l !== null));
         foreach ($materials as $m) {
-            $lines[] = '- '.$m['name'].' : '.($m['packs'] !== null
-                ? $m['packs'].' × '.$m['pack_label'].' ('.MeasurementCalculator::format($m['quantity']).' '.$m['unit'].')'
-                : MeasurementCalculator::format($m['quantity']).' '.$m['unit']);
+            $lines[] = '- '.$m['name'].' : '.$this->orderQuantity($m);
         }
 
         return str_replace("\u{202F}", ' ', implode("\n", $lines));
+    }
+
+    /** « 7 × longueur de 4 m (27,72 ml) », « 26 plaques de 5,25 m », « 1 456 u ». */
+    public static function orderQuantity(array $m): string
+    {
+        if ($m['sheets']) {
+            return implode(' + ', array_map(fn ($s) => $s['count'].' plaque'.($s['count'] > 1 ? 's' : '').' de '.MeasurementCalculator::format($s['length']).' m', $m['sheets']))
+                .' ('.MeasurementCalculator::format($m['quantity']).' m²)';
+        }
+
+        return $m['packs'] !== null
+            ? $m['packs'].' × '.$m['pack_label'].' ('.MeasurementCalculator::format($m['quantity']).' '.$m['unit'].')'
+            : MeasurementCalculator::format($m['quantity']).' '.$m['unit'];
     }
 
     /** @return Collection<int, CatalogItem> */
@@ -270,16 +377,18 @@ class MeasurementController extends Controller
         return CatalogItem::query()->active()->orderBy('name')->get(['id', 'name', 'description', 'unit', 'unit_price', 'vat_rate']);
     }
 
-    private function form(Measurement $measurement): View
+    /** Formulaire : micro (dictée) et position (vue aérienne) autorisés sur cette page seulement. */
+    private function form(Measurement $measurement): Response
     {
-        return view('measurements.form', [
+        return response()->view('measurements.form', [
             'measurement' => $measurement,
             'clients' => Client::query()->with('worksites:id,client_id,label,address,postal_code,city')->alphabetical()->get(),
             'materials' => $this->library->enabled(),
             'library' => $this->library->all(),
+            'removal' => $this->library->removal(),
             'catalog' => $this->catalog(),
             'result' => $this->calculator->calculate($measurement->data ?? []),
-        ]);
+        ])->header('Permissions-Policy', 'geolocation=(self), microphone=(self), payment=()');
     }
 
     private function fill(Measurement $measurement, Request $request): void
@@ -290,11 +399,17 @@ class MeasurementController extends Controller
             'worksite_id' => ['nullable', Rule::exists('worksites', 'id')->where('client_id', $request->input('client_id'))],
         ], ['title.required' => 'Donnez un nom au métré (ex. Maison Dupont, toiture et pignons).']);
 
+        $data = $this->data($request);
+        // Les quantités réelles (après le chantier) se saisissent sur la page du métré : on les garde.
+        if (! empty($measurement->data['actuals'])) {
+            $data['actuals'] = $measurement->data['actuals'];
+        }
+
         $measurement->fill([
             'title' => trim((string) $request->input('title')),
             'client_id' => $request->input('client_id') ?: null,
             'worksite_id' => $request->input('client_id') ? ($request->input('worksite_id') ?: null) : null,
-            'data' => $this->data($request),
+            'data' => $data,
         ]);
     }
 
@@ -305,21 +420,28 @@ class MeasurementController extends Controller
      */
     private function data(Request $request): array
     {
+        $text = fn ($value, int $max = 120) => Str::limit(trim((string) (is_scalar($value) ? $value : '')), $max, '');
         $clean = fn ($rows, array $keys, int $max) => collect(is_array($rows) ? $rows : [])->take($max)
-            ->map(fn ($row) => collect($keys)->mapWithKeys(fn ($k) => [$k => Str::limit(trim((string) (is_array($row) ? ($row[$k] ?? '') : '')), 120, '')])->all())
+            ->map(fn ($row) => collect($keys)->mapWithKeys(fn ($k) => [$k => $text(is_array($row) ? ($row[$k] ?? '') : '')])->all())
             ->values()->all();
 
         $known = array_keys($this->library->all());
+        $kind = (string) $request->input('removal.kind', '');
 
         return [
-            'margin' => Str::limit(trim((string) $request->input('margin', '0')), 6, ''),
+            'margin' => $text($request->input('margin', '0'), 12),
             'surfaces' => $clean($request->input('surfaces'), ['type', 'shape', 'label', 'a', 'b', 'h', 'h2', 'slope', 'slope_unit', 'count'], 60),
             'openings' => $clean($request->input('openings'), ['label', 'w', 'h', 'count', 'surface'], 60),
             'lengths' => $clean($request->input('lengths'), ['type', 'label', 'length', 'count'], 60),
-            'services' => $clean($request->input('services'), ['catalog_item_id', 'basis', 'qty'], 30),
+            'counts' => collect(array_keys(MaterialLibrary::COUNT_TYPES))->mapWithKeys(fn ($k) => [$k => $text($request->input("counts.$k", ''), 12)])->all(),
+            'scaffolds' => $clean($request->input('scaffolds'), ['label', 'length', 'height', 'count'], 20),
+            'removal' => ['kind' => array_key_exists($kind, MaterialLibrary::REMOVAL) ? $kind : '', 'kg' => $text($request->input('removal.kg', ''), 12)],
+            'services' => $clean($request->input('services'), ['catalog_item_id', 'basis', 'qty', 'hours', 'option'], 30),
+            'team' => $text($request->input('team', ''), 12),
+            'day_hours' => $text($request->input('day_hours', ''), 12),
             'materials' => collect((array) $request->input('materials', []))
                 ->filter(fn ($m) => is_array($m) && ! empty($m['on']) && in_array($m['key'] ?? '', $known, true))
-                ->map(fn ($m) => ['key' => $m['key'], 'coats' => Str::limit(trim((string) ($m['coats'] ?? '')), 3, '')])
+                ->map(fn ($m) => ['key' => $m['key'], 'coats' => $text($m['coats'] ?? '', 12), 'option' => ! empty($m['option']) ? '1' : ''])
                 ->values()->all(),
         ];
     }

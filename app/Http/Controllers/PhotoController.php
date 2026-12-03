@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invoice;
+use App\Models\Measurement;
 use App\Models\Photo;
 use App\Models\Quote;
 use App\Models\Report;
@@ -150,6 +151,16 @@ class PhotoController extends Controller
         return $this->upload($request, $invoice);
     }
 
+    /** Photos du toit prises depuis un métré (pour y dessiner les cotes). */
+    public function uploadToMeasurement(Request $request, Measurement $measurement): JsonResponse|RedirectResponse
+    {
+        if (! $measurement->client) {
+            return $this->fail($request, 'Choisissez d\'abord le client du métré (bouton « Modifier ») : les photos sont rangées sur sa fiche.');
+        }
+
+        return $this->upload($request, $measurement);
+    }
+
     public function attachToReport(Request $request, Report $report): RedirectResponse
     {
         return $this->attach($request, $report);
@@ -173,7 +184,7 @@ class PhotoController extends Controller
         return back()->with('status', $allowed->isEmpty() ? 'Aucune photo dans le PDF.' : $allowed->count().' photo(s) en annexe du PDF.');
     }
 
-    private function upload(Request $request, Quote|Invoice|Report $document): JsonResponse|RedirectResponse
+    private function upload(Request $request, Quote|Invoice|Report|Measurement $document): JsonResponse|RedirectResponse
     {
         abort_unless($document->photosEditable(), 403, 'Le document est envoyé : son PDF ne change plus.');
 
@@ -199,17 +210,18 @@ class PhotoController extends Controller
             $saved[] = $photo;
         }
         $this->refreeze($document);
-        ActivityLogger::log('photo.added', count($saved).' photo(s) ajoutée(s) au PDF', $document);
+        $where = $document instanceof Measurement ? 'au métré' : 'au PDF';
+        ActivityLogger::log('photo.added', count($saved).' photo(s) ajoutée(s) '.$where, $document);
 
         if ($request->expectsJson()) {
             return response()->json(['count' => count($saved)], 201);
         }
 
-        return back()->with('status', count($saved).' photo(s) ajoutée(s) au PDF.');
+        return back()->with('status', count($saved).' photo(s) ajoutée(s) '.$where.'.');
     }
 
     /** Devis envoyé mais pas encore accepté : son PDF est refait avec les photos. */
-    private function refreeze(Quote|Invoice|Report $document): void
+    private function refreeze(Quote|Invoice|Report|Measurement $document): void
     {
         if ($document instanceof Invoice) {
             // Facture envoyée : nouvelle version du PDF, la précédente reste archivée.

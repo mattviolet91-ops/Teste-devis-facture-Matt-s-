@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
 
 /** Métré : surfaces, ouvertures, longueurs et matériaux choisis (saisies brutes dans data). */
 class Measurement extends Model
@@ -35,5 +37,21 @@ class Measurement extends Model
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Photos du toit (cotes dessinées dessus avec l'annotation). */
+    public function photos(): MorphToMany
+    {
+        return $this->morphToMany(Photo::class, 'document', 'document_photo')->withPivot('position')->orderByPivot('position');
+    }
+
+    public function photosEditable(): bool
+    {
+        return true;
+    }
+
+    public function quotes(): HasMany
+    {
+        return $this->hasMany(Quote::class);
     }
 }

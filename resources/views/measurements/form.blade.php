@@ -1,29 +1,56 @@
 @extends('layouts.app', ['title' => $measurement->exists ? 'Modifier le métré' : 'Nouveau métré'])
 
 @php
+    use App\Services\MeasurementCalculator as Calc;
     use App\Support\MaterialLibrary;
     $data = old() ? old() : ($measurement->data ?? []);
     $surfaces = array_values((array) ($data['surfaces'] ?? []));
     $openings = array_values((array) ($data['openings'] ?? []));
     $lengths = array_values((array) ($data['lengths'] ?? []));
+    $scaffolds = array_values((array) ($data['scaffolds'] ?? []));
     $services = array_values((array) ($data['services'] ?? []));
+    $counts = (array) ($data['counts'] ?? []);
+    $removalData = (array) ($data['removal'] ?? []);
     $chosen = collect((array) ($data['materials'] ?? []))->filter(fn ($m) => is_array($m) && (old() ? ! empty($m['on']) : true))->keyBy('key');
     $clientId = old('client_id', $measurement->client_id);
+    // Prix d'achat et marge : réservés aux administrateurs (retirés de la page des autres comptes).
+    $showCosts = (bool) auth()->user()->isAdmin();
     $config = [
-        'library' => $library,
+        'library' => $showCosts ? $library : array_map(fn ($m) => array_merge($m, ['cost' => null]), $library),
         'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
         'surfaceTotals' => MaterialLibrary::SURFACE_TOTALS,
         'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
+        'countTypes' => MaterialLibrary::COUNT_TYPES,
         'serviceBases' => MaterialLibrary::serviceBases(),
+        'removal' => $removal,
+        'showCosts' => $showCosts,
         'catalog' => (object) $catalog->mapWithKeys(fn ($item) => [$item->id => ['name' => $item->name, 'unit' => $item->unit, 'price' => $item->unit_price]])->all(),
     ];
+    // « 3 u par m² · Pan de toiture », « pureau 40 cm, largeur utile 25 cm · Pan de toiture »…
+    $describe = function (array $m): string {
+        $f = fn ($v, int $d = 2) => Calc::format((float) $v, $d);
+        $text = match (true) {
+            $m['basis'] === 'count' => $f($m['per']).' par pièce comptée',
+            $m['mode'] === 'coverage' => $f($m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre',
+            $m['mode'] === 'rows' => 'pureau '.$f($m['pureau'] * 100, 1).' cm, largeur utile '.$f($m['width'] * 100, 1).' cm',
+            $m['mode'] === 'sheets' => 'à la longueur des rampants, largeur utile '.$f($m['width']).' m',
+            default => $f($m['per']).' '.$m['unit'].($m['basis'] === 'length' ? ' par ml' : ' par m²'),
+        };
+        $types = match ($m['basis']) {
+            'count' => MaterialLibrary::COUNT_TYPES,
+            'length' => MaterialLibrary::LENGTH_TYPES,
+            default => MaterialLibrary::SURFACE_TYPES,
+        };
+
+        return $text.' · '.collect($m['applies'])->map(fn ($t) => $types[$t] ?? $t)->implode(', ');
+    };
 @endphp
 
 @section('content')
     <div class="page-head">
         <div>
             <h1>{{ $measurement->exists ? 'Modifier le métré' : 'Nouveau métré' }}</h1>
-            <p>Saisissez les cotes en mètres (virgule acceptée). Le calcul se fait dans le téléphone, même sans réseau.</p>
+            <p>Saisissez les cotes en mètres (virgule acceptée) ou un petit calcul (4,20+3,15 ou 12×2). Le calcul se fait dans le téléphone, même sans réseau.</p>
         </div>
     </div>
 
@@ -42,7 +69,7 @@
                     <select id="client_id" name="client_id" data-measure-client>
                         <option value="">—</option>
                         @foreach ($clients as $client)
-                            <option value="{{ $client->id }}" @selected((string) $clientId === (string) $client->id)>{{ $client->displayName() }}</option>
+                            <option value="{{ $client->id }}" data-address="{{ $client->fullAddress() }}" @selected((string) $clientId === (string) $client->id)>{{ $client->displayName() }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -52,20 +79,22 @@
                         <option value="">Adresse du client</option>
                         @foreach ($clients as $client)
                             @foreach ($client->worksites as $worksite)
-                                <option value="{{ $worksite->id }}" data-client="{{ $client->id }}" @selected((string) old('worksite_id', $measurement->worksite_id) === (string) $worksite->id)>{{ $worksite->label ?: trim($worksite->address.' '.$worksite->city) }}</option>
+                                <option value="{{ $worksite->id }}" data-client="{{ $client->id }}" data-address="{{ $worksite->fullAddress() }}" @selected((string) old('worksite_id', $measurement->worksite_id) === (string) $worksite->id)>{{ $worksite->label ?: trim($worksite->address.' '.$worksite->city) }}</option>
                             @endforeach
                         @endforeach
                     </select>
                 </div>
+                <label class="check small span-2"><input type="checkbox" data-calc-keyboard> <span>Clavier avec + − × ÷ dans les cases (pour taper un calcul sur le téléphone)</span></label>
             </div>
         </div>
 
         <div class="card" id="surfaces">
-            <div class="card-head">
-                <h2>Surfaces</h2>
+            <div class="card-head"><h2>Surfaces</h2></div>
+            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Modèle de toiture » crée les pans et les longueurs à partir des dimensions de la maison ; « Vue aérienne » mesure le toit sur la photo aérienne.</p>
+            <div class="btn-row">
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="house" /> Modèle de toiture</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog"><x-icon name="map-trifold" /> Vue aérienne</button>
             </div>
-            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Modèle de toiture » crée les pans, le faîtage, les égouts, les rives et les arêtiers à partir des dimensions de la maison.</p>
             <div data-rows="surfaces">
                 @foreach ($surfaces as $i => $s)
                     @include('measurements._surface', ['i' => $i, 's' => $s])
@@ -86,7 +115,7 @@
         </div>
 
         <div class="card">
-            <div class="card-head"><h2>Longueurs</h2></div>
+            <div class="card-head"><h2>Longueurs et zinguerie</h2></div>
             <p class="small muted" style="margin-top:0">Faîtage, égout et gouttières, rives, arêtiers, noues, descentes.</p>
             <div data-rows="lengths">
                 @foreach ($lengths as $i => $l)
@@ -94,6 +123,42 @@
                 @endforeach
             </div>
             <button type="button" class="btn btn-secondary btn-sm" data-add-row="lengths"><x-icon name="plus" /> Ajouter une longueur</button>
+            <fieldset class="material-group counts-group">
+                <legend>Pièces de zinguerie</legend>
+                <p class="small muted" style="margin-top:0">Laissez vide pour le calcul automatique : une descente par longueur « Descente », deux fonds par gouttière, pas d'angle. Corrigez si la maison est différente.</p>
+                <div class="line-grid">
+                    @foreach (MaterialLibrary::COUNT_TYPES as $key => $label)
+                        <div class="field"><label for="counts-{{ $key }}">{{ $label }}</label><input id="counts-{{ $key }}" type="text" inputmode="numeric" name="counts[{{ $key }}]" value="{{ $counts[$key] ?? '' }}" data-count="{{ $key }}" placeholder="auto : {{ $result['counts'][$key] ?? 0 }}"></div>
+                    @endforeach
+                </div>
+            </fieldset>
+        </div>
+
+        <div class="card" id="echafaudage">
+            <div class="card-head"><h2>Échafaudage</h2></div>
+            <p class="small muted" style="margin-top:0">Façades à équiper : longueur × hauteur. Le total sert aux prestations « Échafaudage (m²) » ou « Échafaudage (ml) ».</p>
+            <div data-rows="scaffolds">
+                @foreach ($scaffolds as $i => $f)
+                    @include('measurements._scaffold', ['i' => $i, 'f' => $f])
+                @endforeach
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-add-row="scaffolds"><x-icon name="plus" /> Ajouter une façade</button>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2>Dépose et déchets</h2></div>
+            <p class="small muted" style="margin-top:0">Ancienne couverture à retirer : poids, volume, big bags et bennes, calculés sur la surface de toiture. Repris dans la mention des déchets du devis.</p>
+            <div class="line-grid">
+                <div class="field span-2"><label for="removal-kind">Couverture déposée</label>
+                    <select id="removal-kind" name="removal[kind]" data-removal-kind>
+                        <option value="">Pas de dépose</option>
+                        @foreach ($removal as $key => $r)
+                            <option value="{{ $key }}" data-kg="{{ Calc::format($r['kg']) }}" @selected(($removalData['kind'] ?? '') === $key)>{{ $r['label'] }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="field"><label for="removal-kg">Poids (kg par m²)</label><input id="removal-kg" type="text" inputmode="decimal" name="removal[kg]" value="{{ $removalData['kg'] ?? '' }}" data-removal-kg placeholder="{{ isset($removal[$removalData['kind'] ?? '']) ? Calc::format($removal[$removalData['kind']]['kg']) : 'selon le type' }}"></div>
+            </div>
         </div>
 
         <div class="card">
@@ -102,6 +167,7 @@
                 <label for="margin">Marge de perte et de coupe (%)</label>
                 <input id="margin" type="text" inputmode="decimal" name="margin" value="{{ $data['margin'] ?? '10' }}">
             </div>
+            <p class="small muted">« En option » : la fourniture est proposée au client dans le devis, hors total, et n'est pas dans la liste de commande.</p>
             @foreach (MaterialLibrary::CATEGORIES as $category => $categoryLabel)
                 @php $items = collect($materials)->where('category', $category); @endphp
                 @if ($items->isNotEmpty())
@@ -113,29 +179,27 @@
                                 <input type="hidden" name="materials[{{ $key }}][key]" value="{{ $key }}">
                                 <label class="check">
                                     <input type="checkbox" name="materials[{{ $key }}][on]" value="1" @checked($on)>
-                                    <span>{{ $m['name'] }}<br><span class="small muted">
-                                        {{ $m['mode'] === 'coverage'
-                                            ? \App\Services\MeasurementCalculator::format((float) $m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre'
-                                            : \App\Services\MeasurementCalculator::format((float) $m['per']).' '.$m['unit'].($m['basis'] === 'length' ? ' par ml' : ' par m²') }}
-                                        · {{ collect($m['applies'])->map(fn ($t) => $m['basis'] === 'length' ? MaterialLibrary::LENGTH_TYPES[$t] : MaterialLibrary::SURFACE_TYPES[$t])->implode(', ') }}
-                                    </span></span>
+                                    <span>{{ $m['name'] }}<br><span class="small muted">{{ $describe($m) }}</span></span>
                                 </label>
-                                @if ($m['mode'] === 'coverage')
-                                    <label class="coats small">Couches <input type="text" inputmode="numeric" name="materials[{{ $key }}][coats]" value="{{ $chosen[$key]['coats'] ?? '' }}" placeholder="{{ $m['coats'] }}" aria-label="Nombre de couches : {{ $m['name'] }}"></label>
-                                @endif
+                                <span class="material-extras">
+                                    @if ($m['mode'] === 'coverage')
+                                        <label class="coats small">Couches <input type="text" inputmode="numeric" name="materials[{{ $key }}][coats]" value="{{ $chosen[$key]['coats'] ?? '' }}" placeholder="{{ $m['coats'] }}" aria-label="Nombre de couches : {{ $m['name'] }}"></label>
+                                    @endif
+                                    <label class="check small option-check"><input type="checkbox" name="materials[{{ $key }}][option]" value="1" @checked(! empty($chosen[$key]['option'])) aria-label="En option : {{ $m['name'] }}"> <span>En option</span></label>
+                                </span>
                             </div>
                         @endforeach
                     </fieldset>
                 @endif
             @endforeach
-            @if (auth()->user()->isAdmin())
-                <p class="small muted">Quantités au m², rendements et conditionnements : <a href="{{ route('settings.materials') }}">Réglages → Matériaux</a>.</p>
+            @if ($showCosts)
+                <p class="small muted">Quantités au m², pureau, largeur utile, conditionnements et prix d'achat : <a href="{{ route('settings.materials') }}">Réglages → Matériaux</a>.</p>
             @endif
         </div>
 
         <div class="card">
-            <div class="card-head"><h2>Prestations à mettre dans le devis</h2></div>
-            <p class="small muted" style="margin-top:0">Votre main d'œuvre, prise dans la bibliothèque de prestations : la quantité vient du métré (ex. traitement de toiture × surface de la toiture).</p>
+            <div class="card-head"><h2>Prestations et temps de travail</h2></div>
+            <p class="small muted" style="margin-top:0">Votre main d'œuvre, prise dans la bibliothèque de prestations : la quantité vient du métré (ex. traitement de toiture × surface de la toiture). Indiquez le temps par unité pour estimer la durée du chantier.</p>
             @if ($catalog->isEmpty())
                 <p class="small muted">Aucune prestation dans la bibliothèque pour le moment.</p>
             @else
@@ -145,29 +209,40 @@
                     @endforeach
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-add-row="services"><x-icon name="plus" /> Ajouter une prestation</button>
+                <div class="line-grid team-grid">
+                    <div class="field"><label for="team">Équipe (personnes)</label><input id="team" type="text" inputmode="numeric" name="team" value="{{ $data['team'] ?? '' }}" placeholder="2"></div>
+                    <div class="field"><label for="day_hours">Heures par jour</label><input id="day_hours" type="text" inputmode="decimal" name="day_hours" value="{{ $data['day_hours'] ?? '' }}" placeholder="7"></div>
+                </div>
             @endif
         </div>
 
         <div class="card measure-result-card">
             <div class="card-head"><h2>Résultat</h2></div>
-            <div data-measure-result aria-live="polite">@include('measurements._result', ['result' => $result, 'catalog' => $catalog->keyBy('id')])</div>
+            <div data-measure-result aria-live="polite">@include('measurements._result', ['result' => $result, 'catalog' => $catalog->keyBy('id'), 'library' => $library, 'showCosts' => $showCosts])</div>
         </div>
 
-        <div class="form-actions sticky-actions">
-            <button class="btn" type="submit">Enregistrer le métré</button>
+        <div class="form-actions sticky-actions measure-actions">
+            <button class="btn" type="submit"><x-icon name="check" /> Enregistrer</button>
+            <button class="btn btn-secondary" type="button" data-dictate hidden><x-icon name="microphone" /> <span data-dictate-label>Dicter</span></button>
             <a class="btn btn-secondary" href="{{ $measurement->exists ? route('measurements.show', $measurement) : route('measurements.index') }}">Annuler</a>
+            <p class="small measure-status" data-measure-status role="status" aria-live="polite"></p>
         </div>
     </form>
 
     @include('measurements._template-dialog')
+    @include('measurements._aerial-dialog')
 
     <template id="tpl-surfaces">@include('measurements._surface', ['i' => '__i__', 's' => ['type' => 'roof', 'shape' => 'rect', 'count' => '1', 'slope_unit' => 'deg']])</template>
     <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1'], 'surfaces' => $surfaces])</template>
     <template id="tpl-lengths">@include('measurements._length', ['i' => '__i__', 'l' => ['type' => 'eaves', 'count' => '1']])</template>
+    <template id="tpl-scaffolds">@include('measurements._scaffold', ['i' => '__i__', 'f' => ['count' => '1']])</template>
     @if ($catalog->isNotEmpty())
         <template id="tpl-services">@include('measurements._service', ['i' => '__i__', 'v' => ['basis' => 'surface:roof']])</template>
     @endif
     <script type="application/json" id="measure-config">@json($config)</script>
+    <link rel="stylesheet" href="{{ asset('vendor/leaflet/leaflet.css') }}?v={{ filemtime(public_path('vendor/leaflet/leaflet.css')) }}">
+    <script src="{{ asset('vendor/leaflet/leaflet.js') }}?v={{ filemtime(public_path('vendor/leaflet/leaflet.js')) }}" defer></script>
     <script src="{{ asset('js/measure-core.js') }}?v={{ filemtime(public_path('js/measure-core.js')) }}" defer></script>
+    <script src="{{ asset('js/aerial.js') }}?v={{ filemtime(public_path('js/aerial.js')) }}" defer></script>
     <script src="{{ asset('js/measure.js') }}?v={{ filemtime(public_path('js/measure.js')) }}" defer></script>
 @endsection

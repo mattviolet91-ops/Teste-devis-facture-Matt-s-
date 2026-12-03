@@ -21,9 +21,10 @@ class SecurityHeaders
                 "default-src 'self'",
                 "script-src 'self'",
                 "style-src 'self' 'unsafe-inline'",
-                "img-src 'self' data: blob:",
+                // Vue aérienne du métré : photos aériennes et cadastre de l'IGN (Géoplateforme de l'État).
+                "img-src 'self' data: blob: https://data.geopf.fr",
                 "font-src 'self'",
-                // Suggestions d'adresses : Base Adresse Nationale (Géoplateforme de l'État).
+                // Suggestions d'adresses et recherche d'adresse de la vue aérienne : Géoplateforme de l'État.
                 "connect-src 'self' https://data.geopf.fr",
                 // Paiement par carte : envoi du formulaire signé vers myPOS.
                 "form-action 'self' https://www.mypos.com",

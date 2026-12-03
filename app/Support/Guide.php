@@ -249,14 +249,18 @@ final class Guide
                 'intro' => 'Les surfaces de toiture, pignons et façades, les longueurs et les quantités de matériaux, calculées dans le téléphone (même sans réseau).',
                 'steps' => [
                     '« + Nouveau » → Métré, ou « + Métré » sur la fiche du client.',
-                    '« Modèle de toiture » : 2 pans, 4 pans ou appentis ; donnez la longueur, la largeur, la pente et le débord, les pans et les longueurs sont créés.',
-                    'Ou saisissez chaque surface : le schéma montre quelle cote mesurer (A, B, H). Pan mesuré au sol : la pente, ou la hauteur du pan.',
-                    'Cochez les matériaux à calculer et ajoutez vos prestations (ex. traitement × surface de la toiture).',
-                    '« Créer un devis » : prestations et/ou fournitures, prix de votre bibliothèque. « Liste de commande » : à envoyer au fournisseur.',
+                    '« Modèle de toiture » : 2 pans, 4 pans, toit en L, mansarde, appentis ou auvent, lucarne ; donnez les dimensions et la pente, les pans et les longueurs sont créés.',
+                    '« Vue aérienne » : la photo aérienne de l\'IGN s\'ouvre sur l\'adresse du chantier ; touchez les coins du toit, indiquez la pente, la surface est créée. À vérifier sur place.',
+                    'Ou saisissez chaque surface : le schéma montre quelle cote mesurer (A, B, H). Un petit calcul est accepté (4,20+3,15 ou 12×2). « Copier » reprend une ligne semblable.',
+                    'Cochez les matériaux (tuiles comptées rang par rang, bac acier en plaques sur mesure, zinguerie, fixations), l\'échafaudage, la dépose, et vos prestations avec leur temps.',
+                    '« Créer un devis » : prestations et fournitures (options comprises), durée des travaux, déchets et surfaces en annexe du PDF. « Liste de commande » : à copier ou à envoyer au fournisseur.',
+                    'Après le chantier : « Prévu et réel » sur la page du métré, puis « Ajuster » pour que les prochains métrés tombent juste.',
                 ],
                 'tips' => [
+                    '« Dicter » : touchez une case, puis dites la mesure (« quatre mètres vingt », « trois fois quatre »).',
+                    'Photos cotées : sur la page du métré, prenez le toit en photo puis « Annoter » → « Cote » pour écrire les mesures dessus.',
                     'Dans un devis, le bouton « m² » d\'une ligne reprend la surface ou la longueur d\'un métré enregistré.',
-                    'Réglages → Matériaux : ajustez les quantités au m², les rendements et les conditionnements à vos produits.',
+                    'Réglages → Matériaux : quantités au m², pureau et largeur utile des tuiles, rendements, conditionnements, prix d\'achat, poids de dépose et fournisseurs.',
                 ],
             ],
             [

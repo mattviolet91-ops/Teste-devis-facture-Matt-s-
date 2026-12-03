@@ -1,6 +1,6 @@
 @php $p = "surfaces[$i]"; $id = "surfaces-$i"; $shape = $s['shape'] ?? 'rect'; $type = $s['type'] ?? 'roof'; $unit = $s['slope_unit'] ?? 'deg'; @endphp
 <fieldset class="measure-row" data-row data-shape="{{ $shape }}" data-type="{{ $type }}">
-    <legend class="small"><strong data-row-number>Surface</strong> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
+    <legend class="small"><strong data-row-number>Surface</strong> <button type="button" class="link-btn small" data-copy-row>Copier</button> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
     <div class="measure-row-body">
         <div class="line-grid">
             <div class="field"><label for="{{ $id }}-type">Type</label>

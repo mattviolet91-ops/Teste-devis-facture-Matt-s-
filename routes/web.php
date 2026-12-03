@@ -278,7 +278,11 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/dupliquer', [MeasurementController::class, 'duplicate'])->name('duplicate');
         Route::get('/commande', [MeasurementController::class, 'order'])->name('order');
         Route::get('/commande.pdf', [MeasurementController::class, 'orderPdf'])->name('order.pdf');
+        Route::post('/commande/envoyer', [MeasurementController::class, 'sendOrder'])->middleware('throttle:10,1')->name('order.send');
+        Route::put('/reel', [MeasurementController::class, 'actuals'])->name('actuals');
+        Route::post('/photos', [PhotoController::class, 'uploadToMeasurement'])->middleware('throttle:60,1')->name('photos.upload');
     });
+    Route::put('/devis/{quote}/metre', [MeasurementController::class, 'annex'])->whereNumber('quote')->name('quotes.measurement');
     Route::resource('metres', MeasurementController::class)->parameters(['metres' => 'measurement'])->names('measurements')->whereNumber('measurement');
 
     Route::get('/photos', [PhotoController::class, 'index'])->name('photos.index');
@@ -380,6 +384,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/materiaux', [Settings\MaterialsController::class, 'edit'])->name('materials');
         Route::put('/materiaux', [Settings\MaterialsController::class, 'update']);
         Route::post('/materiaux/reinitialiser', [Settings\MaterialsController::class, 'reset'])->name('materials.reset');
+        Route::post('/materiaux/ajuster', [Settings\MaterialsController::class, 'adjust'])->name('materials.adjust');
 
         Route::get('/textes', [Settings\TextTemplateController::class, 'edit'])->name('texts');
         Route::post('/textes', [Settings\TextTemplateController::class, 'store'])->name('texts.store');

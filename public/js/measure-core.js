@@ -1,5 +1,5 @@
 // Calcul du métré dans le téléphone (même résultat que app/Services/MeasurementCalculator.php,
-// vérifié par un test) et modèles de toiture (2 pans, 4 pans, appentis).
+// vérifié par un test) et modèles de toiture (2 pans, 4 pans, appentis, toit en L, mansarde, lucarne).
 // Sans dépendance : utilisable dans la page et dans Node (tests).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) { module.exports = factory(); } else { root.MeasureCore = factory(); }
@@ -8,11 +8,63 @@
 
   var NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
-  /** Nombre décimal saisi (« 12,5 », « 12.5 », « 1 250 ») ; 0 si vide ou invalide. */
+  // ---------- Petite calculatrice : 4,2×2+1,5 ou (12-0,5)/2 (même grammaire que le serveur) ----------
+  function evaluate(s) {
+    var i = 0;
+    function factor() {
+      if (i >= s.length) { return null; }
+      if (s[i] === '-') { i++; var v = factor(); return v === null ? null : -v; }
+      if (s[i] === '(') {
+        i++;
+        var inner = sum();
+        if (inner === null || i >= s.length || s[i] !== ')') { return null; }
+        i++;
+        return inner;
+      }
+      var m = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(s.slice(i));
+      if (!m) { return null; }
+      i += m[0].length;
+      return parseFloat(m[0]);
+    }
+    function product() {
+      var value = factor();
+      while (value !== null && i < s.length && (s[i] === '*' || s[i] === '/')) {
+        var op = s[i++];
+        var right = factor();
+        if (right === null || (op === '/' && right === 0)) { return null; }
+        value = op === '*' ? value * right : value / right;
+      }
+      return value;
+    }
+    function sum() {
+      var value = product();
+      while (value !== null && i < s.length && (s[i] === '+' || s[i] === '-')) {
+        var op = s[i++];
+        var right = product();
+        if (right === null) { return null; }
+        value = op === '+' ? value + right : value - right;
+      }
+      return value;
+    }
+    var result = sum();
+    return result === null || i !== s.length || !isFinite(result) ? null : result;
+  }
+
+  /** Nombre saisi (« 12,5 », « 1 250 ») ou petit calcul (« 4,2×2+1,5 ») ; 0 si vide ou invalide, jamais négatif. */
   function number(value) {
     var text = String(value === null || value === undefined ? '' : value).trim().replace(/[   ]/g, '').replace(/,/g, '.');
-    if (text === '' || !NUMERIC.test(text)) { return 0; }
-    return Math.max(0, parseFloat(text));
+    if (text === '') { return 0; }
+    if (NUMERIC.test(text)) { return Math.max(0, parseFloat(text)); }
+    var expression = text.replace(/[×xX]/g, '*').replace(/[÷:]/g, '/');
+    if (!/^[0-9.+\-*/()]+$/.test(expression)) { return 0; }
+    var result = evaluate(expression);
+    return result === null ? 0 : round(Math.max(0, result), 6);
+  }
+
+  /** Le texte saisi est-il un calcul (et non un simple nombre) ? */
+  function isExpression(value) {
+    var text = String(value || '').trim().replace(/[   ]/g, '').replace(/,/g, '.');
+    return text !== '' && !NUMERIC.test(text) && /[+\-*/×xX÷:()]/.test(text.replace(/^-/, ''));
   }
 
   /** Arrondi au plus proche d'un nombre positif (identique au serveur). */
@@ -37,6 +89,8 @@
 
   function trunc(n) { return n < 0 ? Math.ceil(n) : Math.floor(n); }
   function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+  function flag(value) { return ['', '0', 'false', 'undefined', 'null'].indexOf(String(value === undefined || value === null ? '' : value)) === -1; }
+  function countOf(value) { return Math.max(1, trunc(number(value === undefined ? 1 : value))); }
 
   var SHAPES = ['rect', 'trapeze', 'triangle', 'gable'];
 
@@ -44,7 +98,7 @@
     var type = has(types, s.type) ? s.type : 'other';
     var shape = SHAPES.indexOf(s.shape) !== -1 ? s.shape : 'rect';
     var a = number(s.a), b = number(s.b), h = number(s.h), h2 = number(s.h2);
-    var count = Math.max(1, trunc(number(s.count === undefined ? 1 : s.count)));
+    var count = countOf(s.count);
     var top = h2 > 0 ? h2 : h;
     var area;
     if (shape === 'trapeze') { area = (a + b) / 2 * h; }
@@ -74,35 +128,95 @@
       factor: round(factor, 3), count: count, gross: gross, openings: 0, area: gross,
       rampant: angle !== null ? round(h * factor) : null,
       slope_deg: angle !== null ? round(angle * 180 / Math.PI, 1) : null,
-      slope_pct: angle !== null ? round(Math.tan(angle) * 100, 0) : null
+      slope_pct: angle !== null ? round(Math.tan(angle) * 100, 0) : null,
+      a: a, top: shape === 'trapeze' ? b : (shape === 'triangle' ? 0 : a), run: h * factor
     };
   }
 
-  function material(m, choice, bySurface, byLength, margin) {
-    var totals = m.basis === 'length' ? byLength : bySurface;
-    var base = round((m.applies || []).reduce(function (sum, t) { return sum + (totals[t] || 0); }, 0));
-    var baseUnit = m.basis === 'length' ? 'ml' : 'm²';
-    var raw, detail, coats = null;
-    if (m.mode === 'coverage') {
-      coats = Math.max(1, trunc(number(choice.coats) || Number(m.coats) || 1));
-      var coverage = Math.max(0.01, Number(m.coverage));
-      raw = base * coats / coverage;
-      detail = format(base) + ' ' + baseUnit + ' × ' + coats + ' couche' + (coats > 1 ? 's' : '') + ' ÷ ' + format(coverage) + ' ' + baseUnit + '/L';
+  function roundUp(value, unit) {
+    return unit === 'u' ? Math.ceil(round(value, 6)) : round(Math.ceil(round(value * 100, 6)) / 100);
+  }
+
+  function tilesByRows(surfaces, applies, pureau, width) {
+    var tiles = 0, rowsTotal = 0;
+    surfaces.forEach(function (s) {
+      if (applies.indexOf(s.type) === -1 || s.gross <= 0 || s.run <= 0 || s.a <= 0) { return; }
+      var rows = Math.ceil(round(s.run / pureau, 6));
+      var perSurface = 0;
+      for (var k = 0; k < rows; k++) {
+        var y = Math.min(s.run, (k + 0.5) * pureau);
+        var length = s.a - (s.a - s.top) * y / s.run;
+        perSurface += Math.ceil(round(length / width, 6));
+      }
+      tiles += perSurface * s.count * s.area / s.gross;
+      rowsTotal += rows * s.count;
+    });
+    return [tiles, rowsTotal];
+  }
+
+  function sheetsFor(surfaces, applies, width) {
+    var byLength = {}, order = [], area = 0;
+    surfaces.forEach(function (s) {
+      if (applies.indexOf(s.type) === -1 || s.gross <= 0 || s.run <= 0) { return; }
+      var length = Math.ceil(round(s.run * 100, 6)) / 100;
+      var count = Math.ceil(round(Math.max(s.a, s.top) / width, 6)) * s.count;
+      var key = length.toFixed(2);
+      if (!has(byLength, key)) { byLength[key] = 0; order.push(key); }
+      byLength[key] += count;
+      area += count * width * length;
+    });
+    var list = order.map(function (key) { return { length: parseFloat(key), count: byLength[key] }; });
+    list.sort(function (x, y) { return y.length - x.length; });
+    return [list, area];
+  }
+
+  function material(m, choice, surfaces, bySurface, byLength, counts, margin, countTypes) {
+    var applies = m.applies || [];
+    var marginText = margin > 0 ? ' + ' + format(margin) + ' % de marge' : '';
+    var coats = null, sheets = null, rows = null, base, baseUnit, needed, detail;
+
+    if (m.basis === 'count') {
+      base = applies.reduce(function (sum, t) { return sum + (counts[t] || 0); }, 0);
+      baseUnit = 'u';
+      var perCount = Number(m.per);
+      needed = Math.ceil(round(base * perCount, 6));
+      detail = format(base) + ' (' + applies.map(function (t) { return String(countTypes[t] || t).toLowerCase(); }).join(' + ') + ')' + (perCount !== 1 ? ' × ' + format(perCount) : '');
     } else {
-      var per = Number(m.per);
-      raw = base * per;
-      detail = per === 1 && m.unit === baseUnit ? format(base) + ' ' + baseUnit
-        : format(base) + ' ' + baseUnit + ' × ' + format(per) + ' ' + m.unit + '/' + baseUnit;
+      var totals = m.basis === 'length' ? byLength : bySurface;
+      base = round(applies.reduce(function (sum, t) { return sum + (totals[t] || 0); }, 0));
+      baseUnit = m.basis === 'length' ? 'ml' : 'm²';
+      var pureau = Number(m.pureau || 0), width = Number(m.width || 0);
+      if (m.mode === 'rows' && m.basis === 'surface' && pureau > 0 && width > 0) {
+        var t = tilesByRows(surfaces, applies, pureau, width);
+        rows = t[1];
+        needed = Math.ceil(round(t[0] * (1 + margin / 100), 6));
+        detail = format(rows, 0) + ' rangs (pureau ' + format(pureau * 100, 1) + ' cm, largeur utile ' + format(width * 100, 1) + ' cm) : ' + format(Math.ceil(round(t[0], 6)), 0) + ' u' + marginText;
+      } else if (m.mode === 'sheets' && m.basis === 'surface' && width > 0) {
+        var sh = sheetsFor(surfaces, applies, width);
+        sheets = sh[0];
+        needed = round(Math.ceil(round(sh[1] * 100, 6)) / 100);
+        detail = sheets.map(function (x) { return x.count + ' plaque' + (x.count > 1 ? 's' : '') + ' de ' + format(x.length) + ' m'; }).join(' + ') + ' (largeur utile ' + format(width) + ' m)';
+      } else if (m.mode === 'coverage') {
+        coats = Math.max(1, trunc(number(choice.coats) || Number(m.coats) || 1));
+        var coverage = Math.max(0.01, Number(m.coverage));
+        needed = roundUp(base * coats / coverage * (1 + margin / 100), m.unit);
+        detail = format(base) + ' ' + baseUnit + ' × ' + coats + ' couche' + (coats > 1 ? 's' : '') + ' ÷ ' + format(coverage) + ' ' + baseUnit + '/L' + marginText;
+      } else {
+        var per = Number(m.per);
+        needed = roundUp(base * per * (1 + margin / 100), m.unit);
+        detail = (per === 1 && m.unit === baseUnit ? format(base) + ' ' + baseUnit
+          : format(base) + ' ' + baseUnit + ' × ' + format(per) + ' ' + m.unit + '/' + baseUnit) + marginText;
+      }
     }
-    var needed = raw * (1 + margin / 100);
-    needed = m.unit === 'u' ? Math.ceil(round(needed, 6)) : round(Math.ceil(round(needed * 100, 6)) / 100);
     var pack = Number(m.pack || 0);
+    var packs = pack > 0 && sheets === null ? Math.ceil(round(needed / pack, 6)) : null;
+    var cost = trunc(Number(m.cost || 0));
     return {
-      key: m.key, name: m.name, category: m.category, base: base, base_unit: baseUnit, coats: coats,
-      detail: detail + (margin > 0 ? ' + ' + format(margin) + ' % de marge' : ''),
-      quantity: needed, unit: m.unit, pack: pack > 0 ? pack : null, pack_label: m.pack_label || null,
-      packs: pack > 0 ? Math.ceil(round(needed / pack, 6)) : null,
-      catalog_item_id: m.catalog_item_id || null
+      key: m.key, name: m.name, category: m.category, mode: m.mode, base: base, base_unit: baseUnit, coats: coats,
+      detail: detail, quantity: needed, unit: m.unit, pack: pack > 0 ? pack : null, pack_label: m.pack_label || null,
+      packs: packs, rows: rows, sheets: sheets,
+      unit_cost: cost > 0 ? cost : null, cost: cost > 0 ? round((packs !== null ? packs : needed) * cost, 0) : null,
+      option: flag(choice.option), catalog_item_id: m.catalog_item_id || null
     };
   }
 
@@ -111,7 +225,7 @@
   }
 
   /**
-   * Même calcul que le serveur. config : { library, surfaceTypes, lengthTypes, serviceBases }.
+   * Même calcul que le serveur. config : { library, surfaceTypes, lengthTypes, countTypes, serviceBases, removal }.
    */
   function calculate(data, config) {
     data = data || {};
@@ -121,7 +235,7 @@
 
     (data.openings || []).forEach(function (o) {
       o = o || {};
-      var area = number(o.w) * number(o.h) * Math.max(1, trunc(number(o.count === undefined ? 1 : o.count)));
+      var area = number(o.w) * number(o.h) * countOf(o.count);
       if (area <= 0) { return; }
       var target = parseInt(o.surface, 10) - 1;
       if (!(target >= 0 && target < surfaces.length)) {
@@ -136,21 +250,54 @@
     Object.keys(config.surfaceTypes).forEach(function (t) { bySurface[t] = 0; });
     surfaces.forEach(function (s) { bySurface[s.type] = round(bySurface[s.type] + s.area); });
 
-    var byLength = {};
-    Object.keys(config.lengthTypes).forEach(function (t) { byLength[t] = 0; });
+    var byLength = {}, lengthCounts = {};
+    Object.keys(config.lengthTypes).forEach(function (t) { byLength[t] = 0; lengthCounts[t] = 0; });
     var lengths = (data.lengths || []).map(function (l) {
       l = l || {};
       var type = has(config.lengthTypes, l.type) ? l.type : 'other';
-      var total = round(number(l.length) * Math.max(1, trunc(number(l.count === undefined ? 1 : l.count))));
+      var count = countOf(l.count);
+      var total = round(number(l.length) * count);
       byLength[type] = round(byLength[type] + total);
+      if (total > 0) { lengthCounts[type] += count; }
       return { type: type, type_label: config.lengthTypes[type], label: String(l.label || '').trim(), total: total };
     });
+
+    var given = data.counts || {};
+    var countValue = function (key, auto) { return String(given[key] === undefined || given[key] === null ? '' : given[key]).trim() !== '' ? trunc(number(given[key])) : auto; };
+    var counts = {
+      downpipes: countValue('downpipes', lengthCounts.downpipe || 0),
+      ends: countValue('ends', 2 * (lengthCounts.eaves || 0)),
+      corners: countValue('corners', 0)
+    };
+
+    var scaffold = { area: 0, length: 0 };
+    (data.scaffolds || []).forEach(function (row) {
+      row = row || {};
+      var times = countOf(row.count);
+      var long = number(row.length);
+      scaffold.area = round(scaffold.area + long * number(row.height) * times);
+      scaffold.length = round(scaffold.length + long * times);
+    });
+
+    var removal = null;
+    var kinds = config.removal || {};
+    var kind = String((data.removal || {}).kind || '');
+    if (has(kinds, kind) && bySurface.roof > 0) {
+      var kg = number((data.removal || {}).kg) || Number(kinds[kind].kg);
+      var weight = round(bySurface.roof * kg, 0);
+      var volume = round(weight / Number(kinds[kind].density), 1);
+      removal = {
+        kind: kind, label: kinds[kind].label, kg_per_m2: kg, area: bySurface.roof, weight: weight, volume: volume,
+        big_bags: Math.ceil(round(Math.max(weight / 1000, volume), 6)),
+        skips: Math.ceil(round(Math.max(volume / 8, weight / 8000), 6))
+      };
+    }
 
     var materials = [];
     (data.materials || []).forEach(function (choice) {
       choice = typeof choice === 'object' && choice ? choice : { key: choice };
       var m = config.library[choice.key];
-      if (m) { materials.push(material(m, choice, bySurface, byLength, margin)); }
+      if (m) { materials.push(material(m, choice, surfaces, bySurface, byLength, counts, margin, config.countTypes || {})); }
     });
 
     var services = (data.services || []).map(function (s) {
@@ -160,47 +307,84 @@
       if (basis === 'fixed') { quantity = round(number(s.qty)); }
       else if (basis === 'surface:all') { quantity = sumValues(bySurface); }
       else if (basis === 'length:all') { quantity = sumValues(byLength); }
+      else if (basis === 'scaffold:area') { quantity = scaffold.area; }
+      else if (basis === 'scaffold:length') { quantity = scaffold.length; }
       else if (basis.indexOf('surface:') === 0) { quantity = bySurface[basis.slice(8)] || 0; }
       else { quantity = byLength[basis.slice(7)] || 0; }
-      return { catalog_item_id: parseInt(s.catalog_item_id, 10) || null, basis: basis, basis_label: config.serviceBases[basis], quantity: quantity };
+      var perUnit = number(s.hours);
+      return {
+        catalog_item_id: parseInt(s.catalog_item_id, 10) || null, basis: basis, basis_label: config.serviceBases[basis],
+        quantity: quantity, hours_per_unit: perUnit, hours: round(quantity * perUnit), option: flag(s.option)
+      };
     });
 
-    return { surfaces: surfaces, lengths: lengths, by_surface: bySurface, by_length: byLength, materials: materials, services: services, margin: margin, problems: problems };
+    var team = Math.max(1, trunc(number(data.team) || 2));
+    var dayHours = number(data.day_hours) || 7;
+    var hours = round(services.reduce(function (sum, s) { return sum + (s.option ? 0 : s.hours); }, 0));
+    var time = { hours: hours, team: team, day_hours: dayHours, days: hours > 0 ? Math.ceil(round(hours / (team * dayHours) * 2, 6)) / 2 : 0 };
+
+    return {
+      surfaces: surfaces, lengths: lengths, by_surface: bySurface, by_length: byLength, counts: counts,
+      scaffold: scaffold, removal: removal, materials: materials, services: services, time: time,
+      cost: materials.reduce(function (sum, m) { return sum + (m.option ? 0 : (m.cost || 0)); }, 0),
+      margin: margin, problems: problems
+    };
+  }
+
+  // ---------- Modèles de toiture ----------
+
+  function slopeAngle(slope, unit, run) {
+    if (unit === 'rise') { return run > 0 ? Math.atan(slope / run) : 0; }
+    if (unit === 'pct') { return Math.atan(slope / 100); }
+    return slope / 180 * Math.PI;
   }
 
   /**
    * Modèle de toiture : pans, longueurs (et murs si leur hauteur est donnée) à partir
-   * des dimensions de la maison. kind : 'gable2' (2 pans), 'hip4' (4 pans), 'shed' (appentis).
-   * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur de l'égout au faîtage, en mètres).
+   * des dimensions de la maison.
+   * kind : 'gable2' (2 pans), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
+   * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes).
+   * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
    */
   function roofTemplate(p) {
     var problems = [];
+    var kind = p.kind;
     var L = number(p.length), W = number(p.width), d = number(p.overhang), hw = number(p.wallHeight);
-    var slope = number(p.slope), unit = p.slopeUnit || 'deg', kind = p.kind;
+    var slope = number(p.slope), unit = p.slopeUnit || 'deg';
     if (kind === 'hip4' && W > L) { var swap = L; L = W; W = swap; }
-    if (L <= 0 || W <= 0) { problems.push('Indiquez la longueur et la largeur de la maison.'); }
-
-    var angle = 0;
-    if (unit === 'rise') { angle = W > 0 ? Math.atan(slope / (kind === 'shed' ? W : W / 2)) : 0; }
-    else if (unit === 'pct') { angle = Math.atan(slope / 100); }
-    else { angle = slope / 180 * Math.PI; }
+    if (L <= 0 || W <= 0) {
+      problems.push(kind === 'dormer' ? 'Indiquez la largeur et la profondeur de la lucarne.' : 'Indiquez la longueur et la largeur de la maison.');
+    }
+    var run = kind === 'shed' ? W : W / 2;
+    var angle = slopeAngle(slope, unit, run);
     if (!(slope > 0) || angle >= 85 / 180 * Math.PI) { problems.push('Indiquez la pente (en degrés, en % ou par la hauteur du faîtage).'); }
-    if (problems.length) { return { surfaces: [], lengths: [], problems: problems }; }
 
-    // La pente des pans : telle que saisie, ou en degrés si elle vient de la hauteur.
+    var L2w = number(p.wingLength), W2w = number(p.wingWidth);
+    if (kind === 'lshape' && (L2w <= 0 || W2w <= 0)) { problems.push('Indiquez la longueur et la largeur de l\'aile.'); }
+    var brisisAngle = number(p.brisisSlope) / 180 * Math.PI, brisisHeight = number(p.brisisHeight);
+    var brisisRun = brisisAngle > 0 ? brisisHeight / Math.tan(brisisAngle) : 0;
+    if (kind === 'mansard') {
+      if (!(brisisAngle > 0) || brisisAngle >= 85 / 180 * Math.PI || brisisHeight <= 0) { problems.push('Indiquez la pente (de 45 à 84°) et la hauteur du brisis.'); }
+      else if (brisisRun >= (W + 2 * d) / 2) { problems.push('Le brisis est trop large pour cette maison : vérifiez sa pente et sa hauteur.'); }
+    }
+    var frontHeight = number(p.frontHeight), times = Math.max(1, trunc(number(p.count) || 1));
+    if (kind === 'dormer' && frontHeight <= 0) { problems.push('Indiquez la hauteur de la façade de la lucarne.'); }
+    if (problems.length) { return { surfaces: [], lengths: [], counts: {}, problems: problems }; }
+
     var panSlope = unit === 'rise' ? input(angle * 180 / Math.PI) : input(slope);
     var panUnit = unit === 'rise' ? 'deg' : unit;
     var tan = Math.tan(angle), cos = Math.cos(angle);
     var L2 = L + 2 * d, W2 = W + 2 * d;
-    var pan = function (shape, label, a, b, h, count) {
-      return { type: 'roof', shape: shape, label: label, a: input(a), b: b === null ? '' : input(b), h: input(h), h2: '', slope: panSlope, slope_unit: panUnit, count: String(count) };
+    var pan = function (shape, label, a, b, h, count, slopeValue, slopeUnit) {
+      return { type: 'roof', shape: shape, label: label, a: input(a), b: b === null ? '' : input(b), h: input(h), h2: '', slope: slopeValue === undefined ? panSlope : slopeValue, slope_unit: slopeUnit || panUnit, count: String(count) };
     };
     var wall = function (shape, type, label, a, b, h, h2, count) {
       return { type: type, shape: shape, label: label, a: input(a), b: b === null ? '' : input(b), h: input(h), h2: h2 === null ? '' : input(h2), slope: '', slope_unit: 'deg', count: String(count) };
     };
     var length = function (type, label, value, count) { return { type: type, label: label, length: input(value), count: String(count) }; };
+    var hipLength = function (halfWidth) { return halfWidth * Math.sqrt(2 + tan * tan); };
 
-    var surfaces = [], lengths = [];
+    var surfaces = [], lengths = [], counts = {};
     if (kind === 'hip4') {
       surfaces.push(pan('trapeze', 'Long pans', L2, Math.max(0, L2 - W2), W2 / 2, 2));
       surfaces.push(pan('triangle', 'Croupes', W2, null, W2 / 2, 2));
@@ -211,7 +395,8 @@
       if (L2 - W2 > 0.005) { lengths.push(length('ridge', 'Faîtage', L2 - W2, 1)); }
       lengths.push(length('eaves', 'Égouts (long pans)', L2, 2));
       lengths.push(length('eaves', 'Égouts (croupes)', W2, 2));
-      lengths.push(length('hip', 'Arêtiers', W2 / 2 * Math.sqrt(2 + tan * tan), 4));
+      lengths.push(length('hip', 'Arêtiers', hipLength(W2 / 2), 4));
+      counts = { ends: '0', corners: '4' };
     } else if (kind === 'shed') {
       surfaces.push(pan('rect', 'Pan de toiture', L2, null, W2, 1));
       if (hw > 0) {
@@ -221,6 +406,43 @@
       lengths.push(length('eaves', 'Égout', L2, 1));
       lengths.push(length('other', 'Haut de pente (solin)', L2, 1));
       lengths.push(length('verge', 'Rives', W2 / cos, 2));
+    } else if (kind === 'lshape') {
+      var wingW = W2w + 2 * d;
+      surfaces.push(pan('rect', 'Pans du corps principal', L2, null, W2 / 2, 2));
+      surfaces.push(pan('rect', 'Pans de l\'aile', L2w, null, wingW / 2, 2));
+      if (hw > 0) {
+        surfaces.push(wall('rect', 'wall', 'Façades du corps principal', L, null, hw, null, 2));
+        surfaces.push(wall('gable', 'gable', 'Pignons du corps principal', W, null, hw, hw + W / 2 * tan, 2));
+        surfaces.push(wall('rect', 'wall', 'Façades de l\'aile', L2w, null, hw, null, 2));
+        surfaces.push(wall('gable', 'gable', 'Pignon de l\'aile', W2w, null, hw, hw + W2w / 2 * tan, 1));
+      }
+      lengths.push(length('ridge', 'Faîtage principal', L2, 1));
+      lengths.push(length('ridge', 'Faîtage de l\'aile', L2w + wingW / 2, 1));
+      lengths.push(length('eaves', 'Égouts du corps principal', 2 * L2 - wingW, 1));
+      lengths.push(length('eaves', 'Égouts de l\'aile', L2w, 2));
+      lengths.push(length('verge', 'Rives du corps principal', W2 / 2 / cos, 4));
+      lengths.push(length('verge', 'Rives de l\'aile', wingW / 2 / cos, 2));
+      lengths.push(length('valley', 'Noues', hipLength(wingW / 2), 2));
+      counts = { ends: '6', corners: '2' };
+    } else if (kind === 'mansard') {
+      var brisisSlope = input(number(p.brisisSlope));
+      var terrassonRun = W2 / 2 - brisisRun;
+      surfaces.push(pan('rect', 'Brisis (partie raide)', L2, null, brisisRun, 2, brisisSlope, 'deg'));
+      surfaces.push(pan('rect', 'Terrassons (partie haute)', L2, null, terrassonRun, 2));
+      lengths.push(length('ridge', 'Faîtage', L2, 1));
+      lengths.push(length('eaves', 'Égouts', L2, 2));
+      lengths.push(length('other', 'Lignes de bris', L2, 2));
+      lengths.push(length('verge', 'Rives', brisisHeight / Math.sin(brisisAngle) + terrassonRun / cos, 4));
+      if (hw > 0) { surfaces.push(wall('rect', 'wall', 'Façades', L, null, hw, null, 2)); }
+    } else if (kind === 'dormer') {
+      // Lucarne (chien-assis, jacobine) : L = largeur de la façade, W = profondeur dans le toit.
+      surfaces.push(pan('rect', 'Toit de lucarne', W, null, L / 2, 2 * times));
+      surfaces.push(wall('triangle', 'wall', 'Jouées de lucarne', W, null, frontHeight, null, 2 * times));
+      surfaces.push(wall('gable', 'wall', 'Façade de lucarne', L, null, frontHeight, frontHeight + L / 2 * tan, times));
+      lengths.push(length('ridge', 'Faîtage de lucarne', W, times));
+      lengths.push(length('eaves', 'Égouts de lucarne', W, 2 * times));
+      lengths.push(length('verge', 'Rives de lucarne', L / 2 / cos, 2 * times));
+      lengths.push(length('valley', 'Noues de lucarne', Math.sqrt(W * W + frontHeight * frontHeight), 2 * times));
     } else {
       surfaces.push(pan('rect', 'Pans de toiture', L2, null, W2 / 2, 2));
       if (hw > 0) {
@@ -231,8 +453,56 @@
       lengths.push(length('eaves', 'Égouts', L2, 2));
       lengths.push(length('verge', 'Rives', W2 / 2 / cos, 4));
     }
-    return { surfaces: surfaces, lengths: lengths, problems: [] };
+    return { surfaces: surfaces, lengths: lengths, counts: counts, problems: [] };
   }
 
-  return { number: number, round: round, format: format, input: input, calculate: calculate, roofTemplate: roofTemplate };
+  // ---------- Dictée : « douze virgule cinq », « 3 fois 4 » → « 12,5 », « 3*4 » ----------
+  var WORDS = {
+    'zéro': 0, 'zero': 0, 'un': 1, 'une': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5, 'six': 6, 'sept': 7, 'huit': 8, 'neuf': 9,
+    'dix': 10, 'onze': 11, 'douze': 12, 'treize': 13, 'quatorze': 14, 'quinze': 15, 'seize': 16, 'vingt': 20, 'trente': 30,
+    'quarante': 40, 'cinquante': 50, 'soixante': 60
+  };
+  function spoken(text) {
+    var t = String(text || '').toLowerCase().replace(/(\d)\s+(\d{3})\b/g, '$1$2');
+    t = t.replace(/\b(fois|multiplié par|x)\b/g, '*').replace(/\b(plus)\b/g, '+').replace(/\b(moins)\b/g, '-').replace(/\b(divisé par|sur)\b/g, '/');
+    t = t.replace(/\b(virgule|point)\b/g, ',');
+    t = t.replace(/[a-zéèêàùç-]+/g, function (word) {
+      if (has(WORDS, word)) { return String(WORDS[word]); }
+      var parts = word.split('-');
+      if (parts.length > 1 && parts.every(function (w) { return has(WORDS, w) || w === 'et'; })) {
+        return String(parts.reduce(function (sum, w) { return sum + (WORDS[w] || 0); }, 0));
+      }
+      return word;
+    });
+    // « 4 mètres 20 » : 4,20 m.
+    t = t.replace(/(\d+)\s*(?:mètres?|m)\s+(\d{1,2})(?!\d)/g, function (all, metres, cm) { return metres + ',' + (cm.length === 1 ? '0' + cm : cm); });
+    t = t.replace(/\b(mètres?|m|centimètres?|cm)\b/g, '');
+    t = t.replace(/\s*,\s*/g, ',').replace(/\s*([+*/-])\s*/g, '$1').replace(/\s+/g, '');
+    return t;
+  }
+
+  // ---------- Vue aérienne : surface et longueurs d'un contour (latitude, longitude) ----------
+  function polygon(points) {
+    if (!points || points.length < 2) { return { area: 0, perimeter: 0, edges: [] }; }
+    var R = 6371008.8, lat0 = 0;
+    points.forEach(function (p) { lat0 += p[0]; });
+    lat0 = lat0 / points.length * Math.PI / 180;
+    var xy = points.map(function (p) { return [R * p[1] * Math.PI / 180 * Math.cos(lat0), R * p[0] * Math.PI / 180]; });
+    var area = 0, edges = [];
+    for (var i = 0; i < xy.length; i++) {
+      var j = (i + 1) % xy.length;
+      area += xy[i][0] * xy[j][1] - xy[j][0] * xy[i][1];
+      if (xy.length > 2 || i === 0) { edges.push(Math.sqrt(Math.pow(xy[j][0] - xy[i][0], 2) + Math.pow(xy[j][1] - xy[i][1], 2))); }
+    }
+    return {
+      area: xy.length > 2 ? round(Math.abs(area) / 2) : 0,
+      perimeter: round(edges.reduce(function (s, e) { return s + e; }, 0)),
+      edges: edges.map(function (e) { return round(e); })
+    };
+  }
+
+  return {
+    number: number, isExpression: isExpression, round: round, format: format, input: input,
+    calculate: calculate, roofTemplate: roofTemplate, spoken: spoken, polygon: polygon
+  };
 }));

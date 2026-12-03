@@ -1,6 +1,6 @@
 @php $p = "openings[$i]"; $id = "openings-$i"; @endphp
 <fieldset class="measure-row" data-row>
-    <legend class="small"><strong data-row-number>Ouverture</strong> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
+    <legend class="small"><strong data-row-number>Ouverture</strong> <button type="button" class="link-btn small" data-copy-row>Copier</button> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
     <div class="line-grid">
         <div class="field span-2"><label for="{{ $id }}-label">Repère</label><input id="{{ $id }}-label" type="text" name="{{ $p }}[label]" value="{{ $o['label'] ?? '' }}" placeholder="ex. Fenêtre de toit, porte de garage" maxlength="120"></div>
         <div class="field"><label for="{{ $id }}-w">Largeur (m)</label><input id="{{ $id }}-w" type="text" inputmode="decimal" name="{{ $p }}[w]" value="{{ $o['w'] ?? '' }}"></div>

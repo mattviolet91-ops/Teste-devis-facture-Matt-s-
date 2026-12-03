@@ -79,13 +79,13 @@
                 <td><div class="check"></div></td>
                 <td><b>{{ $m['name'] }}</b></td>
                 <td class="num">{{ Calc::format($m['quantity']) }} {{ $m['unit'] }}</td>
-                <td class="num"><b>{{ $m['packs'] !== null ? $m['packs'].' × '.$m['pack_label'] : Calc::format($m['quantity']).' '.$m['unit'] }}</b></td>
+                <td class="num"><b>@if ($m['sheets']){!! collect($m['sheets'])->map(fn ($s) => e($s['count'].' plaque'.($s['count'] > 1 ? 's' : '').' de '.Calc::format($s['length']).' m'))->implode('<br>') !!}@else{{ $m['packs'] !== null ? $m['packs'].' × '.$m['pack_label'] : Calc::format($m['quantity']).' '.$m['unit'] }}@endif</b></td>
             </tr>
         @empty
             <tr><td colspan="4" class="muted">Aucun matériau choisi dans le métré.</td></tr>
         @endforelse
     </tbody>
 </table>
-<p class="small muted" style="margin-top: 10pt;">Quantités calculées à partir du métré, marge de coupe et de perte comprise.</p>
+<p class="small muted" style="margin-top: 10pt;">Quantités calculées à partir du métré, marge de coupe et de perte comprise (sauf plaques coupées sur mesure et pièces comptées).</p>
 </body>
 </html>

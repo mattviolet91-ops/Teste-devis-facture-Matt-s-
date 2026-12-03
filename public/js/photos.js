@@ -189,10 +189,50 @@
   var canvas = dialog.querySelector('[data-annotate-canvas]');
   var ctx = canvas.getContext('2d');
   var strokes = [], current = null, color = '#E53935', image = null, action = null;
+  // Outil « Cote » : trait droit avec flèches et la mesure écrite au milieu (photos cotées du métré).
+  var tool = 'free', lastDim = null;
+  var dimBox = dialog.querySelector('[data-annotate-dimbox]');
+  var dimInput = dialog.querySelector('[data-annotate-dim]');
+
+  function drawDim(s) {
+    var a = s.points[0], b = s.points[s.points.length - 1];
+    var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 1) { return; }
+    var ux = dx / len, uy = dy / len, nx = -uy, ny = ux, tick = s.width * 3, head = s.width * 4;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    [[a, -1], [b, 1]].forEach(function (end) {
+      var p = end[0], d = end[1];
+      ctx.moveTo(p[0] + nx * tick, p[1] + ny * tick);
+      ctx.lineTo(p[0] - nx * tick, p[1] - ny * tick);
+      ctx.moveTo(p[0], p[1]);
+      ctx.lineTo(p[0] - d * ux * head + nx * head * 0.5, p[1] - d * uy * head + ny * head * 0.5);
+      ctx.moveTo(p[0], p[1]);
+      ctx.lineTo(p[0] - d * ux * head - nx * head * 0.5, p[1] - d * uy * head - ny * head * 0.5);
+    });
+    ctx.stroke();
+    if (s.label) {
+      var size = Math.max(16, Math.round(canvas.width / 28));
+      ctx.font = '700 ' + size + 'px system-ui, -apple-system, sans-serif';
+      var w = ctx.measureText(s.label).width, pad = size * 0.3;
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillRect(mx - w / 2 - pad, my - size / 2 - pad, w + 2 * pad, size + 2 * pad);
+      ctx.fillStyle = '#111111';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(s.label, mx, my);
+    }
+  }
 
   function redraw() {
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     strokes.forEach(function (s) {
+      if (s.type === 'dim') { drawDim(s); return; }
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.width;
       ctx.lineCap = 'round';
@@ -211,6 +251,8 @@
     button.addEventListener('click', function () {
       action = button.getAttribute('data-annotate-action');
       strokes = [];
+      lastDim = null;
+      if (dimInput) { dimInput.value = ''; }
       var img = new Image();
       img.onload = function () {
         image = img;
@@ -230,20 +272,67 @@
       dialog.querySelectorAll('[data-color]').forEach(function (o) { o.classList.toggle('is-active', o === b); });
     });
   });
-  dialog.querySelector('[data-annotate-undo]').addEventListener('click', function () { strokes.pop(); redraw(); });
+  dialog.querySelectorAll('[data-tool]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      tool = b.getAttribute('data-tool');
+      dialog.querySelectorAll('[data-tool]').forEach(function (o) {
+        o.classList.toggle('is-active', o === b);
+        o.setAttribute('aria-pressed', o === b ? 'true' : 'false');
+      });
+      if (dimBox) { dimBox.hidden = tool !== 'dim'; }
+    });
+  });
+  function lastDimension() {
+    for (var i = strokes.length - 1; i >= 0; i--) { if (strokes[i].type === 'dim') { return strokes[i]; } }
+    return null;
+  }
+  dialog.querySelector('[data-annotate-undo]').addEventListener('click', function () {
+    strokes.pop();
+    lastDim = lastDimension();
+    if (dimInput) { dimInput.value = lastDim ? lastDim.text || '' : ''; }
+    redraw();
+  });
+  if (dimInput) {
+    dimInput.addEventListener('input', function () {
+      if (!lastDim) { return; }
+      var text = dimInput.value.trim();
+      lastDim.text = text;
+      // « 4,20 » devient « 4,20 m » ; « 85 cm » ou « 35° » restent tels quels.
+      lastDim.label = /^\d+([.,]\d+)?$/.test(text) ? text + ' m' : text;
+      redraw();
+    });
+  }
 
   canvas.addEventListener('pointerdown', function (event) {
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
-    current = { color: color, width: Math.max(4, canvas.width / 150), points: [point(event)] };
+    var start = point(event);
+    current = tool === 'dim'
+      ? { type: 'dim', color: color, width: Math.max(3, canvas.width / 220), points: [start, start], label: '', text: '' }
+      : { color: color, width: Math.max(4, canvas.width / 150), points: [start] };
     strokes.push(current);
   });
   canvas.addEventListener('pointermove', function (event) {
     if (!current) { return; }
-    current.points.push(point(event));
+    if (current.type === 'dim') { current.points[1] = point(event); } else { current.points.push(point(event)); }
     redraw();
   });
-  ['pointerup', 'pointercancel'].forEach(function (type) { canvas.addEventListener(type, function () { current = null; }); });
+  ['pointerup', 'pointercancel'].forEach(function (type) {
+    canvas.addEventListener(type, function () {
+      if (current && current.type === 'dim') {
+        var a = current.points[0], b = current.points[1];
+        if (Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2)) < canvas.width / 40) {
+          // Simple toucher : pas de cote.
+          strokes.pop();
+          redraw();
+        } else {
+          lastDim = current;
+          if (dimInput) { dimInput.value = ''; dimInput.focus(); }
+        }
+      }
+      current = null;
+    });
+  });
 
   dialog.querySelector('[data-annotate-save]').addEventListener('click', function () {
     if (!strokes.length) { dialog.close(); return; }

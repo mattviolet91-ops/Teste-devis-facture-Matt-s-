@@ -1,19 +1,20 @@
-// Métré : lignes ajoutées ou retirées, champs et schéma selon la forme, modèles de toiture,
-// calcul immédiat dans le téléphone (même sans réseau, voir measure-core.js).
-// Page « Liste de commande » : copier ou partager la liste.
+// Métré : lignes ajoutées, copiées ou retirées, champs et schéma selon la forme, modèles de toiture,
+// vue aérienne, dictée, calculs dans les cases, et calcul immédiat dans le téléphone (même sans
+// réseau, voir measure-core.js).
+// Page « Liste de commande » : copier ou partager la liste, choisir le fournisseur.
 (function () {
   'use strict';
 
   function toggle(el, visible) { el.toggleAttribute('hidden', !visible); }
 
-  // ---------- Liste de commande : copier / partager ----------
+  // ---------- Liste de commande : copier / partager, fournisseur ----------
   var orderText = document.querySelector('[data-order-text]');
   if (orderText) {
     var copyButton = document.querySelector('[data-order-copy]');
     var shareButton = document.querySelector('[data-order-share]');
     var orderStatus = document.querySelector('[data-order-status]');
     if (copyButton) {
-      var say = function (text) { if (orderStatus) { orderStatus.textContent = text; } };
+      var sayOrder = function (text) { if (orderStatus) { orderStatus.textContent = text; } };
       // Sans presse-papiers : le texte s'affiche, sélectionné, pour le copier à la main.
       var fallback = function () {
         orderText.hidden = false;
@@ -21,11 +22,11 @@
         orderText.select();
         var copied = false;
         try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
-        say(copied ? 'Liste copiée : collez-la dans un SMS, WhatsApp ou un email.' : 'Sélectionnez le texte ci-dessous puis copiez-le.');
+        sayOrder(copied ? 'Liste copiée : collez-la dans un SMS, WhatsApp ou un email.' : 'Sélectionnez le texte ci-dessous puis copiez-le.');
       };
       copyButton.addEventListener('click', function () {
         if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(orderText.value).then(function () { say('Liste copiée : collez-la dans un SMS, WhatsApp ou un email.'); }, fallback);
+          navigator.clipboard.writeText(orderText.value).then(function () { sayOrder('Liste copiée : collez-la dans un SMS, WhatsApp ou un email.'); }, fallback);
         } else {
           fallback();
         }
@@ -38,37 +39,67 @@
       });
     }
   }
+  var supplierSelect = document.querySelector('[data-supplier-select]');
+  var supplierEmail = document.querySelector('[data-supplier-email]');
+  if (supplierSelect && supplierEmail) {
+    supplierSelect.addEventListener('change', function () { if (supplierSelect.value) { supplierEmail.value = supplierSelect.value; } });
+  }
 
   var form = document.querySelector('[data-measure-form]');
   var Core = window.MeasureCore;
   if (!form || !Core) { return; }
   var config = JSON.parse(document.getElementById('measure-config').textContent);
   var resultBox = form.querySelector('[data-measure-result]');
+  var statusBox = form.querySelector('[data-measure-status]');
   var counter = 1000;
   var last = null;
+
+  // Message sous les boutons (calcul, dictée, copie) ; effacé au bout de quelques secondes pour garder la place.
+  var sayTimer = null;
+  function say(text, keep) {
+    if (!statusBox) { return; }
+    statusBox.textContent = text;
+    clearTimeout(sayTimer);
+    if (!keep) { sayTimer = setTimeout(function () { statusBox.textContent = ''; }, 8000); }
+  }
 
   var KEYS = {
     surfaces: ['type', 'shape', 'label', 'a', 'b', 'h', 'h2', 'slope', 'slope_unit', 'count'],
     openings: ['label', 'w', 'h', 'count', 'surface'],
     lengths: ['type', 'label', 'length', 'count'],
-    services: ['catalog_item_id', 'basis', 'qty']
+    scaffolds: ['label', 'length', 'height', 'count'],
+    services: ['catalog_item_id', 'basis', 'qty', 'hours', 'option']
   };
+  var NAMES = { surfaces: 'Surface', openings: 'Ouverture', lengths: 'Longueur', scaffolds: 'Façade', services: 'Prestation' };
 
   function rows(kind) { return Array.prototype.slice.call(form.querySelectorAll('[data-rows="' + kind + '"] > [data-row]')); }
   function field(row, key) { return row.querySelector('[name$="[' + key + ']"]'); }
+  function read(f) { return f ? (f.type === 'checkbox' ? (f.checked ? '1' : '') : f.value) : ''; }
+  function write(f, value) {
+    if (!f) { return; }
+    if (f.type === 'checkbox') { f.checked = ['', '0', 'false'].indexOf(String(value || '')) === -1; } else { f.value = value; }
+  }
   function pick(row, keys) {
     var out = {};
-    keys.forEach(function (k) { var f = field(row, k); out[k] = f ? f.value : ''; });
+    keys.forEach(function (k) { out[k] = read(field(row, k)); });
     return out;
   }
+  function value(name) { var f = form.querySelector('[name="' + name + '"]'); return f ? f.value : ''; }
 
   function collect() {
-    var data = { margin: form.querySelector('[name="margin"]').value, materials: [] };
+    var data = {
+      margin: value('margin'), team: value('team'), day_hours: value('day_hours'), materials: [],
+      counts: { downpipes: value('counts[downpipes]'), ends: value('counts[ends]'), corners: value('counts[corners]') },
+      removal: { kind: value('removal[kind]'), kg: value('removal[kg]') }
+    };
     Object.keys(KEYS).forEach(function (kind) { data[kind] = rows(kind).map(function (r) { return pick(r, KEYS[kind]); }); });
     form.querySelectorAll('[data-material]').forEach(function (box) {
-      if (box.querySelector('input[type=checkbox]').checked) {
-        var coats = box.querySelector('[name$="[coats]"]');
-        data.materials.push({ key: box.getAttribute('data-material'), coats: coats ? coats.value : '' });
+      if (box.querySelector('[name$="[on]"]').checked) {
+        data.materials.push({
+          key: box.getAttribute('data-material'),
+          coats: read(box.querySelector('[name$="[coats]"]')),
+          option: read(box.querySelector('[name$="[option]"]'))
+        });
       }
     });
     return data;
@@ -84,18 +115,42 @@
   function money(cents) {
     var euros = Core.format(Math.abs(cents) / 100, 2);
     if (euros.indexOf(',') === -1) { euros += ',00'; } else if (/,\d$/.test(euros)) { euros += '0'; }
-    return (cents < 0 ? '−' : '') + euros + ' €';
+    return (cents < 0 ? '−' : '') + euros + ' €';
   }
-  function statItem(list, label, value, detail, extra) {
+  function plural(n, word) { return word + (n > 1 ? 's' : ''); }
+  function badge(text, className) { return el('span', 'badge' + (className ? ' ' + className : ''), text); }
+  // Ligne « libellé / valeur » ; labelBadge : pastille « option » après le libellé.
+  function statItem(list, label, valueText, detail, extras, labelBadge) {
     var li = el('li');
     var span = el('span', '', label);
+    if (labelBadge) { span.appendChild(document.createTextNode(' ')); span.appendChild(labelBadge); }
     if (detail) { span.appendChild(el('br')); span.appendChild(el('span', 'muted small', detail)); }
-    var strong = el('strong', '', value);
-    if (extra) { strong.appendChild(el('br')); strong.appendChild(el('span', 'small', extra)); }
+    var strong = el('strong', '', valueText);
+    (extras || []).forEach(function (extra) {
+      if (!extra) { return; }
+      strong.appendChild(el('br'));
+      strong.appendChild(el('span', extra[1] || 'small', extra[0]));
+    });
     li.appendChild(span);
     li.appendChild(strong);
     list.appendChild(li);
     return li;
+  }
+
+  // Prix de vente d'une fourniture reliée à la bibliothèque (même règle que MeasurementQuote).
+  function unitKey(unit) {
+    var u = String(unit || '').trim().toLowerCase();
+    if (u === 'm2' || u === 'm²') { return 'm²'; }
+    if (['m', 'ml', 'mètre', 'mètres'].indexOf(u) !== -1) { return 'ml'; }
+    if (['l', 'litre', 'litres'].indexOf(u) !== -1) { return 'l'; }
+    if (['u', 'unité', 'unités', 'pièce', 'pièces', 'pce', 'pcs'].indexOf(u) !== -1) { return 'u'; }
+    return u;
+  }
+  function selling(m) {
+    var item = m.catalog_item_id ? config.catalog[m.catalog_item_id] : null;
+    if (!item) { return null; }
+    var quantity = unitKey(item.unit) !== unitKey(m.unit) && m.packs !== null ? m.packs : m.quantity;
+    return Math.round(quantity * item.price);
   }
 
   function render(result) {
@@ -103,13 +158,22 @@
     result.problems.forEach(function (p) { var n = el('p', 'alert alert-error small', p); n.setAttribute('role', 'alert'); box.appendChild(n); });
 
     var totals = el('ul', 'stat-list measure-totals');
+    var hasMeasures = false;
     Object.keys(result.by_surface).forEach(function (t) {
-      if (result.by_surface[t] > 0) { statItem(totals, config.surfaceTotals[t], Core.format(result.by_surface[t]) + ' m²'); }
+      if (result.by_surface[t] > 0) { hasMeasures = true; statItem(totals, config.surfaceTotals[t], Core.format(result.by_surface[t]) + ' m²'); }
     });
     Object.keys(result.by_length).forEach(function (t) {
-      if (result.by_length[t] > 0) { statItem(totals, config.lengthTypes[t], Core.format(result.by_length[t]) + ' ml'); }
+      if (result.by_length[t] > 0) { hasMeasures = true; statItem(totals, config.lengthTypes[t], Core.format(result.by_length[t]) + ' ml'); }
     });
-    box.appendChild(totals.children.length ? totals : el('p', 'muted small', 'Saisissez des mesures : les surfaces et les quantités s\'affichent ici.'));
+    if (hasMeasures) {
+      Object.keys(result.counts).forEach(function (t) {
+        if (result.counts[t] > 0) { statItem(totals, config.countTypes[t], String(result.counts[t])); }
+      });
+      if (result.scaffold.area > 0) {
+        statItem(totals, 'Échafaudage', Core.format(result.scaffold.area) + ' m²', Core.format(result.scaffold.length) + ' ml de façade');
+      }
+    }
+    box.appendChild(hasMeasures ? totals : el('p', 'muted small', 'Saisissez des mesures : les surfaces et les quantités s\'affichent ici.'));
 
     if (result.surfaces.some(function (s) { return s.gross > 0; })) {
       var details = el('details', 'measure-detail');
@@ -128,34 +192,79 @@
       box.appendChild(details);
     }
 
+    var r = result.removal;
+    if (r) {
+      box.appendChild(el('h3', 'measure-subtitle', 'Dépose et déchets'));
+      var rlist = el('ul', 'stat-list');
+      statItem(rlist, r.label, '≈ ' + Core.format(r.weight / 1000, 1) + ' t',
+        Core.format(r.area) + ' m² × ' + Core.format(r.kg_per_m2) + ' kg/m² · ≈ ' + Core.format(r.volume, 1) + ' m³',
+        [[r.big_bags + ' ' + plural(r.big_bags, 'big bag') + ' ou ' + r.skips + ' ' + plural(r.skips, 'benne') + ' de 8 m³']]);
+      box.appendChild(rlist);
+    }
+
     var services = result.services.filter(function (s) { return s.catalog_item_id && config.catalog[s.catalog_item_id]; });
     if (services.length) {
       box.appendChild(el('h3', 'measure-subtitle', 'Prestations'));
       var slist = el('ul', 'stat-list measure-materials');
       var sum = 0;
+      var anyOption = false;
       services.forEach(function (s) {
         var item = config.catalog[s.catalog_item_id];
         var amount = Math.round(s.quantity * item.price);
-        sum += amount;
-        statItem(slist, item.name, money(amount) + ' HT', s.basis_label + ' : ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price));
+        if (s.option) { anyOption = true; } else { sum += amount; }
+        statItem(slist, item.name, money(amount) + ' HT',
+          s.basis_label + ' : ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + (s.hours > 0 ? ' · ' + Core.format(s.hours) + ' h' : ''),
+          null, s.option ? badge('option', 'badge-info') : null);
       });
-      statItem(slist, 'Total des prestations', money(sum) + ' HT');
+      statItem(slist, 'Total des prestations' + (anyOption ? ' (hors options)' : ''), money(sum) + ' HT');
       box.appendChild(slist);
     }
 
+    var t = result.time;
+    if (t.hours > 0) {
+      box.appendChild(el('h3', 'measure-subtitle', 'Temps de travail'));
+      var tlist = el('ul', 'stat-list');
+      statItem(tlist, 'Heures estimées (hors options)', Core.format(t.hours) + ' h');
+      statItem(tlist, 'Durée pour ' + t.team + ' ' + plural(t.team, 'personne') + ' (' + Core.format(t.day_hours) + ' h par jour)', 'environ ' + Core.format(t.days, 1) + ' ' + plural(t.days, 'jour'));
+      box.appendChild(tlist);
+    }
+
+    var buy = 0, sell = 0, gain = 0, gainBase = 0, pairs = 0;
     if (result.materials.length) {
       box.appendChild(el('h3', 'measure-subtitle', 'Matériaux' + (result.margin > 0 ? ' (marge de ' + Core.format(result.margin) + ' % comprise)' : '')));
       var mlist = el('ul', 'stat-list measure-materials');
       result.materials.forEach(function (m) {
-        statItem(mlist, m.name, Core.format(m.quantity) + ' ' + m.unit, m.detail, m.packs !== null ? 'soit ' + m.packs + ' × ' + m.pack_label : null);
+        var price = selling(m);
+        if (!m.option) {
+          buy += m.cost || 0;
+          sell += price || 0;
+          if (m.cost !== null && price !== null) { pairs++; gain += price - m.cost; gainBase += price; }
+        }
+        statItem(mlist, m.name, Core.format(m.quantity) + ' ' + m.unit, m.detail, [
+          m.packs !== null ? ['soit ' + m.packs + ' × ' + m.pack_label] : null,
+          config.showCosts && m.cost !== null ? ['achat ' + money(m.cost) + ' HT', 'small muted'] : null
+        ], m.option ? badge('option', 'badge-info') : null);
       });
       box.appendChild(mlist);
+    }
+
+    if (config.showCosts && (buy > 0 || sell > 0)) {
+      var title = el('h3', 'measure-subtitle', 'Achat et marge des fournitures ');
+      title.appendChild(badge('vous seul'));
+      box.appendChild(title);
+      var clist = el('ul', 'stat-list');
+      if (buy > 0) { statItem(clist, 'Achat des matériaux (hors options)', money(buy) + ' HT'); }
+      if (sell > 0) { statItem(clist, 'Vente des fournitures (prix de la bibliothèque)', money(sell) + ' HT'); }
+      if (pairs > 0) {
+        statItem(clist, 'Marge sur les fournitures', money(gain) + ' HT' + (gainBase > 0 ? ' (' + Core.format(gain / gainBase * 100, 0) + ' %)' : ''), 'matériaux ayant un prix d\'achat et un prix de vente');
+      }
+      box.appendChild(clist);
     }
 
     resultBox.replaceChildren(box);
   }
 
-  // Sous chaque ligne : la surface, le rampant et la pente, ou le montant de la prestation.
+  // Sous chaque ligne : la surface, le rampant et la pente, ou le montant et le temps de la prestation.
   function rowInfos(result) {
     rows('surfaces').forEach(function (row, i) {
       var s = result.surfaces[i];
@@ -172,7 +281,14 @@
       var info = row.querySelector('[data-row-info]');
       var item = s && s.catalog_item_id ? config.catalog[s.catalog_item_id] : null;
       if (!info) { return; }
-      info.textContent = item ? '= ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + ' = ' + money(Math.round(s.quantity * item.price)) + ' HT' : '';
+      info.textContent = item
+        ? '= ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + ' = ' + money(Math.round(s.quantity * item.price)) + ' HT'
+          + (s.hours > 0 ? ' · ' + Core.format(s.hours) + ' h' : '') + (s.option ? ' (option)' : '')
+        : '';
+    });
+    // Pièces de zinguerie : la valeur automatique s'affiche dans la case vide.
+    form.querySelectorAll('[data-count]').forEach(function (input) {
+      if (input.value.trim() === '') { input.placeholder = 'auto : ' + result.counts[input.getAttribute('data-count')]; }
     });
   }
 
@@ -220,14 +336,17 @@
     var names = [];
     rows('surfaces').forEach(function (row, i) {
       var label = field(row, 'label').value.trim();
-      row.querySelector('[data-row-number]').textContent = 'Surface ' + (i + 1);
       names.push('Surface ' + (i + 1) + (label ? ' — ' + label : ''));
       refreshSurface(row);
     });
-    rows('openings').forEach(function (row, i) {
-      row.querySelector('[data-row-number]').textContent = 'Ouverture ' + (i + 1);
+    Object.keys(NAMES).forEach(function (kind) {
+      rows(kind).forEach(function (row, i) { row.querySelector('[data-row-number]').textContent = NAMES[kind] + ' ' + (i + 1); });
+    });
+    rows('openings').forEach(function (row) {
       var select = row.querySelector('[data-surface-ref]');
-      var current = select.value || select.getAttribute('data-selected') || '1';
+      // Valeur demandée (ligne copiée, ou enregistrée) en priorité, une seule fois.
+      var current = select.getAttribute('data-selected') || select.value || '1';
+      select.removeAttribute('data-selected');
       select.replaceChildren();
       names.forEach(function (name, n) {
         var option = new Option(name, String(n + 1));
@@ -235,24 +354,35 @@
         select.appendChild(option);
       });
     });
-    rows('lengths').forEach(function (row, i) { row.querySelector('[data-row-number]').textContent = 'Longueur ' + (i + 1); });
-    rows('services').forEach(function (row, i) {
-      row.querySelector('[data-row-number]').textContent = 'Prestation ' + (i + 1);
-      refreshService(row);
-    });
+    rows('services').forEach(refreshService);
+    keyboard();
   }
 
-  function addRow(kind, values) {
+  function addRow(kind, values, after) {
     var tpl = document.getElementById('tpl-' + kind);
     if (!tpl) { return null; }
     var holder = document.createElement('div');
     holder.innerHTML = tpl.innerHTML.replace(/__i__/g, String(counter++));
     var row = holder.firstElementChild;
     if (values) {
-      Object.keys(values).forEach(function (k) { var f = field(row, k); if (f) { f.value = values[k]; } });
+      Object.keys(values).forEach(function (k) { write(field(row, k), values[k]); });
+      var ref = row.querySelector('[data-surface-ref]');
+      if (ref && values.surface) { ref.setAttribute('data-selected', values.surface); }
     }
-    form.querySelector('[data-rows="' + kind + '"]').appendChild(row);
+    if (after) { after.after(row); } else { form.querySelector('[data-rows="' + kind + '"]').appendChild(row); }
     return row;
+  }
+
+  // Lignes laissées vides (aucune cote) : retirées quand un modèle ou la vue aérienne ajoute des lignes.
+  function removeEmpty(kind, keys) {
+    rows(kind).forEach(function (row) {
+      if (keys.every(function (k) { return read(field(row, k)).trim() === ''; })) { row.remove(); }
+    });
+  }
+
+  function goTo(id) {
+    var target = document.getElementById(id);
+    if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
 
   form.addEventListener('click', function (event) {
@@ -263,6 +393,20 @@
       var first = row && row.querySelector('input[type=text], select');
       if (first) { first.focus(); }
       recalc();
+      return;
+    }
+    var copy = event.target.closest('[data-copy-row]');
+    if (copy) {
+      var original = copy.closest('[data-row]');
+      var kind = original.parentElement.getAttribute('data-rows');
+      var clone = addRow(kind, pick(original, KEYS[kind]), original);
+      renumber();
+      recalc();
+      if (clone) {
+        say(clone.querySelector('[data-row-number]').textContent + ' : copie de la ligne au-dessus, à modifier.');
+        var label = field(clone, 'label') || clone.querySelector('input[type=text]');
+        if (label) { label.focus(); }
+      }
       return;
     }
     var remove = event.target.closest('[data-remove-row]');
@@ -277,13 +421,118 @@
     if (event.target.matches('[name$="[label]"]')) { renumber(); }
     schedule();
   });
+
+  // ---------- Calculs dans les cases : « 4,20+3,15 » devient « 7,35 » en quittant la case ----------
+  function isNumberField(f) {
+    return !!(f && f.matches && f.matches('input') && /decimal|numeric/.test(f.getAttribute('data-inputmode') || f.getAttribute('inputmode') || ''));
+  }
+  function labelOf(f) {
+    var label = f.id ? document.querySelector('label[for="' + f.id + '"]') : null;
+    return label ? label.textContent.replace(/\s+/g, ' ').trim() : 'Case';
+  }
+  function compute(f) {
+    if (!isNumberField(f)) { return; }
+    if (!Core.isExpression(f.value)) { f.removeAttribute('aria-invalid'); return; }
+    var text = f.value.trim();
+    var n = Core.number(text);
+    // Un calcul qui donne 0 (« 2-2 ») est accepté ; un texte incompris vaut aussi 0 : on le signale.
+    if (n > 0 || Core.number('1000000000+(' + text + ')') > 0) {
+      f.value = Core.input(n);
+      f.removeAttribute('aria-invalid');
+      say(labelOf(f) + ' : ' + text + ' = ' + f.value);
+    } else {
+      f.setAttribute('aria-invalid', 'true');
+      say(labelOf(f) + ' : calcul « ' + text + ' » non compris, corrigez la case.');
+    }
+  }
+
   form.addEventListener('change', function (event) {
+    compute(event.target);
     var row = event.target.closest('[data-row]');
     if (event.target.matches('[data-surface-shape], [data-surface-type]')) { refreshSurface(row); }
     if (event.target.matches('[data-service-item]')) { defaultBasis(row); }
     if (event.target.matches('[data-service-basis]')) { refreshService(row); }
+    if (event.target.matches('[data-removal-kind]')) {
+      var option = event.target.selectedOptions[0];
+      var kg = form.querySelector('[data-removal-kg]');
+      if (kg) { kg.placeholder = option && option.getAttribute('data-kg') ? option.getAttribute('data-kg') : 'selon le type'; }
+    }
     recalc();
   });
+
+  // ---------- Clavier avec + − × ÷ (sur le téléphone, le pavé numérique n'a pas ces touches) ----------
+  var keyboardBox = form.querySelector('[data-calc-keyboard]');
+  function keyboard() {
+    if (!keyboardBox) { return; }
+    var full = keyboardBox.checked;
+    document.querySelectorAll('[data-measure-form] input, [data-roof-template] input, [data-aerial] input').forEach(function (f) {
+      var mode = f.getAttribute('data-inputmode') || f.getAttribute('inputmode');
+      if (!/decimal|numeric/.test(mode || '')) { return; }
+      if (!f.hasAttribute('data-inputmode')) { f.setAttribute('data-inputmode', mode); }
+      f.setAttribute('inputmode', full ? 'text' : f.getAttribute('data-inputmode'));
+    });
+  }
+  if (keyboardBox) {
+    try { keyboardBox.checked = window.localStorage.getItem('metre.calcKeyboard') === '1'; } catch (e) { /* stockage indisponible */ }
+    keyboardBox.addEventListener('change', function () {
+      try { window.localStorage.setItem('metre.calcKeyboard', keyboardBox.checked ? '1' : '0'); } catch (e) { /* stockage indisponible */ }
+      keyboard();
+    });
+  }
+
+  // ---------- Dictée : touchez une case, puis « Dicter » et dites « quatre mètres vingt » ----------
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var dictateButton = form.querySelector('[data-dictate]');
+  var lastField = null;
+  form.addEventListener('focusin', function (event) {
+    if (event.target.matches('input[type=text]')) { lastField = event.target; }
+  });
+  if (Recognition && dictateButton) {
+    dictateButton.hidden = false;
+    var listening = null;
+    var dictateLabel = dictateButton.querySelector('[data-dictate-label]');
+    dictateButton.addEventListener('click', function () {
+      if (listening) { listening.stop(); return; }
+      var target = lastField && form.contains(lastField) ? lastField : null;
+      if (!target) { say('Touchez d\'abord la case à remplir, puis « Dicter ».'); return; }
+      var rec = new Recognition();
+      rec.lang = 'fr-FR';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = function (event) {
+        var text = event.results[0][0].transcript;
+        if (isNumberField(target)) {
+          var spoken = Core.spoken(text);
+          if (!(Core.number(spoken) > 0) && !/^0+([.,]0*)?$/.test(spoken)) { say('Compris « ' + text + ' » : ce n\'est pas une mesure. Réessayez.'); return; }
+          target.value = spoken;
+        } else {
+          target.value = text.trim();
+        }
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+        say(labelOf(target) + ' : « ' + text + ' » → ' + target.value);
+      };
+      rec.onerror = function (event) {
+        say(event.error === 'not-allowed' || event.error === 'service-not-allowed'
+          ? 'Micro refusé : autorisez-le pour ce site dans les réglages du navigateur.'
+          : 'Rien compris : réessayez en parlant près du téléphone.');
+      };
+      rec.onend = function () {
+        listening = null;
+        dictateButton.classList.remove('is-listening');
+        if (dictateLabel) { dictateLabel.textContent = 'Dicter'; }
+      };
+      try {
+        rec.start();
+        listening = rec;
+        dictateButton.classList.add('is-listening');
+        if (dictateLabel) { dictateLabel.textContent = 'J\'écoute…'; }
+        say('Parlez (case « ' + labelOf(target) + ' »), ex. « quatre mètres vingt » ou « trois fois quatre ».', true);
+      } catch (e) {
+        say('Dictée indisponible sur ce téléphone.');
+      }
+    });
+  }
 
   // ---------- Adresse du chantier : seulement celles du client choisi ----------
   var clientSelect = form.querySelector('[data-measure-client]');
@@ -301,31 +550,53 @@
   clientSelect.addEventListener('change', refreshWorksites);
   refreshWorksites();
 
+  function setCounts(counts, clear) {
+    form.querySelectorAll('[data-count]').forEach(function (input) {
+      var key = input.getAttribute('data-count');
+      if (counts && Object.prototype.hasOwnProperty.call(counts, key)) { input.value = counts[key]; } else if (clear) { input.value = ''; }
+    });
+  }
+
   // ---------- Modèle de toiture ----------
   var dialog = document.querySelector('[data-roof-template]');
   if (dialog) {
     var tpl = function (key) { return dialog.querySelector('[data-tpl="' + key + '"]'); };
     var problemsBox = dialog.querySelector('[data-tpl-problems]');
     var preview = dialog.querySelector('[data-tpl-preview]');
-    var params = function () {
+    var kindOf = function () {
       var kind = dialog.querySelector('input[name="tpl_kind"]:checked');
-      return {
-        kind: kind ? kind.value : 'gable2', length: tpl('length').value, width: tpl('width').value,
-        slope: tpl('slope').value, slopeUnit: tpl('slope_unit').value, overhang: tpl('overhang').value, wallHeight: tpl('wall').value
-      };
+      return kind ? kind.value : 'gable2';
+    };
+    var params = function () {
+      var p = { kind: kindOf(), slopeUnit: tpl('slope_unit').value, wallHeight: tpl('wall').value };
+      ['length', 'width', 'wingLength', 'wingWidth', 'slope', 'overhang', 'brisisSlope', 'brisisHeight', 'frontHeight', 'count'].forEach(function (k) { p[k] = tpl(k).value; });
+      if (p.kind === 'dormer') { p.overhang = ''; p.wallHeight = ''; }
+      return p;
+    };
+    var LABELS = {
+      gable2: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
+      hip4: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
+      lshape: ['Longueur du corps principal (m)', 'Largeur du corps principal (m)', 'Pente ou hauteur'],
+      mansard: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente du terrasson (partie haute)'],
+      shed: ['Longueur, le long de la gouttière (m)', 'Profondeur, dans le sens de la pente (m)', 'Pente ou hauteur'],
+      dormer: ['Largeur de la façade de lucarne (m)', 'Profondeur de la lucarne dans le toit (m)', 'Pente du toit de la lucarne']
     };
     var labels = function () {
-      var shed = params().kind === 'shed';
-      dialog.querySelector('[data-tpl-label-length]').textContent = shed ? 'Longueur, le long de la gouttière (m)' : 'Longueur de la maison (m)';
-      dialog.querySelector('[data-tpl-label-width]').textContent = shed ? 'Profondeur, dans le sens de la pente (m)' : 'Largeur de la maison (m)';
+      var kind = kindOf();
+      var text = LABELS[kind] || LABELS.gable2;
+      dialog.querySelector('[data-tpl-label-length]').textContent = text[0];
+      dialog.querySelector('[data-tpl-label-width]').textContent = text[1];
+      dialog.querySelector('[data-tpl-label-slope]').textContent = text[2];
+      dialog.querySelectorAll('[data-tpl-only]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-only').split(' ').indexOf(kind) !== -1); });
+      dialog.querySelectorAll('[data-tpl-hide]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-hide').split(' ').indexOf(kind) === -1); });
     };
     var update = function () {
       labels();
       var res = Core.roofTemplate(params());
       if (res.problems.length) { preview.textContent = ''; return res; }
-      var calc = Core.calculate({ surfaces: res.surfaces, lengths: res.lengths }, config);
+      var calc = Core.calculate({ surfaces: res.surfaces, lengths: res.lengths, counts: res.counts }, config);
       var bits = ['Toiture ≈ ' + Core.format(calc.by_surface.roof) + ' m²'];
-      ['ridge', 'eaves', 'verge', 'hip'].forEach(function (t) { if (calc.by_length[t] > 0) { bits.push(config.lengthTypes[t].toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); } });
+      ['ridge', 'eaves', 'verge', 'hip', 'valley'].forEach(function (t) { if (calc.by_length[t] > 0) { bits.push(config.lengthTypes[t].toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); } });
       if (calc.by_surface.wall > 0) { bits.push('murs ' + Core.format(calc.by_surface.wall) + ' m²'); }
       if (calc.by_surface.gable > 0) { bits.push('pignons ' + Core.format(calc.by_surface.gable) + ' m²'); }
       preview.textContent = bits.join(' · ');
@@ -333,7 +604,15 @@
       return res;
     };
     dialog.addEventListener('input', update);
-    dialog.addEventListener('change', update);
+    dialog.addEventListener('change', function (event) {
+      // La lucarne s'ajoute au toit déjà saisi ; les autres modèles le remplacent.
+      if (event.target.name === 'tpl_kind') { tpl('replace').checked = event.target.value !== 'dormer'; }
+      if (isNumberField(event.target) && Core.isExpression(event.target.value) && Core.number(event.target.value) > 0) {
+        event.target.value = Core.input(Core.number(event.target.value));
+      }
+      update();
+    });
+    labels();
     dialog.querySelector('[data-tpl-apply]').addEventListener('click', function () {
       var res = update();
       if (res.problems.length) {
@@ -343,16 +622,33 @@
       }
       if (tpl('replace').checked) {
         ['surfaces', 'openings', 'lengths'].forEach(function (kind) { rows(kind).forEach(function (r) { r.remove(); }); });
+        setCounts(res.counts, true);
+      } else {
+        removeEmpty('surfaces', ['a', 'b', 'h', 'h2']);
+        removeEmpty('lengths', ['length']);
       }
       res.surfaces.forEach(function (values) { addRow('surfaces', values); });
       res.lengths.forEach(function (values) { addRow('lengths', values); });
       renumber();
       recalc();
       dialog.close();
-      var target = document.getElementById('surfaces');
-      if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      say('Modèle appliqué : vérifiez les surfaces et les longueurs créées.');
+      goTo('surfaces');
     });
   }
+
+  // ---------- Vue aérienne : surface (et contour) mesurés sur la photo ----------
+  document.addEventListener('measure:add-rows', function (event) {
+    var detail = event.detail || {};
+    removeEmpty('surfaces', ['a', 'b', 'h', 'h2']);
+    (detail.surfaces || []).forEach(function (values) { addRow('surfaces', values); });
+    if ((detail.lengths || []).length) { removeEmpty('lengths', ['length']); }
+    (detail.lengths || []).forEach(function (values) { addRow('lengths', values); });
+    renumber();
+    recalc();
+    say('Surface ajoutée depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');
+    goTo('surfaces');
+  });
 
   renumber();
   recalc();

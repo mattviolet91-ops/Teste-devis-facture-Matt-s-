@@ -209,6 +209,9 @@
     @endif
 
     @include('documents._photos', ['document' => $quote, 'route' => 'quotes.photos'])
+    @if (auth()->user()->canOpen('measurements.index'))
+        @include('measurements._quote-card', ['quote' => $quote])
+    @endif
     @include('documents._attachments', ['document' => $quote])
 
     @if ($quote->internal_notes)

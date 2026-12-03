@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\MeasurementCalculator;
+use App\Services\Settings;
 use App\Support\MaterialLibrary;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\Process\ExecutableFinder;
@@ -18,7 +19,7 @@ class MeasurementParityTest extends TestCase
     use RefreshDatabase;
 
     /** @return array{results: list<array<string, mixed>>, templates: list<array<string, mixed>>} */
-    private function node(array $cases, array $templates = []): array
+    private function node(array $cases, array $templates = [], array $spoken = [], array $polygons = []): array
     {
         $node = (new ExecutableFinder)->find('node');
         if (! $node) {
@@ -29,10 +30,12 @@ class MeasurementParityTest extends TestCase
             'library' => $library->all(),
             'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
             'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
+            'countTypes' => MaterialLibrary::COUNT_TYPES,
             'serviceBases' => MaterialLibrary::serviceBases(),
+            'removal' => $library->removal(),
         ];
         $process = new Process([$node, base_path('tests/js/measure-cli.js')]);
-        $process->setInput(json_encode(['cases' => $cases, 'config' => $config, 'templates' => $templates]));
+        $process->setInput(json_encode(['cases' => $cases, 'config' => $config, 'templates' => $templates, 'spoken' => $spoken, 'polygons' => $polygons]));
         $process->mustRun();
 
         return json_decode($process->getOutput(), true);
@@ -46,8 +49,13 @@ class MeasurementParityTest extends TestCase
             'lengths' => array_map(fn ($l) => [$l['type'], $l['total']], $r['lengths']),
             'by_surface' => $r['by_surface'],
             'by_length' => $r['by_length'],
-            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats']], $r['materials']),
-            'services' => array_map(fn ($s) => [$s['catalog_item_id'], $s['basis'], $s['quantity']], $r['services']),
+            'counts' => $r['counts'],
+            'scaffold' => $r['scaffold'],
+            'removal' => $r['removal'] ? [$r['removal']['kind'], $r['removal']['weight'], $r['removal']['volume'], $r['removal']['big_bags'], $r['removal']['skips']] : null,
+            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats'], $m['rows'], $m['sheets'], $m['cost'], $m['option']], $r['materials']),
+            'services' => array_map(fn ($s) => [$s['catalog_item_id'], $s['basis'], $s['quantity'], $s['hours'], $s['option']], $r['services']),
+            'time' => $r['time'],
+            'cost' => $r['cost'],
             'problems' => count($r['problems']),
         ];
     }
@@ -60,6 +68,9 @@ class MeasurementParityTest extends TestCase
 
     public function test_phone_and_server_compute_the_same_results(): void
     {
+        app(Settings::class)->set(['metre.materials' => [
+            'tuile_meca_gm' => ['cost' => 95], 'gouttiere' => ['cost' => 2450], 'peinture_facade' => ['cost' => 8990], 'bac_acier' => ['cost' => 1490],
+        ], 'metre.removal' => ['ardoise' => 32]]);
         $allMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], array_keys(MaterialLibrary::DEFAULTS));
         $cases = [
             [
@@ -95,6 +106,30 @@ class MeasurementParityTest extends TestCase
                 ],
             ],
             ['margin' => '0', 'surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'materials' => [['key' => 'peinture_toiture', 'coats' => '3'], ['key' => 'lasure', 'coats' => '0']]],
+            [
+                'margin' => '5',
+                'surfaces' => [
+                    ['type' => 'roof', 'shape' => 'rect', 'a' => '4,2×2+1,5', 'h' => '(12-0,5)/2', 'slope' => '35', 'count' => '2'],
+                    ['type' => 'roof', 'shape' => 'trapeze', 'a' => '13', 'b' => '4', 'h' => '4,5', 'slope' => '30', 'count' => '2'],
+                    ['type' => 'roof', 'shape' => 'triangle', 'a' => '9', 'h' => '4,5', 'slope' => '30', 'count' => '2'],
+                    ['type' => 'wall', 'shape' => 'rect', 'a' => '3 x 4', 'h' => '2,5:2', 'count' => '1'],
+                    ['type' => 'roof', 'shape' => 'rect', 'a' => '1/0', 'h' => '(2', 'count' => '1'],
+                ],
+                'openings' => [['w' => '0,78', 'h' => '0,98', 'count' => '2', 'surface' => '1']],
+                'lengths' => [['type' => 'eaves', 'length' => '9,9', 'count' => '2'], ['type' => 'downpipe', 'length' => '5', 'count' => '3']],
+                'counts' => ['downpipes' => '', 'ends' => '', 'corners' => '2'],
+                'scaffolds' => [['length' => '12,5', 'height' => '6', 'count' => '2'], ['length' => '8', 'height' => '4,5']],
+                'removal' => ['kind' => 'tuile_meca', 'kg' => ''],
+                'materials' => array_map(fn ($m) => $m + ['option' => in_array($m['key'], ['ardoise', 'lasure'], true) ? '1' : ''], $allMaterials),
+                'services' => [
+                    ['catalog_item_id' => '3', 'basis' => 'surface:roof', 'hours' => '0,25'],
+                    ['catalog_item_id' => '4', 'basis' => 'scaffold:area', 'hours' => '0,1'],
+                    ['catalog_item_id' => '5', 'basis' => 'scaffold:length', 'hours' => '', 'option' => '1'],
+                    ['catalog_item_id' => '6', 'basis' => 'fixed', 'qty' => '3×2', 'hours' => '1,5'],
+                ],
+                'team' => '3', 'day_hours' => '7,5',
+            ],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'removal' => ['kind' => 'autre', 'kg' => '55'], 'counts' => ['downpipes' => '4', 'ends' => '0'], 'materials' => [['key' => 'naissances'], ['key' => 'fonds'], ['key' => 'angles']]],
             ['margin' => '7,5', 'surfaces' => [], 'lengths' => [['type' => 'eaves', 'length' => '33,33', 'count' => '3']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets'], ['key' => 'peinture_zinguerie']]],
             [],
         ];
@@ -112,7 +147,11 @@ class MeasurementParityTest extends TestCase
                 'openings' => [['w' => $n(), 'h' => $n(), 'count' => '1', 'surface' => (string) mt_rand(1, 3)]],
                 'lengths' => [['type' => 'eaves', 'length' => $n(), 'count' => (string) mt_rand(1, 3)], ['type' => 'ridge', 'length' => $n()]],
                 'materials' => $allMaterials,
-                'services' => [['catalog_item_id' => '1', 'basis' => 'surface:all'], ['catalog_item_id' => '2', 'basis' => 'length:eaves']],
+                'services' => [['catalog_item_id' => '1', 'basis' => 'surface:all', 'hours' => $n()], ['catalog_item_id' => '2', 'basis' => 'length:eaves', 'option' => (string) mt_rand(0, 1)]],
+                'counts' => ['downpipes' => (string) mt_rand(0, 4), 'ends' => '', 'corners' => (string) mt_rand(0, 4)],
+                'scaffolds' => [['length' => $n(), 'height' => $n(), 'count' => (string) mt_rand(1, 3)]],
+                'removal' => ['kind' => ['', 'tuile_meca', 'tuile_plate', 'ardoise', 'bac_acier', 'autre'][mt_rand(0, 5)], 'kg' => mt_rand(0, 1) ? $n() : ''],
+                'team' => (string) mt_rand(0, 4),
             ];
         }
 
@@ -165,5 +204,71 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(27.0, $r['by_surface']['wall']);     // façade basse 6 × 2 + 2 murs de côté (3 + 2) ÷ 2 × 3
         $this->assertNotEmpty($generated[3]['problems']);
         $this->assertSame([], $generated[3]['surfaces']);
+    }
+
+    public function test_new_roof_templates_l_shape_mansard_and_dormer(): void
+    {
+        $generated = $this->node([], [
+            ['kind' => 'lshape', 'length' => '12', 'width' => '8', 'wingLength' => '5', 'wingWidth' => '6', 'slope' => '45', 'slopeUnit' => 'deg', 'overhang' => ''],
+            ['kind' => 'mansard', 'length' => '10', 'width' => '8', 'slope' => '30', 'slopeUnit' => 'deg', 'brisisSlope' => '70', 'brisisHeight' => '2,5', 'overhang' => ''],
+            ['kind' => 'dormer', 'length' => '1,5', 'width' => '2', 'slope' => '45', 'slopeUnit' => 'deg', 'frontHeight' => '1,2', 'count' => '2'],
+            ['kind' => 'mansard', 'length' => '10', 'width' => '3', 'slope' => '30', 'brisisSlope' => '50', 'brisisHeight' => '3'],
+            ['kind' => 'lshape', 'length' => '12', 'width' => '8', 'slope' => '45'],
+        ])['templates'];
+        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths'], 'counts' => $t['counts']]);
+
+        // Toit en L : surface = emprise (12 × 8 + 5 × 6) ÷ cos 45°.
+        $r = $calc($generated[0]);
+        $this->assertSame(178.19, $r['by_surface']['roof']);
+        $this->assertSame(20.0, $r['by_length']['ridge']);     // 12 + (5 + 3)
+        $this->assertSame(28.0, $r['by_length']['eaves']);     // 2 × 12 − 6 + 2 × 5
+        $this->assertSame(31.12, $r['by_length']['verge']);    // 4 × 5,66 + 2 × 4,24
+        $this->assertSame(10.4, $r['by_length']['valley']);    // 2 noues de 5,2
+        $this->assertSame(['downpipes' => 0, 'ends' => 6, 'corners' => 2], $r['counts']);
+
+        // Mansarde : brisis à 70° sur 2,5 m de haut, terrasson à 30°.
+        $r = $calc($generated[1]);
+        $this->assertSame(124.57, $r['by_surface']['roof']);
+        $this->assertSame(20.0, $r['by_length']['other']);     // lignes de bris
+        $this->assertSame(24.92, $r['by_length']['verge']);
+
+        // 2 lucarnes de 1,5 m × 2 m : toit, jouées et façade ajoutés.
+        $r = $calc($generated[2]);
+        $this->assertSame(8.49, $r['by_surface']['roof']);
+        $this->assertSame(9.53, $r['by_surface']['wall']);
+        $this->assertSame(9.32, $r['by_length']['valley']);
+
+        $this->assertNotEmpty($generated[3]['problems'], 'Brisis plus large que la demi-maison : refusé.');
+        $this->assertNotEmpty($generated[4]['problems'], 'Aile sans dimensions : refusé.');
+    }
+
+    public function test_dictation_and_aerial_outline(): void
+    {
+        $out = $this->node([], [], ['douze virgule cinq', '3 fois 4,2', 'quatre mètres vingt', '1 250,5', 'vingt-deux'], [
+            [[48.7, 2.2], [48.7, 2.20013641], [48.70009, 2.20013641], [48.70009, 2.2]],
+        ]);
+        $this->assertSame(['12,5', '3*4,2', '4,20', '1250,5', '22'], $out['spoken']);
+        $this->assertSame(12.5, MeasurementCalculator::number($out['spoken'][0]));
+        $this->assertSame(12.6, MeasurementCalculator::number($out['spoken'][1]));
+
+        // Rectangle d'environ 10 m × 10 m relevé sur la vue aérienne.
+        $polygon = $out['polygons'][0];
+        $this->assertEqualsWithDelta(100.1, $polygon['area'], 1.0);
+        $this->assertCount(4, $polygon['edges']);
+        $this->assertEqualsWithDelta(40.0, $polygon['perimeter'], 0.5);
+    }
+
+    public function test_calculator_in_fields(): void
+    {
+        $n = fn ($v) => MeasurementCalculator::number($v);
+        $this->assertSame(9.9, $n('4,2×2+1,5'));
+        $this->assertSame(5.75, $n('(12-0,5)/2'));
+        $this->assertSame(12.0, $n('3 x 4'));
+        $this->assertSame(1.25, $n('2,5:2'));
+        $this->assertSame(0.0, $n('1/0'));
+        $this->assertSame(0.0, $n('(2'));
+        $this->assertSame(0.0, $n('2-5'), 'Jamais négatif.');
+        $this->assertSame(0.0, $n('abc'));
+        $this->assertSame(1250.5, $n('1 250,5'));
     }
 }

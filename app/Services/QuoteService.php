@@ -164,6 +164,11 @@ class QuoteService
             $copy->client_id = $clientId;
             $copy->worksite_id = $worksiteId;
             $copy->created_by = auth()->id();
+            // Même client : le métré relié (et son annexe dans le PDF) suit la copie.
+            if ($quote->measurement_id && $clientId === (int) $quote->client_id) {
+                $copy->measurement_id = $quote->measurement_id;
+                $copy->measurement_annex = $quote->measurement_annex;
+            }
             $copy->save();
 
             foreach ($quote->lines as $line) {

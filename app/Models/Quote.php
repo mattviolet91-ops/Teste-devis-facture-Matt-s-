@@ -32,6 +32,7 @@ class Quote extends Model
     protected $fillable = [
         'client_id', 'worksite_id', 'title', 'validity_days', 'discount_type', 'discount_value', 'vat_regime',
         'work_start', 'work_duration', 'waste_estimate', 'show_bank', 'payment_terms', 'notes', 'internal_notes', 'urgent_repair',
+        'measurement_id', 'measurement_annex',
     ];
 
     protected function casts(): array
@@ -46,6 +47,7 @@ class Quote extends Model
             'signed_at' => 'datetime',
             'signed_on_site' => 'boolean',
             'urgent_repair' => 'boolean',
+            'measurement_annex' => 'boolean',
             'urgent_confirmed_at' => 'datetime',
             'urgent_confirmed_on_site' => 'boolean',
             'follow_up_count' => 'integer',
@@ -69,6 +71,12 @@ class Quote extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class)->withTrashed();
+    }
+
+    /** Métré dont le devis a été préparé (surfaces imprimées en annexe si measurement_annex). */
+    public function measurement(): BelongsTo
+    {
+        return $this->belongsTo(Measurement::class);
     }
 
     /** Chantier (frais, et autres devis ou factures du même chantier). */

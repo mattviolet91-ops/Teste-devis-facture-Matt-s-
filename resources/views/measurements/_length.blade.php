@@ -1,6 +1,6 @@
 @php $p = "lengths[$i]"; $id = "lengths-$i"; @endphp
 <fieldset class="measure-row" data-row>
-    <legend class="small"><strong data-row-number>Longueur</strong> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
+    <legend class="small"><strong data-row-number>Longueur</strong> <button type="button" class="link-btn small" data-copy-row>Copier</button> <button type="button" class="link-btn small" data-remove-row>Retirer</button></legend>
     <div class="line-grid">
         <div class="field"><label for="{{ $id }}-type">Type</label>
             <select id="{{ $id }}-type" name="{{ $p }}[type]">

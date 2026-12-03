@@ -357,9 +357,61 @@
     @if (! empty($company['mediator_name']))
         <p>En cas de litige, le client consommateur peut recourir gratuitement au médiateur de la consommation : {{ $company['mediator_name'] }}@if (! empty($company['mediator_url'])) — {{ $company['mediator_url'] }}@endif.</p>
     @endif
+    @if (! empty($measurementAnnex))<p>Métré des surfaces en annexe.</p>@endif
     @if ($annexes['cgv'])<p>Conditions générales de vente en annexe.</p>@endif
     @if ($annexes['insurance'])<p>Attestation d'assurance décennale en annexe.</p>@endif
 </div>
+
+@if (! empty($measurementAnnex))
+    @php
+        $ma = $measurementAnnex['result'];
+        $fmt = fn ($v, $d = 2) => \App\Services\MeasurementCalculator::format((float) $v, $d);
+    @endphp
+    <pagebreak />
+    <div class="annex-title">Métré des surfaces</div>
+    <p class="small muted" style="margin: 0 0 6pt;">{{ $measurementAnnex['title'] }} — mesures relevées pour ce devis. Les pans de toiture sont comptés sur le rampant (pente comprise), ouvertures déduites.</p>
+    <table class="lines" style="margin-bottom: 8pt;">
+        <thead>
+            <tr><th style="width: 46%;">Surface</th><th style="width: 26%;">Pente</th><th class="num" style="width: 10%;">Nombre</th><th class="num" style="width: 18%;">Surface</th></tr>
+        </thead>
+        <tbody>
+            @foreach ($ma['surfaces'] as $s)
+                @if ($s['gross'] > 0)
+                    <tr>
+                        <td>{{ $s['label'] !== '' ? $s['label'] : $s['type_label'] }}@if ($s['label'] !== '')<br><span class="small muted">{{ $s['type_label'] }}</span>@endif</td>
+                        <td>@if ($s['rampant'] !== null){{ $fmt($s['slope_deg'], 1) }}° · rampant {{ $fmt($s['rampant']) }} m @else <span class="muted">—</span> @endif</td>
+                        <td class="num">{{ $s['count'] }}</td>
+                        <td class="num">{{ $fmt($s['area']) }} m²@if ($s['openings'] > 0)<br><span class="small muted">− {{ $fmt($s['openings']) }} m² d'ouvertures</span>@endif</td>
+                    </tr>
+                @endif
+            @endforeach
+        </tbody>
+    </table>
+    <table width="100%">
+        <tr>
+            <td width="50%" style="vertical-align: top; padding-right: 6pt;">
+                @if (array_filter($ma['by_surface']))
+                    <div class="label" style="margin-bottom: 3pt;">Totaux des surfaces</div>
+                    <table width="100%">
+                        @foreach (array_filter($ma['by_surface']) as $type => $total)
+                            <tr><td style="padding: 2pt 0; border-bottom: 0.5pt solid #E5EAEC;">{{ \App\Support\MaterialLibrary::SURFACE_TOTALS[$type] }}</td><td class="num" style="padding: 2pt 0; border-bottom: 0.5pt solid #E5EAEC;"><b>{{ $fmt($total) }} m²</b></td></tr>
+                        @endforeach
+                    </table>
+                @endif
+            </td>
+            <td width="50%" style="vertical-align: top; padding-left: 6pt;">
+                @if (array_filter($ma['by_length']))
+                    <div class="label" style="margin-bottom: 3pt;">Longueurs</div>
+                    <table width="100%">
+                        @foreach (array_filter($ma['by_length']) as $type => $total)
+                            <tr><td style="padding: 2pt 0; border-bottom: 0.5pt solid #E5EAEC;">{{ \App\Support\MaterialLibrary::LENGTH_TYPES[$type] }}</td><td class="num" style="padding: 2pt 0; border-bottom: 0.5pt solid #E5EAEC;"><b>{{ $fmt($total) }} ml</b></td></tr>
+                        @endforeach
+                    </table>
+                @endif
+            </td>
+        </tr>
+    </table>
+@endif
 
 @if ($document->photos->isNotEmpty())
     @php $photoGroups = \App\Models\Photo::pairBeforeAfter($document->photos); @endphp

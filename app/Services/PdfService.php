@@ -258,7 +258,31 @@ class PdfService
             'colors' => $this->settings->group('branding'),
             'logo' => $this->logoPath(),
             'annexes' => $this->annexes($document, $isQuote),
+            'measurementAnnex' => $isQuote ? $this->measurementAnnex($document) : null,
         ];
+    }
+
+    /**
+     * Devis : surfaces et longueurs du métré relié, imprimées en annexe (sans prix), si demandé.
+     *
+     * @return array{title: string, result: array<string, mixed>}|null
+     */
+    private function measurementAnnex(Quote $quote): ?array
+    {
+        if (! $quote->measurement_annex || ! $quote->measurement_id) {
+            return null;
+        }
+        $measurement = Measurement::query()->find($quote->measurement_id);
+        // Client du devis changé depuis : le métré d'un autre client n'est jamais imprimé.
+        if (! $measurement || (int) $measurement->client_id !== (int) $quote->client_id) {
+            return null;
+        }
+        $result = app(MeasurementCalculator::class)->calculate((array) $measurement->data);
+        if (collect($result['surfaces'])->sum('area') <= 0 && ! array_filter($result['by_length'])) {
+            return null;
+        }
+
+        return ['title' => $measurement->title, 'result' => $result];
     }
 
     /** @return array{cover: bool, cgv: bool, insurance: bool} */

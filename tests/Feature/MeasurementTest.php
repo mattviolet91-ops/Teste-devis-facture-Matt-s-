@@ -91,7 +91,7 @@ class MeasurementTest extends TestCase
         ]);
 
         $this->assertCount(7, $r['materials']);
-        $this->assertSame(550.0, $this->material($r, 'tuile_meca_gm')['quantity']);         // 50 m² × 10 × 1,1
+        $this->assertSame(572.0, $this->material($r, 'tuile_meca_gm')['quantity']);         // 13 rangs (5 m ÷ 40 cm) × 40 tuiles (10 m ÷ 25 cm) × 1,1
         $facade = $this->material($r, 'peinture_facade');                                     // 30 m² × 3 couches ÷ 6 × 1,1
         $this->assertSame(16.5, $facade['quantity']);
         $this->assertSame(2, $facade['packs']);
