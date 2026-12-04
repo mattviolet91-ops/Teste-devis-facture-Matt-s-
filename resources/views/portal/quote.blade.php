@@ -7,6 +7,10 @@
         $grouped = $proposals->count() > 1;
         $letter = $letters[$quote->id] ?? null;
         $chosen = $grouped ? $proposals->firstWhere('status', 'accepted') : null;
+        // Proposition reproposée : le client avait accepté une autre proposition ($previous).
+        $previous ??= null;
+        $switchProblem ??= null;
+        $reopened = $previous !== null;
     @endphp
     <div class="page-head">
         <div>
@@ -19,7 +23,12 @@
         <a class="btn btn-secondary" href="{{ route('portal.quote.pdf', $quote->public_token) }}" target="_blank" rel="noopener"><x-icon name="pdf" /> Télécharger le PDF</a>
     </div>
 
-    @if ($quote->isSigned())
+    @if ($quote->status === 'not_chosen')
+        <div class="card portal-status">
+            <h2>Proposition non retenue</h2>
+            <p>@if ($chosen)Vous avez {{ $quote->isSigned() ? 'finalement ' : '' }}choisi la <a href="{{ route('portal.quote', $chosen->public_token) }}">proposition {{ $letters[$chosen->id] }}{{ $chosen->proposal_label ? ' : '.$chosen->proposal_label : '' }}</a>.@if ($quote->isSigned()) Ce choix remplace votre accord du {{ $quote->signed_at->format('d/m/Y') }} sur cette proposition-ci.@endif Merci pour votre confiance !@else Une autre proposition a été retenue.@endif</p>
+        </div>
+    @elseif ($quote->isSigned())
         <div class="card portal-status portal-ok">
             <h2><x-icon name="check-circle" /> Devis accepté</h2>
             <p>Accepté et signé par <strong>{{ $quote->signed_name }}</strong> le {{ $quote->signed_at->format('d/m/Y à H:i') }}. Merci pour votre confiance !
@@ -31,13 +40,23 @@
         <div class="card portal-status"><h2>Devis refusé</h2><p>Votre réponse a été enregistrée. N'hésitez pas à nous recontacter.</p></div>
     @elseif ($quote->status === 'replaced')
         <div class="card portal-status"><h2>Devis remplacé</h2><p>Une nouvelle version de ce devis vous a été adressée. Utilisez le lien reçu avec la nouvelle version.</p></div>
-    @elseif ($quote->status === 'not_chosen')
-        <div class="card portal-status">
-            <h2>Proposition non retenue</h2>
-            <p>@if ($chosen)Vous avez choisi la <a href="{{ route('portal.quote', $chosen->public_token) }}">proposition {{ $letters[$chosen->id] }}{{ $chosen->proposal_label ? ' : '.$chosen->proposal_label : '' }}</a>. Merci pour votre confiance !@else Une autre proposition a été retenue.@endif</p>
-        </div>
     @elseif (! $quote->canBeSignedOnline())
         <div class="card portal-status"><h2>Devis expiré</h2><p>La validité de ce devis est dépassée. Contactez-nous pour une mise à jour.</p></div>
+    @endif
+
+    @if ($reopened)
+        <div class="card portal-status" id="changer">
+            <h2>Vous préférez cette proposition ?</h2>
+            <p>Vous aviez accepté la <a href="{{ route('portal.quote', $previous->public_token) }}">proposition {{ $letters[$previous->id] ?? '' }}{{ $previous->proposal_label ? ' : '.$previous->proposal_label : '' }}</a>{{ $previous->accepted_at ? ' le '.$previous->accepted_at->format('d/m/Y') : '' }}.
+                Si vous acceptez celle-ci, elle remplacera votre choix ; sinon, rien ne change.</p>
+            @if ($switchProblem)
+                <p class="small">Cette proposition ne peut pas être acceptée en ligne pour le moment : contactez-nous.</p>
+            @endif
+            <form method="POST" action="{{ route('portal.quote.keep', $quote->public_token) }}">
+                @csrf
+                <button class="btn btn-secondary" type="submit">Je garde la proposition {{ $letters[$previous->id] ?? '' }}</button>
+            </form>
+        </div>
     @endif
 
     @if ($grouped)
@@ -115,6 +134,7 @@
     @include('portal._photos-documents', ['document' => $quote])
 
     @if ($quote->canBeSignedOnline() && ! $quote->isSigned())
+        @unless ($switchProblem)
         <form method="POST" action="{{ route('portal.quote.sign', $quote->public_token) }}" class="card" id="accepter" data-signature-form>
             @csrf
             <h2>{{ $grouped ? 'Accepter la proposition '.$letter : 'Accepter le devis' }}</h2>
@@ -132,9 +152,14 @@
             </div>
             <label class="check"><input type="checkbox" name="agree" value="1" required>
                 <span><strong>Bon pour accord.</strong> J'accepte le devis n° {{ $quote->number }}{{ $grouped ? ' (proposition '.$letter.($quote->proposal_label ? ' : '.$quote->proposal_label : '').')' : '' }} et les conditions générales de vente.</span></label>
-            @if ($grouped)<p class="small muted">Les autres propositions seront automatiquement marquées « non retenues ».</p>@endif
+            @if ($reopened)
+                <p class="small muted">La proposition {{ $letters[$previous->id] ?? '' }} que vous aviez acceptée sera alors marquée « non retenue ».</p>
+            @elseif ($grouped)
+                <p class="small muted">Les autres propositions seront automatiquement marquées « non retenues ».</p>
+            @endif
             <div class="form-actions"><button class="btn" type="submit"><x-icon name="check" /> {{ $grouped ? 'J\'accepte la proposition '.$letter : 'J\'accepte le devis' }}</button></div>
         </form>
+        @endunless
 
         <details class="card">
             <summary><strong>Demander une modification</strong></summary>
@@ -148,6 +173,7 @@
             </form>
         </details>
 
+        @unless ($reopened)
         <details class="card">
             <summary><strong>{{ $grouped ? 'Refuser toutes les propositions' : 'Refuser le devis' }}</strong></summary>
             <form method="POST" action="{{ route('portal.quote.refuse', $quote->public_token) }}" style="margin-top:.75rem" data-confirm="{{ $grouped ? 'Confirmer le refus de toutes les propositions ?' : 'Confirmer le refus de ce devis ?' }}">
@@ -159,6 +185,7 @@
                 <div class="form-actions"><button class="btn btn-danger-outline" type="submit">{{ $grouped ? 'Refuser toutes les propositions' : 'Refuser le devis' }}</button></div>
             </form>
         </details>
+        @endunless
     @endif
 
     <script src="{{ asset('js/signature.js') }}?v={{ filemtime(public_path('js/signature.js')) }}" defer></script>

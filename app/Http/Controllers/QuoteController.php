@@ -202,6 +202,30 @@ class QuoteController extends Controller
         return redirect()->route('quotes.edit', $copy)->with('status', 'Nouvelle proposition « '.$copy->proposal_label.' » : adaptez les lignes à cette méthode, puis enregistrez. Les propositions partiront ensemble.');
     }
 
+    /** Le client préfère finalement cette proposition « Non retenu » (il en avait accepté une autre). */
+    public function reopenProposal(Quote $quote, ProposalService $proposals): RedirectResponse
+    {
+        if ($problem = $proposals->reopenProblem($quote)) {
+            return redirect()->to(route('quotes.show', $quote).'#propositions')->withErrors(['proposal' => $problem]);
+        }
+        $chosen = ProposalService::chosen($quote);
+        $proposals->reopen($quote);
+
+        return redirect()->route('quotes.show', $quote)->with('status', "Proposition {$quote->number} reproposée au client, valable jusqu'au {$quote->valid_until->format('d/m/Y')}. "
+            .'Faites-la signer (en ligne avec son lien, ou sur place), ou touchez « Accepté » si le client vous a donné son accord. '
+            ."D'ici là, la proposition {$chosen->number} reste acceptée.");
+    }
+
+    /** Le client garde la proposition qu'il avait acceptée : celle-ci redevient « Non retenu ». */
+    public function keepProposal(Quote $quote, ProposalService $proposals): RedirectResponse
+    {
+        $chosen = ProposalService::chosen($quote);
+        abort_unless($chosen && in_array($quote->status, ProposalService::OPEN, true), 403);
+        $proposals->keepChosen($quote);
+
+        return redirect()->to(route('quotes.show', $quote).'#propositions')->with('status', "Le client garde la proposition {$chosen->number} : celle-ci est de nouveau « Non retenu ».");
+    }
+
     /** Nom de la méthode d'une proposition (brouillon seulement : ensuite il est sur le PDF du client). */
     public function renameProposal(Request $request, Quote $quote): RedirectResponse
     {
@@ -238,6 +262,10 @@ class QuoteController extends Controller
             'agree.accepted' => 'Cochez la case « Bon pour accord ».',
         ]);
 
+        $previous = $quote->isDraft() ? null : ProposalService::chosen($quote);
+        if ($previous && ($problem = app(ProposalService::class)->switchProblem($previous))) {
+            return back()->withErrors(['signature' => $problem]);
+        }
         if ($quote->isDraft()) {
             if ($problems = $this->quotes->sendingProblems($quote)) {
                 return back()->withErrors(['signature' => str_replace('d\'envoyer le devis', 'de faire signer le devis', $problems[0])]);
@@ -305,10 +333,20 @@ class QuoteController extends Controller
     public function accept(Quote $quote): RedirectResponse
     {
         abort_unless($quote->awaitsAnswer(), 403);
+        // Le client change de proposition : l'ancienne doit pouvoir être annulée (ni facturée, ni payée).
+        $previous = ProposalService::chosen($quote);
+        if ($previous && ($problem = app(ProposalService::class)->switchProblem($previous))) {
+            return redirect()->route('quotes.show', $quote)->withErrors(['quote' => $problem]);
+        }
         $this->quotes->accept($quote);
         $closed = $quote->proposals()->where('status', 'not_chosen')->count();
+        $message = match (true) {
+            $previous !== null => " Il remplace la proposition {$previous->number}, marquée « Non retenu » : son chantier et ses interventions passent sur celui-ci.",
+            $closed > 0 => " Les autres propositions ($closed) sont marquées « Non retenu ».",
+            default => '',
+        };
 
-        return redirect()->route('quotes.show', $quote)->with('status', 'Devis accepté.'.($closed ? " Les autres propositions ($closed) sont marquées « Non retenu »." : ''));
+        return redirect()->route('quotes.show', $quote)->with('status', 'Devis accepté.'.$message);
     }
 
     public function refuse(Request $request, Quote $quote): RedirectResponse

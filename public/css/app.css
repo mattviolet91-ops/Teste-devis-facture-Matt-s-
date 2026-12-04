@@ -1063,6 +1063,8 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .proposal-card.is-chosen { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
 .proposal-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
 .proposal-number { white-space: nowrap; }
+.proposal-switch { margin-top: .75rem; padding: .75rem; border-radius: 12px; background: var(--accent-soft); }
+.proposal-switch p { margin: 0 0 .5rem; }
 .proposal-card-meta { display: flex; flex-direction: column; align-items: flex-end; gap: .125rem; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* =====================================================================

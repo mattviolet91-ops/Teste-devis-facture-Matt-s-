@@ -37,6 +37,29 @@
                 </li>
             @endforeach
         </ul>
+        @error('proposal')<div class="alert alert-error" role="alert" style="margin-top:.75rem">{{ $message }}</div>@enderror
+        {{-- Le client change d'avis après avoir accepté une proposition. --}}
+        @if ($chosen && $chosen->id !== $quote->id && $quote->status === 'not_chosen')
+            <div class="proposal-switch">
+                <p><strong>Le client préfère finalement cette proposition ?</strong> Reproposez-la : il pourra la signer, ou vous noterez son accord. La proposition {{ $letters[$chosen->id] }} reste acceptée jusque-là ; ensuite, elle passe en « Non retenu » et son chantier suit.</p>
+                @if ($problem = app(ProposalService::class)->reopenProblem($quote))
+                    <p class="small muted" style="margin-bottom:0">{{ $problem }}</p>
+                @else
+                    <form method="POST" action="{{ route('quotes.proposal.reopen', $quote) }}" data-confirm="Reproposer cette proposition au client ? La proposition {{ $letters[$chosen->id] }} reste acceptée tant qu'il n'a pas accepté celle-ci.">
+                        @csrf
+                        <button class="btn" type="submit"><x-icon name="refresh" /> Le client préfère cette proposition</button>
+                    </form>
+                @endif
+            </div>
+        @elseif ($chosen && $chosen->id !== $quote->id && in_array($quote->status, ProposalService::OPEN, true))
+            <div class="proposal-switch">
+                <p><strong>Proposition reproposée au client.</strong> Il avait accepté la proposition {{ $letters[$chosen->id] }} : s'il accepte celle-ci (signature en ligne ou sur place, ou « Accepté »), elle la remplacera.</p>
+                <form method="POST" action="{{ route('quotes.proposal.keep', $quote) }}">
+                    @csrf
+                    <button class="btn btn-secondary" type="submit">Le client garde la proposition {{ $letters[$chosen->id] }}</button>
+                </form>
+            </div>
+        @endif
         @if ($quote->isDraft() && $quote->proposal_group)
             <form method="POST" action="{{ route('quotes.proposal.update', $quote) }}" class="proposal-rename">
                 @csrf

@@ -62,6 +62,8 @@ class ClientLinkService
                 'signed_user_agent' => $userAgent ? mb_substr($userAgent, 0, 255) : null,
                 'signed_on_site' => $onSite,
             ])->save();
+            // Le client change de proposition : celle qu'il avait acceptée sera remplacée.
+            $previous = ProposalService::chosen($quote);
             $this->quotes->accept($quote);
             ActivityLogger::log('link.signed', "Devis {$quote->number} signé ".($onSite ? 'sur place' : 'en ligne')." par $name", $quote, ['ip' => $ip]);
 
@@ -75,6 +77,7 @@ class ClientLinkService
 
             $proposal = $quote->proposal_group && $quote->proposals()->count() > 1
                 ? ' Proposition choisie : '.$quote->proposalLetter().($quote->proposal_label ? ' — '.$quote->proposal_label : '').' ; les autres sont marquées « Non retenu ».'
+                    .($previous ? " Elle remplace la proposition {$previous->number} qu'il avait acceptée : son chantier et ses interventions passent sur celle-ci." : '')
                 : '';
             $this->notify(
                 "Devis {$quote->number} accepté",
@@ -142,6 +145,21 @@ class ClientLinkService
             count($open) > 1 ? 'Propositions '.implode(', ', $open).' refusées' : "Devis {$quote->number} refusé",
             "{$quote->client?->displayName()} a refusé $numbers en ligne.".($comment ? "\n\nSon message :\n$comment" : ''),
             $quote,
+        );
+
+        return $quote;
+    }
+
+    /** Le client garde la proposition qu'il avait acceptée : celle qui lui était reproposée redevient « Non retenu ». */
+    public function keepChosen(Quote $quote, Quote $previous): Quote
+    {
+        app(ProposalService::class)->keepChosen($quote, byClient: true);
+        $this->notify(
+            "Le client garde la proposition {$previous->number}",
+            "{$quote->client?->displayName()} garde finalement la proposition {$previous->number}"
+            .($previous->proposal_label ? " ({$previous->proposal_label})" : '')
+            ." : la proposition {$quote->number} est de nouveau « Non retenu ».",
+            $previous,
         );
 
         return $quote;

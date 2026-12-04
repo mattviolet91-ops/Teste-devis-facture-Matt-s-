@@ -71,6 +71,7 @@ Route::middleware('throttle:60,1')->where(['token' => '[A-Za-z0-9]{32,64}'])->gr
     Route::get('/d/{token}/pdf', [ClientPortalController::class, 'quotePdf'])->name('portal.quote.pdf');
     Route::post('/d/{token}/accepter', [ClientPortalController::class, 'sign'])->middleware('throttle:10,1')->name('portal.quote.sign');
     Route::post('/d/{token}/refuser', [ClientPortalController::class, 'refuse'])->middleware('throttle:10,1')->name('portal.quote.refuse');
+    Route::post('/d/{token}/garder', [ClientPortalController::class, 'keep'])->middleware('throttle:10,1')->name('portal.quote.keep');
     Route::post('/d/{token}/modification', [ClientPortalController::class, 'requestChange'])->middleware('throttle:10,1')->name('portal.quote.change');
     Route::get('/d/{token}/urgence', [ClientPortalController::class, 'urgent'])->name('portal.quote.urgent');
     Route::post('/d/{token}/urgence', [ClientPortalController::class, 'confirmUrgent'])->middleware('throttle:10,1')->name('portal.quote.urgent.confirm');
@@ -173,6 +174,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/dupliquer', [QuoteController::class, 'duplicate'])->name('duplicate');
         Route::post('/autre-proposition', [QuoteController::class, 'addProposal'])->name('proposal.add');
         Route::put('/proposition', [QuoteController::class, 'renameProposal'])->name('proposal.update');
+        Route::post('/reproposer', [QuoteController::class, 'reopenProposal'])->name('proposal.reopen');
+        Route::post('/garder-le-choix', [QuoteController::class, 'keepProposal'])->name('proposal.keep');
         Route::post('/facturer', [InvoiceController::class, 'fromQuote'])->name('invoice');
         Route::get('/pdf', [PdfController::class, 'quote'])->name('pdf');
         Route::get('/signature', [QuoteController::class, 'signature'])->name('signature');

@@ -42,12 +42,16 @@ class ClientPortalController extends Controller
 
         // Plusieurs propositions pour le même travail : celles que le client a reçues.
         $proposals = $quote->proposals()->filter(fn (Quote $q) => $q->number !== null && $q->public_token !== null)->values();
+        // Le client avait accepté une autre proposition et celle-ci lui est reproposée.
+        $previous = in_array($quote->status, ProposalService::OPEN, true) ? ProposalService::chosen($quote) : null;
 
         return view('portal.quote', [
             'quote' => $quote->load(['client', 'worksite', 'lines', 'replacedBy']),
             'totals' => $this->totals($quote),
             'proposals' => $proposals->count() > 1 ? $proposals : collect(),
             'letters' => ProposalService::letters($proposals),
+            'previous' => $previous,
+            'switchProblem' => $previous ? app(ProposalService::class)->switchProblem($previous) : null,
         ]);
     }
 
@@ -62,6 +66,8 @@ class ClientPortalController extends Controller
     {
         $quote = $this->findQuote($token);
         abort_unless($quote->canBeSignedOnline(), 409, 'Ce devis ne peut plus être accepté en ligne.');
+        $previous = ProposalService::chosen($quote);
+        abort_if($previous && app(ProposalService::class)->switchProblem($previous), 409, 'Cette proposition ne peut pas être acceptée en ligne pour le moment : contactez-nous.');
 
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:160'],
@@ -121,6 +127,17 @@ class ClientPortalController extends Controller
         $this->links->refuse($quote, $data['comment'] ?? null);
 
         return redirect()->route('portal.quote', $token)->with('status', 'Votre réponse a bien été transmise. Merci de nous avoir répondu.');
+    }
+
+    /** Le client garde la proposition qu'il avait acceptée (celle-ci lui avait été reproposée). */
+    public function keep(string $token): RedirectResponse
+    {
+        $quote = $this->findQuote($token);
+        $previous = ProposalService::chosen($quote);
+        abort_unless($previous && in_array($quote->status, ProposalService::OPEN, true), 409);
+        $this->links->keepChosen($quote, $previous);
+
+        return redirect()->route('portal.quote', $previous->public_token)->with('status', 'C\'est noté : vous gardez cette proposition. Merci !');
     }
 
     public function requestChange(Request $request, string $token): RedirectResponse

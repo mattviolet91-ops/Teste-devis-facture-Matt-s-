@@ -8,6 +8,8 @@
     $letters = ProposalService::letters($group);
     $letter = $group->count() > 1 ? ($letters[$quote->id] ?? null) : null;
     $others = $letter ? $group->filter(fn ($p) => $p->id !== $quote->id && (($p->isDraft() && ! $p->replaces_id) || $p->canBeSignedOnline())) : collect();
+    // Le client avait accepté une autre proposition : celle-ci la remplacera.
+    $previous = $letter && ! $quote->isDraft() ? ProposalService::chosen($quote) : null;
 @endphp
 
 {{-- Écran tendu au client pendant le rendez-vous : pas de menu de gestion. --}}
@@ -65,7 +67,7 @@
         @csrf
         <h2>{{ $letter ? 'Accepter la proposition '.$letter : 'Accepter le devis' }}</h2>
         <p class="muted small">Montant : <strong>{{ Money::format($quote->total_ttc) }}</strong>. Votre signature électronique a la même valeur qu'une signature sur papier.
-            La date et l'heure sont enregistrées. Vous recevrez une copie du devis signé.@if ($letter) Les autres propositions seront marquées « non retenues ».@endif</p>
+            La date et l'heure sont enregistrées. Vous recevrez une copie du devis signé.@if ($previous) Elle remplace la proposition {{ $letters[$previous->id] ?? '' }} acceptée le {{ $previous->accepted_at?->format('d/m/Y') }}.@elseif ($letter) Les autres propositions seront marquées « non retenues ».@endif</p>
         <div class="field">
             <label for="name">Nom et prénom *</label>
             <input id="name" type="text" name="name" value="{{ old('name', $quote->client?->contactName() ?: $quote->client?->displayName()) }}" required maxlength="160" autocomplete="off">

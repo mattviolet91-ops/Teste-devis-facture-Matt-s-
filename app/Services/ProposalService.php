@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Expense;
+use App\Models\Intervention;
+use App\Models\PaymentRequest;
 use App\Models\Quote;
 use App\Support\Money;
 use Illuminate\Support\Collection;
@@ -139,6 +142,8 @@ class ProposalService
 
     /**
      * Le client a choisi une proposition : les autres encore proposées deviennent « Non retenu ».
+     * S'il en avait accepté une autre avant (il a changé d'avis), son acceptation est annulée :
+     * elle devient « Non retenu » et son chantier, ses interventions et ses frais passent sur la nouvelle.
      *
      * @return list<Quote>
      */
@@ -148,13 +153,104 @@ class ProposalService
             return [];
         }
         $closed = [];
-        foreach (Quote::query()->where('proposal_group', $chosen->proposal_group)->whereKeyNot($chosen->id)->whereIn('status', self::OPEN)->get() as $other) {
-            $other->forceFill(['status' => 'not_chosen'])->save();
-            ActivityLogger::log('quote.not_chosen', "Proposition {$other->number} non retenue : le client a choisi {$chosen->number}", $other);
+        $others = Quote::query()->where('proposal_group', $chosen->proposal_group)->whereKeyNot($chosen->id)
+            ->whereIn('status', [...self::OPEN, 'accepted'])->orderBy('id')->get();
+        foreach ($others as $other) {
+            if ($other->status === 'accepted') {
+                if ($problem = $this->switchProblem($other)) {
+                    throw new \RuntimeException($problem);
+                }
+                $this->transfer($other, $chosen);
+                $other->forceFill(['status' => 'not_chosen'])->save();
+                ActivityLogger::log('quote.switched', "Acceptation de la proposition {$other->number} annulée : le client a choisi la proposition {$chosen->number} à la place", $other);
+            } else {
+                $other->forceFill(['status' => 'not_chosen'])->save();
+                ActivityLogger::log('quote.not_chosen', "Proposition {$other->number} non retenue : le client a choisi {$chosen->number}", $other);
+            }
             $closed[] = $other;
         }
 
         return $closed;
+    }
+
+    /** Proposition déjà acceptée dans le groupe de ce devis (autre que lui), s'il y en a une. */
+    public static function chosen(Quote $quote): ?Quote
+    {
+        return $quote->proposal_group
+            ? Quote::query()->where('proposal_group', $quote->proposal_group)->whereKeyNot($quote->id)->where('status', 'accepted')->first()
+            : null;
+    }
+
+    /**
+     * L'acceptation d'une proposition peut-elle être annulée au profit d'une autre ?
+     * Non si elle est déjà facturée (même en brouillon) ou si un paiement lui est demandé.
+     */
+    public function switchProblem(Quote $accepted): ?string
+    {
+        $invoice = $accepted->invoices()->where('status', '!=', 'cancelled')->orderBy('id')->first();
+        if ($invoice) {
+            return $invoice->isDraft()
+                ? "La proposition {$accepted->number} a une facture en brouillon : mettez-la à la corbeille avant de changer de proposition."
+                : "La proposition {$accepted->number} est déjà facturée ({$invoice->number}) : faites d'abord un avoir, puis changez de proposition.";
+        }
+        if (PaymentRequest::query()->where('quote_id', $accepted->id)->whereIn('status', ['pending', 'paid'])->exists()) {
+            return "Un paiement est demandé ou reçu sur la proposition {$accepted->number} : annulez ou remboursez-le avant de changer de proposition.";
+        }
+
+        return null;
+    }
+
+    /** Raison qui empêche de reproposer au client une proposition « Non retenu » (null : possible). */
+    public function reopenProblem(Quote $quote): ?string
+    {
+        if ($quote->status !== 'not_chosen') {
+            return 'Seule une proposition « Non retenu » peut être reproposée au client.';
+        }
+        if ($quote->isSigned()) {
+            return 'Cette proposition a déjà été signée puis remplacée : pour la refaire, dupliquez-la en un nouveau devis.';
+        }
+        $chosen = self::chosen($quote);
+        if (! $chosen) {
+            return 'Aucune autre proposition n\'est acceptée : rien à changer.';
+        }
+
+        return $this->switchProblem($chosen);
+    }
+
+    /**
+     * Le client préfère finalement cette proposition : elle redevient « Envoyé » (nouvelle validité).
+     * L'autre reste acceptée tant qu'il n'a pas accepté celle-ci (en signant, ou noté par l'entreprise).
+     */
+    public function reopen(Quote $quote): Quote
+    {
+        $chosen = self::chosen($quote);
+        $quote->forceFill([
+            'status' => 'sent',
+            'valid_until' => today()->addDays(max(1, (int) $quote->validity_days)),
+        ])->save();
+        ActivityLogger::log('quote.reopened', "Proposition {$quote->number} reproposée au client : la proposition {$chosen?->number} reste acceptée tant qu'il n'a pas accepté celle-ci", $quote);
+
+        return $quote;
+    }
+
+    /** Le client garde finalement la proposition qu'il avait acceptée : celle-ci redevient « Non retenu ». */
+    public function keepChosen(Quote $quote, bool $byClient = false): Quote
+    {
+        $chosen = self::chosen($quote);
+        $quote->forceFill(['status' => 'not_chosen'])->save();
+        ActivityLogger::log('quote.not_chosen', "Proposition {$quote->number} de nouveau non retenue : ".($byClient ? 'le client' : 'l\'entreprise indique que le client')." garde la proposition {$chosen?->number}", $quote);
+
+        return $quote;
+    }
+
+    /** Chantier, interventions prévues et frais de l'ancienne proposition passent sur la nouvelle. */
+    private function transfer(Quote $from, Quote $to): void
+    {
+        if ($from->project_id && ! $to->project_id) {
+            $to->forceFill(['project_id' => $from->project_id])->save();
+        }
+        Intervention::query()->where('quote_id', $from->id)->update(['quote_id' => $to->id]);
+        Expense::query()->where('quote_id', $from->id)->update(['quote_id' => $to->id]);
     }
 
     /**

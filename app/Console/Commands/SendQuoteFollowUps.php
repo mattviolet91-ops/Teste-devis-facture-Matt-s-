@@ -59,7 +59,7 @@ class SendQuoteFollowUps extends Command
         foreach ($quotes as $quote) {
             // Plusieurs propositions pour le même travail : une seule relance (le lien montre toutes les propositions).
             $offer = ProposalService::offerKey($quote);
-            if (isset($offers[$offer])) {
+            if (isset($offers[$offer]) || ($quote->proposal_group && ProposalService::chosen($quote))) {
                 continue;
             }
             $due = $steps[$quote->follow_up_count] ?? null;
