@@ -180,12 +180,19 @@ class PdfService
     public function renderReport(Report $report): string
     {
         $report->loadMissing(['client', 'worksite', 'photos']);
+        $stamp = $this->settings->get('branding.stamp_path');
+        $signature = $report->detail('signature.path');
         $html = view('pdf.report', [
             'report' => $report,
             'company' => $this->settings->group('company'),
             'insurance' => $this->settings->group('insurance'),
             'colors' => $this->settings->group('branding'),
             'logo' => $this->logoPath(),
+            // Cachet de l'entreprise (certificats, procès-verbaux) et signature du client (procès-verbal).
+            'stamp' => $stamp && Storage::disk('local')->exists($stamp) ? Storage::disk('local')->path($stamp) : null,
+            'clientSignature' => $signature && Storage::disk('local')->exists($signature) ? Storage::disk('local')->path($signature) : null,
+            'refQuote' => ($id = $report->detail('quote_id')) ? Quote::query()->find($id) : null,
+            'refInvoice' => ($id = $report->detail('invoice_id')) ? Invoice::query()->find($id) : null,
         ])->render();
 
         $mpdf = $this->mpdf();
@@ -196,12 +203,12 @@ class PdfService
         return $mpdf->Output('', 'S');
     }
 
-    /** « Rapport d'intervention 2026-10-08 - Dupont.pdf » */
+    /** « Rapport d'intervention 2026-10-08 - Dupont.pdf », « Certificat d'entretien CERT-2026-0001 - Dupont.pdf » */
     public function reportFilename(Report $report): string
     {
         $client = $report->client?->displayName();
 
-        return Str::of('Rapport d\'intervention '.$report->visit_date->format('Y-m-d').($client ? ' - '.$client : ''))
+        return Str::of($report->documentTitle().' '.($report->number ?: $report->visit_date->format('Y-m-d')).($client ? ' - '.$client : ''))
             ->ascii()->replaceMatches('/[^A-Za-z0-9 ._\'-]/', '')->squish().'.pdf';
     }
 

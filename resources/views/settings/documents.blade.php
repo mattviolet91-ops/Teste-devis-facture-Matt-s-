@@ -52,6 +52,15 @@
 
     </div>
 
+    <div class="card" id="rapports">
+        <h2>Rapports et certificats</h2>
+        <p class="muted small">Listes proposées dans les rapports de vérification et les certificats d'entretien (un élément par ligne). Le cachet de l'entreprise se dépose dans Réglages → Apparence.</p>
+        <div class="form-grid cols-2">
+            <x-field name="pdf.verification_points" label="Points contrôlés (rapport de vérification)" type="textarea" rows="10" :value="$pdf['verification_points'] ?? ''" />
+            <x-field name="pdf.maintenance_operations" label="Opérations d'entretien (certificat)" type="textarea" rows="10" :value="$pdf['maintenance_operations'] ?? ''" />
+        </div>
+    </div>
+
     <div class="card" id="pages-publiques">
         <h2>Pages publiques (adresse client)</h2>
         <p class="muted small">Exigées par les réseaux de cartes pour le paiement en ligne. Visibles sur <a href="{{ route('portal.home') }}" target="_blank" rel="noopener">l'accueil de l'adresse client</a> :

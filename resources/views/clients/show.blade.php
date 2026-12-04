@@ -158,21 +158,39 @@
         </details>
     @endif
 
+    @php
+        // Certificats et procès-verbaux : réservés au gérant.
+        $isManager = auth()->user()->isAdmin();
+        $reports = $client->reports->filter(fn ($r) => $isManager || ! $r->isManagerOnly());
+    @endphp
     <div class="card" id="rapports">
-        <div class="card-head"><h2><x-icon name="note" class="card-title-icon" /> Rapports d'intervention</h2><a class="btn btn-secondary btn-sm" href="{{ route('reports.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Rapport</a></div>
-        @if ($client->reports->isNotEmpty())
+        <div class="card-head"><h2><x-icon name="note" class="card-title-icon" /> Rapports et certificats</h2><button class="btn btn-secondary btn-sm" type="button" data-open-sheet="report-dialog"><x-icon name="plus" /> Nouveau</button></div>
+        @if ($reports->isNotEmpty())
             <ul class="stat-list">
-                @foreach ($client->reports as $report)
+                @foreach ($reports as $report)
                     <li>
-                        <a href="{{ route('reports.show', $report) }}">{{ $report->title }} <span class="muted small">({{ $report->visit_date->format('d/m/Y') }})</span></a>
-                        <span class="small">{{ $report->sent_at ? 'Envoyé' : 'Pas encore envoyé' }}</span>
+                        <a href="{{ route('reports.show', $report) }}">{{ $report->documentTitle() }}{{ $report->number ? ' '.$report->number : '' }} <span class="muted small">· {{ $report->title }} ({{ $report->visit_date->format('d/m/Y') }})</span></a>
+                        <span class="small">{{ $report->kind() === 'reception' ? ($report->isSigned() ? 'Signé' : 'À signer') : ($report->sent_at ? 'Envoyé' : 'Pas encore envoyé') }}</span>
                     </li>
                 @endforeach
             </ul>
         @else
-            <p class="muted small" style="margin:0">Après une urgence ou une recherche de fuite : constat, travaux et photos dans un PDF pour le client (et son assurance).</p>
+            <p class="muted small" style="margin:0">Rapport d'intervention (urgence, recherche de fuite), rapport de vérification de la toiture{{ $isManager ? ', certificat d\'entretien ou de travaux, procès-verbal de réception' : '' }} : un PDF pour le client, avec photos.</p>
         @endif
     </div>
+
+    <dialog class="sheet" id="report-dialog" aria-labelledby="report-dialog-title">
+        <div class="card-head">
+            <h2 id="report-dialog-title">Nouveau document</h2>
+            <button class="icon-btn" type="button" data-close-sheet><x-icon name="x" /><span class="visually-hidden">Fermer</span></button>
+        </div>
+        <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id]) }}"><x-icon name="note" /> <span><strong>Rapport d'intervention</strong><br><span class="small muted">Constat, travaux réalisés, préconisations (assurance)</span></span></a>
+        <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'verification']) }}"><x-icon name="check-circle" /> <span><strong>Rapport de vérification</strong><br><span class="small muted">État de chaque point de la toiture</span></span></a>
+        @if ($isManager)
+            <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'certificate']) }}"><x-icon name="shield" /> <span><strong>Certificat d'entretien / de travaux</strong><br><span class="small muted">Numéroté, à conserver par le client</span></span></a>
+            <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'reception']) }}"><x-icon name="signature" /> <span><strong>Procès-verbal de réception</strong><br><span class="small muted">Signé par le client, avec ou sans réserves</span></span></a>
+        @endif
+    </dialog>
 
     <div class="card" id="metres">
         <div class="card-head"><h2><x-icon name="ruler" class="card-title-icon" /> Métrés</h2><a class="btn btn-secondary btn-sm" href="{{ route('measurements.create', ['client' => $client->id]) }}"><x-icon name="plus" /> Métré</a></div>

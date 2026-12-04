@@ -163,11 +163,15 @@ class PhotoController extends Controller
 
     public function attachToReport(Request $request, Report $report): RedirectResponse
     {
+        abort_if($report->isManagerOnly() && ! $request->user()->isAdmin(), 403);
+
         return $this->attach($request, $report);
     }
 
     public function uploadToReport(Request $request, Report $report): JsonResponse|RedirectResponse
     {
+        abort_if($report->isManagerOnly() && ! $request->user()->isAdmin(), 403);
+
         return $this->upload($request, $report);
     }
 

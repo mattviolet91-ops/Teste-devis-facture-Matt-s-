@@ -228,14 +228,20 @@ final class Guide
                 'tips' => ['La météo des prochains jours s\'affiche pour décider d\'aller sur le toit ou non.'],
             ],
             [
-                'id' => 'rapports', 'title' => 'Rapports d\'intervention', 'icon' => 'note', 'route' => 'reports.create', 'link' => null,
-                'intro' => 'Un compte rendu professionnel en PDF, avec photos, à remettre au client après une intervention.',
+                'id' => 'rapports', 'title' => 'Rapports et certificats', 'icon' => 'note', 'route' => 'reports.create', 'link' => null,
+                'intro' => 'Des documents professionnels en PDF, avec photos, à remettre au client : rapport d\'intervention, rapport de vérification, certificat d\'entretien ou de travaux, procès-verbal de réception.',
                 'steps' => [
-                    'Depuis le planning ou la fiche client : « Rapport ».',
-                    'Remplissez le constat, les travaux réalisés et les préconisations ; ajoutez les photos avant / après.',
-                    '« Voir le PDF » pour vérifier, puis « Envoyer le rapport » par email (PDF joint), SMS ou WhatsApp (lien).',
+                    'Fiche client → « Rapports et certificats » → « Nouveau », puis choisissez le document (ou depuis le planning).',
+                    'Rapport d\'intervention : constat, travaux réalisés et préconisations. Rapport de vérification : l\'état de chaque point de la toiture (Bon état, À surveiller, À réparer, Urgent).',
+                    'Ajoutez les photos avant / après, « Voir le PDF » pour vérifier, puis envoyez-le par email (PDF joint), SMS ou WhatsApp (lien).',
                 ],
-                'tips' => ['Le rapport reste sur la fiche du client : utile pour un dossier d\'assurance ou un prochain devis.'],
+                'tips' => [
+                    'Rapport de vérification : « Faire le devis des réparations » prépare un devis avec une ligne par point à réparer, à chiffrer.',
+                    'Certificat d\'entretien ou de travaux (gérant) : numéroté CERT-2026-0001, au nom de l\'entreprise. Le « prochain entretien conseillé » s\'ajoute aux « Entretiens à proposer ».',
+                    'Procès-verbal de réception (gérant, depuis le devis accepté : « Réception des travaux ») : le client signe sur place ou en ligne, avec ou sans réserves. Signé, il ne se modifie plus.',
+                    'Réglages → Documents : les points contrôlés et les opérations d\'entretien proposés. Réglages → Apparence : le cachet de l\'entreprise imprimé sur les certificats.',
+                    'Le document reste sur la fiche du client : utile pour un dossier d\'assurance, une vente ou un prochain devis.',
+                ],
             ],
             [
                 'id' => 'photos', 'title' => 'Photos', 'icon' => 'camera', 'route' => 'photos.index', 'link' => 'Ouvrir les photos',

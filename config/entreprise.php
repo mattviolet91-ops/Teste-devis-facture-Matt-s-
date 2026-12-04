@@ -91,6 +91,10 @@ return [
 17. Données personnelles. Les coordonnées du client servent uniquement aux devis, aux travaux et à la facturation. Elles sont conservées pendant la durée légale (10 ans pour les factures) et ne sont transmises qu'au comptable ou à l'assureur si nécessaire. Le client peut y accéder, les corriger ou demander leur suppression en écrivant à mv.entreprise91@gmail.com.
 18. Litiges. Le contrat est soumis au droit français. En cas de désaccord, le client contacte d'abord l'entreprise pour rechercher une solution amiable. À défaut, le litige est porté devant le tribunal compétent.
 CGV,
+        // Rapport de vérification : points contrôlés, un par ligne (Réglages → Documents).
+        'verification_points' => "Couverture (tuiles, ardoises, plaques)\nFaîtage\nRives\nArêtiers et noues\nSolins et abergements\nCheminée et souches\nFenêtres de toit\nGouttières et chéneaux\nDescentes d'eaux pluviales\nZinguerie\nÉcran sous-toiture\nCharpente visible\nIsolation visible\nMousses et lichens\nVentilation de la toiture",
+        // Certificat d'entretien : opérations proposées, une par ligne.
+        'maintenance_operations' => "Démoussage de la toiture\nNettoyage de la couverture\nTraitement anti-mousse\nTraitement hydrofuge\nNettoyage des gouttières et des descentes\nRemplacement des tuiles ou ardoises cassées\nContrôle et reprise du faîtage\nContrôle des solins et de la zinguerie\nContrôle des fenêtres de toit\nContrôle de l'écoulement des eaux pluviales",
         // Page de couverture stylisée (logo, client, assurance, coordonnées).
         'cover_quotes' => true,
         'cover_invoices' => false,
@@ -228,6 +232,8 @@ TXT,
         // utilise celles fournies avec l'application (public/images).
         'logo_path' => null,
         'icon_path' => null,
+        // Cachet et signature de l'entreprise, imprimés sur les certificats et procès-verbaux.
+        'stamp_path' => null,
     ],
 
     'default_images' => [

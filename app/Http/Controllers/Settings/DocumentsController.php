@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Services\ActivityLogger;
 use App\Services\PdfService;
+use App\Services\ReportService;
 use App\Services\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,9 +33,17 @@ class DocumentsController extends Controller
             'pdf.presentation_text' => ['nullable', 'string', 'max:5000'],
             'pdf.refund_policy' => ['nullable', 'string', 'max:20000'],
             'company.host' => ['nullable', 'string', 'max:300'],
-        ], [], ['pdf.waste_mention' => 'mention sur les déchets']);
+            'pdf.verification_points' => ['nullable', 'string', 'max:5000'],
+            'pdf.maintenance_operations' => ['nullable', 'string', 'max:5000'],
+        ], [], ['pdf.waste_mention' => 'mention sur les déchets', 'pdf.verification_points' => 'points contrôlés', 'pdf.maintenance_operations' => 'opérations d\'entretien']);
 
         $values = collect($data)->dot()->map(fn ($v) => $v ?? '')->all();
+        // Listes des rapports : une ligne par élément, sans ligne vide ni doublon.
+        foreach (['pdf.verification_points', 'pdf.maintenance_operations'] as $key) {
+            if (array_key_exists($key, $values)) {
+                $values[$key] = implode("\n", ReportService::lines((string) $values[$key]));
+            }
+        }
         if (array_key_exists('pdf.refund_policy', $values) && trim($values['pdf.refund_policy']) === '') {
             unset($values['pdf.refund_policy']);
         }

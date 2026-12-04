@@ -10,6 +10,7 @@ class NumberSequence extends Model
         'quote' => 'Devis',
         'invoice' => 'Factures',
         'credit_note' => 'Avoirs',
+        'certificate' => 'Certificats',
     ];
 
     protected $fillable = ['type', 'prefix', 'next_number', 'last_issued_number', 'padding'];

@@ -1225,3 +1225,38 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
   var(--bg); }
 .auth-card > .card { padding: 1.5rem; box-shadow: 0 10px 30px rgba(16, 24, 40, .10), 0 2px 6px rgba(16, 24, 40, .06); }
 .auth-brand img { filter: drop-shadow(0 2px 6px rgba(16, 24, 40, .12)); }
+
+/* ---------- Rapports de vérification, certificats, procès-verbaux ---------- */
+
+.check-list { display: grid; gap: .5rem; }
+.check-item { margin: 0; padding: .625rem .75rem; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.check-item legend { padding: 0; font-weight: 700; float: left; width: 100%; margin-bottom: .375rem; }
+.check-item .state-chips, .check-item .check-item-comment, .check-item .check-item-label { clear: both; }
+.check-item-label { width: 100%; margin-bottom: .375rem; font-weight: 600; }
+.check-item-comment { width: 100%; margin-top: .375rem; }
+.state-chips { display: flex; flex-wrap: wrap; gap: .375rem; min-width: 0; }
+.state-chip { display: inline-flex; align-items: center; min-height: 36px; padding: .25rem .75rem; border: 1px solid var(--border); border-radius: 999px; font-size: .875rem; font-weight: 600; cursor: pointer; background: var(--surface); }
+.state-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.state-chip:has(input:focus-visible) { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.state-chip:has(input:checked) { background: var(--surface-2); border-color: var(--text-muted); }
+.state-chip.state-ok:has(input:checked), .state-badge.state-ok, .overall-good { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.state-chip.state-watch:has(input:checked), .state-badge.state-watch, .overall-watch { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+.state-chip.state-repair:has(input:checked), .state-badge.state-repair, .overall-works { background: #FDEBDD; border-color: #C4500E; color: #A8430B; }
+.state-chip.state-urgent:has(input:checked), .state-badge.state-urgent, .overall-urgent { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.state-chip.state-na:has(input:checked), .state-badge.state-na { background: var(--surface-2); color: var(--text-muted); }
+.state-badge { display: inline-block; padding: .0625rem .5rem; border: 1px solid transparent; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.check-summary { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .375rem; }
+.overall { display: inline-block; margin: 0 0 .5rem; padding: .375rem .75rem; border: 1px solid transparent; border-radius: 10px; }
+.choice-row { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.check-columns { display: grid; gap: .5rem; }
+@media (min-width: 720px) { .check-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cert-part { margin: 1rem 0 0; padding: .75rem; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.cert-part legend { padding: 0 .25rem; font-weight: 700; }
+.cert-part > .check + .check { margin-top: .5rem; }
+/* Certificat : seules les parties cochées (entretien, travaux) sont affichées. */
+.report-form:has(#cert-maintenance:not(:checked)) .cert-maintenance, .report-form:has(#cert-works:not(:checked)) .cert-works { display: none; }
+.stamp-preview { max-height: 120px; max-width: 100%; background: #fff; border-radius: 8px; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .state-chip.state-repair:has(input:checked), :root:not([data-theme="light"]) .state-badge.state-repair, :root:not([data-theme="light"]) .overall-works { background: #4A2A14; color: #F5B78A; }
+}
+:root[data-theme="dark"] .state-chip.state-repair:has(input:checked), :root[data-theme="dark"] .state-badge.state-repair, :root[data-theme="dark"] .overall-works { background: #4A2A14; color: #F5B78A; }

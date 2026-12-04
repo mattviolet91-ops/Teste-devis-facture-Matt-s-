@@ -31,8 +31,11 @@ class NumberingController extends Controller
         ];
         $messages = [];
         foreach ($sequences as $type => $sequence) {
-            $rules["sequences.$type.prefix"] = ['required', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/'];
-            $rules["sequences.$type.next_number"] = ['required', 'integer', 'min:'.$sequence->minimumNextNumber(), 'max:999999'];
+            // Devis, factures et avoirs : toujours présents ; les autres (certificats) seulement s'ils sont envoyés.
+            $presence = in_array($type, ['quote', 'invoice', 'credit_note'], true) ? 'required' : 'sometimes';
+            $rules["sequences.$type"] = [$presence, 'array'];
+            $rules["sequences.$type.prefix"] = [$presence, 'required', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/'];
+            $rules["sequences.$type.next_number"] = [$presence, 'required', 'integer', 'min:'.$sequence->minimumNextNumber(), 'max:999999'];
             $messages["sequences.$type.next_number.min"] = $sequence->last_issued_number
                 ? "Le numéro {$sequence->last_issued_number} a déjà été attribué : le prochain numéro doit être au moins {$sequence->minimumNextNumber()} (pas de doublon possible)."
                 : 'Le prochain numéro doit être au moins 1.';
@@ -43,7 +46,9 @@ class NumberingController extends Controller
         ]);
 
         foreach ($sequences as $type => $sequence) {
-            $sequence->update($data['sequences'][$type]);
+            if (isset($data['sequences'][$type])) {
+                $sequence->update($data['sequences'][$type]);
+            }
         }
 
         $settings->set([

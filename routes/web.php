@@ -86,6 +86,8 @@ Route::middleware('throttle:60,1')->where(['token' => '[A-Za-z0-9]{32,64}'])->gr
     Route::get('/doc/{token}/fichier', [PortalDocumentController::class, 'file'])->name('portal.document.file');
     Route::post('/doc/{token}/signer', [PortalDocumentController::class, 'sign'])->middleware('throttle:10,1')->name('portal.document.sign');
     Route::get('/r/{token}', [ClientPortalController::class, 'report'])->name('portal.report');
+    Route::get('/r/{token}/pdf', [ClientPortalController::class, 'reportPdf'])->name('portal.report.pdf');
+    Route::post('/r/{token}/signer', [ClientPortalController::class, 'signReport'])->middleware('throttle:10,1')->name('portal.report.sign');
     Route::get('/f/{token}/pdf', [ClientPortalController::class, 'invoicePdf'])->name('portal.invoice.pdf');
     Route::get('/f/{token}/payer', [ClientPortalController::class, 'pay'])->middleware('throttle:10,1')->name('portal.invoice.pay');
     // Retours du navigateur depuis la page myPOS (POST sans jeton CSRF, voir bootstrap/app.php).
@@ -228,6 +230,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/pdf', [ReportController::class, 'pdf'])->name('pdf');
         Route::post('/email', [ReportController::class, 'email'])->middleware('throttle:10,1')->name('email');
         Route::post('/partage', [ReportController::class, 'shared'])->middleware('throttle:30,1')->name('shared');
+        Route::post('/devis', [ReportController::class, 'repairQuote'])->name('quote');
+        Route::get('/signer-sur-place', [ReportController::class, 'onSite'])->name('on-site');
+        Route::post('/signer-sur-place', [ReportController::class, 'signOnSite'])->middleware('throttle:10,1')->name('on-site.sign');
         Route::post('/photos', [PhotoController::class, 'attachToReport'])->name('photos');
         Route::post('/photos/ajout', [PhotoController::class, 'uploadToReport'])->middleware('throttle:60,1')->name('photos.upload');
     });
@@ -350,6 +355,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/apparence', [Settings\BrandingController::class, 'edit'])->name('branding');
         Route::post('/apparence', [Settings\BrandingController::class, 'update']);
         Route::post('/apparence/reinitialiser', [Settings\BrandingController::class, 'reset'])->name('branding.reset');
+        Route::get('/apparence/cachet', [Settings\BrandingController::class, 'stamp'])->name('branding.stamp');
 
         Route::get('/tva', [Settings\VatController::class, 'edit'])->name('vat');
         Route::put('/tva/regime', [Settings\VatController::class, 'updateRegime'])->name('vat.regime');

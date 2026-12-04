@@ -110,6 +110,7 @@
             @else
                 <a class="btn btn-secondary" href="{{ route('reports.create', ['intervention' => $intervention->id]) }}"><x-icon name="note" /> Faire le rapport d'intervention</a>
             @endif
+            <a class="btn btn-secondary" href="{{ route('reports.create', ['intervention' => $intervention->id, 'type' => 'verification']) }}"><x-icon name="check-circle" /> Rapport de vérification</a>
         </div>
     @endif
 @endsection

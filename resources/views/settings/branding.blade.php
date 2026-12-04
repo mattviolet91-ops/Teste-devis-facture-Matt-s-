@@ -40,6 +40,30 @@
         </div>
     @endforeach
 
+    <div class="card" id="cachet">
+        <fieldset>
+            <legend>Cachet et signature de l'entreprise</legend>
+            <p class="muted small">Imprimé en bas des certificats d'entretien ou de travaux et des procès-verbaux de réception. Photographiez votre tampon signé sur une feuille blanche. Il n'est jamais visible sur une page publique.</p>
+            <div class="logo-preview">
+                <img id="stamp-preview" class="stamp-preview" alt="Cachet de l'entreprise" @if ($branding['stamp_path'] ?? null) src="{{ route('settings.branding.stamp') }}?v={{ crc32((string) $branding['stamp_path']) }}" @else hidden @endif>
+                @unless ($branding['stamp_path'] ?? null)
+                    <span class="muted small">Aucun cachet : un emplacement vide est laissé pour signer à la main.</span>
+                @endunless
+            </div>
+            <div class="field @error('stamp') has-error @enderror" style="margin-top:.75rem">
+                <label for="stamp">{{ ($branding['stamp_path'] ?? null) ? 'Remplacer l\'image' : 'Ajouter l\'image' }}</label>
+                <input id="stamp" type="file" name="stamp" accept="image/png,image/jpeg,image/webp" data-preview="stamp-preview">
+                <span class="hint">PNG (fond transparent de préférence), JPG ou WebP — 4 Mo maximum.</span>
+                @error('stamp')<span class="error">{{ $message }}</span>@enderror
+            </div>
+            @if ($branding['stamp_path'] ?? null)
+                <label class="check" style="margin-top:.75rem">
+                    <input type="checkbox" name="remove_stamp" value="1"> <span>Retirer le cachet</span>
+                </label>
+            @endif
+        </fieldset>
+    </div>
+
     <div class="card">
         <fieldset>
             <legend>Couleurs</legend>

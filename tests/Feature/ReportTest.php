@@ -74,7 +74,7 @@ class ReportTest extends TestCase
 
         // Le rapport est ensuite accessible depuis le rendez-vous et la fiche client.
         $this->get(route('planning.show', $this->intervention))->assertSee(route('reports.show', $report));
-        $this->get(route('clients.show', $this->client))->assertSee('Rapports d\'intervention', false)->assertSee('Pas encore envoyé');
+        $this->get(route('clients.show', $this->client))->assertSee('Rapports et certificats')->assertSee('Pas encore envoyé');
     }
 
     public function test_client_opens_the_report_with_the_link_without_login(): void
