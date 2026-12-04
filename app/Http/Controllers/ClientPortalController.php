@@ -12,7 +12,6 @@ use App\Services\DocumentCalculator;
 use App\Services\MyposGateway;
 use App\Services\PdfService;
 use App\Services\ProposalService;
-use App\Services\ReportService;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -225,18 +224,7 @@ class ClientPortalController extends Controller
     }
 
     /** Rapport d'intervention : le PDF, directement. */
-    /** Lien d'un rapport : le PDF ; un procès-verbal pas encore signé s'ouvre sur sa page de signature. */
-    public function report(string $token): Response|View
-    {
-        $report = Report::query()->where('public_token', $token)->whereHas('client')->firstOrFail();
-        if ($report->kind() === 'reception' && ! $report->isSigned()) {
-            return view('portal.report-sign', ['report' => $report->load(['client', 'worksite'])]);
-        }
-
-        return $this->reportPdf($token);
-    }
-
-    public function reportPdf(string $token): Response
+    public function report(string $token): Response
     {
         $report = Report::query()->where('public_token', $token)->whereHas('client')->firstOrFail();
         $pdf = app(PdfService::class);
@@ -246,21 +234,6 @@ class ClientPortalController extends Controller
             'Content-Disposition' => 'inline; filename="'.$pdf->reportFilename($report).'"',
             'X-Robots-Tag' => 'noindex',
         ]);
-    }
-
-    /** Le client signe en ligne le procès-verbal de réception. */
-    public function signReport(Request $request, string $token): RedirectResponse
-    {
-        $report = Report::query()->where('public_token', $token)->whereHas('client')->firstOrFail();
-        abort_unless($report->kind() === 'reception' && ! $report->isSigned(), 409, 'Ce procès-verbal est déjà signé.');
-        $data = ReportController::signatureData($request);
-        try {
-            app(ReportService::class)->sign($report, trim($data['name']), $data['signature'], $request->ip(), onSite: false);
-        } catch (InvalidArgumentException) {
-            throw ValidationException::withMessages(['signature' => 'La signature n\'a pas pu être lue. Effacez et signez de nouveau.']);
-        }
-
-        return redirect()->route('portal.report', $token)->with('status', 'Merci ! Le procès-verbal est signé.');
     }
 
     /** Seul un devis envoyé (numéroté) est visible par le client. */

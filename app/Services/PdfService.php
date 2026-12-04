@@ -181,16 +181,14 @@ class PdfService
     {
         $report->loadMissing(['client', 'worksite', 'photos']);
         $stamp = $this->settings->get('branding.stamp_path');
-        $signature = $report->detail('signature.path');
         $html = view('pdf.report', [
             'report' => $report,
             'company' => $this->settings->group('company'),
             'insurance' => $this->settings->group('insurance'),
             'colors' => $this->settings->group('branding'),
             'logo' => $this->logoPath(),
-            // Cachet de l'entreprise (certificats, procès-verbaux) et signature du client (procès-verbal).
+            // Cachet de l'entreprise, imprimé sur les certificats.
             'stamp' => $stamp && Storage::disk('local')->exists($stamp) ? Storage::disk('local')->path($stamp) : null,
-            'clientSignature' => $signature && Storage::disk('local')->exists($signature) ? Storage::disk('local')->path($signature) : null,
             'refQuote' => ($id = $report->detail('quote_id')) ? Quote::query()->find($id) : null,
             'refInvoice' => ($id = $report->detail('invoice_id')) ? Invoice::query()->find($id) : null,
         ])->render();

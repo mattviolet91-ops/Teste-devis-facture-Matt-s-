@@ -234,7 +234,7 @@ final class Guide
             ],
             [
                 'id' => 'rapports', 'title' => 'Rapports et certificats', 'icon' => 'note', 'route' => 'reports.create', 'link' => null,
-                'intro' => 'Des documents professionnels en PDF, avec photos, à remettre au client : rapport d\'intervention, rapport de vérification, certificat d\'entretien ou de travaux, procès-verbal de réception.',
+                'intro' => 'Des documents professionnels en PDF, avec photos, à remettre au client : rapport d\'intervention, rapport de vérification, certificat d\'entretien ou de travaux.',
                 'steps' => [
                     'Fiche client → « Rapports et certificats » → « Nouveau », puis choisissez le document (ou depuis le planning).',
                     'Rapport d\'intervention : constat, travaux réalisés et préconisations. Rapport de vérification : l\'état de chaque point de la toiture (Bon état, À surveiller, À réparer, Urgent).',
@@ -242,8 +242,7 @@ final class Guide
                 ],
                 'tips' => [
                     'Rapport de vérification : « Faire le devis des réparations » prépare un devis avec une ligne par point à réparer, à chiffrer.',
-                    'Certificat d\'entretien ou de travaux (gérant) : numéroté CERT-2026-0001, au nom de l\'entreprise. Le « prochain entretien conseillé » s\'ajoute aux « Entretiens à proposer ».',
-                    'Procès-verbal de réception (gérant, depuis le devis accepté : « Réception des travaux ») : le client signe sur place ou en ligne, avec ou sans réserves. Signé, il ne se modifie plus.',
+                    'Certificat d\'entretien ou de travaux (gérant, aussi depuis un devis accepté : « Certificat de travaux ») : numéroté CERT-2026-0001, au nom de l\'entreprise, avec votre cachet. Le « prochain entretien conseillé » s\'ajoute aux « Entretiens à proposer ».',
                     'Réglages → Documents : les points contrôlés et les opérations d\'entretien proposés. Réglages → Apparence : le cachet de l\'entreprise imprimé sur les certificats.',
                     'Le document reste sur la fiche du client : utile pour un dossier d\'assurance, une vente ou un prochain devis.',
                 ],

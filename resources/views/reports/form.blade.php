@@ -7,13 +7,11 @@
     $intro = match ($kind) {
         'verification' => 'État de chaque point de la toiture, état général et préconisations. Les photos s\'ajoutent à l\'étape suivante.',
         'certificate' => 'Certificat numéroté, à remettre au client (assurance, location, vente). Votre nom n\'y figure pas : seulement l\'entreprise.',
-        'reception' => 'Le client signe ensuite, sur place ou en ligne. La date de réception fait courir les garanties.',
         default => 'Constat, travaux et préconisations, avec photos. Les photos s\'ajoutent à l\'étape suivante.',
     };
     $dateLabel = match ($kind) {
         'verification' => 'Date de la visite',
         'certificate' => 'Date de l\'entretien ou de fin des travaux',
-        'reception' => 'Date de la réception',
         default => 'Date de l\'intervention',
     };
     $quotes = $documents['quotes'];
@@ -38,7 +36,7 @@
         <input type="hidden" name="intervention_id" value="{{ $report->intervention_id }}">
         <div class="form-grid cols-2">
             <x-field name="title" label="Objet" :value="$report->title" required class="span-2"
-                :placeholder="match ($kind) { 'verification' => 'ex. Vérification de la toiture avant vente', 'certificate' => 'ex. Entretien annuel de la toiture', 'reception' => 'ex. Réfection de la couverture', default => 'ex. Recherche de fuite' }" />
+                :placeholder="match ($kind) { 'verification' => 'ex. Vérification de la toiture avant vente', 'certificate' => 'ex. Entretien annuel de la toiture', default => 'ex. Recherche de fuite' }" />
             <x-field name="visit_date" :label="$dateLabel" type="date" :value="$report->visit_date?->toDateString()" required />
             @if ($worksites->isNotEmpty())
                 <x-select name="worksite_id" label="Lieu" :options="$worksites->mapWithKeys(fn ($w) => [$w->id => $w->label ?: $w->fullAddress()])->all()" :value="$report->worksite_id" placeholder="Adresse du client" />
@@ -134,33 +132,10 @@
                 <x-field name="issued_on" label="Certificat fait le" type="date" :value="$report->detail('issued_on', today()->toDateString())" required />
                 <x-field name="findings" label="Observations (facultatif)" type="textarea" rows="3" :value="$report->findings" class="span-2" />
             </div>
-        @elseif ($kind === 'reception')
-            @php $mode = old('reserves_mode', $report->detail('reserves') ? 'with' : 'none'); @endphp
-            <div class="form-grid cols-2" style="margin-top:1rem">
-                @if ($quotes->isNotEmpty())
-                    <x-select name="quote_ref" label="Devis des travaux" :options="$quotes->mapWithKeys(fn ($q) => [$q->id => $q->number.($q->title ? ' · '.\Illuminate\Support\Str::limit($q->title, 40) : '')])->all()" :value="$report->detail('quote_id')" placeholder="Aucun" />
-                @endif
-                <x-field name="works_end" label="Fin des travaux (facultatif)" type="date" :value="$report->detail('works_end')" />
-                <x-field name="work_done" label="Travaux réceptionnés" type="textarea" rows="4" :value="$report->work_done" required class="span-2"
-                    placeholder="ex. Réfection complète de la couverture et de la zinguerie, selon le devis." />
-            </div>
-            <fieldset class="cert-part">
-                <legend>Décision du client</legend>
-                <label class="check"><input type="radio" name="reserves_mode" value="none" @checked($mode === 'none')> <span>Réception <strong>sans réserve</strong></span></label>
-                <label class="check"><input type="radio" name="reserves_mode" value="with" @checked($mode === 'with')> <span>Réception <strong>avec réserves</strong></span></label>
-                <div class="form-grid cols-2" style="margin-top:.75rem">
-                    <x-field name="recommendations" label="Réserves (si « avec réserves »)" type="textarea" rows="4" :value="$report->recommendations" class="span-2"
-                        placeholder="ex. Une tuile de rive à recaler côté jardin ; nettoyage de la gouttière nord." />
-                    <x-field name="reserves_deadline" label="Réserves levées au plus tard le" type="date" :value="$report->detail('reserves_deadline')" />
-                </div>
-            </fieldset>
-            <div class="form-grid" style="margin-top:1rem">
-                <x-field name="findings" label="Observations (facultatif)" type="textarea" rows="3" :value="$report->findings" />
-            </div>
         @endif
 
         <div class="action-bar">
-            <button class="btn" type="submit"><x-icon name="check" /> {{ $report->exists ? 'Enregistrer' : ($kind === 'reception' ? 'Enregistrer, puis faire signer' : 'Enregistrer et ajouter les photos') }}</button>
+            <button class="btn" type="submit"><x-icon name="check" /> {{ $report->exists ? 'Enregistrer' : 'Enregistrer et ajouter les photos' }}</button>
             <a class="btn btn-secondary" href="{{ $report->exists ? route('reports.show', $report) : route('clients.show', $client).'#rapports' }}">Annuler</a>
         </div>
     </form>

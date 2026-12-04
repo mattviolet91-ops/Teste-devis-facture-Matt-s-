@@ -20,11 +20,10 @@ use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
-use InvalidArgumentException;
 
 /**
  * Rapports remis au client (PDF, lien, email) : rapport d'intervention, rapport de vérification,
- * certificat d'entretien / de travaux et procès-verbal de réception signé par le client.
+ * et certificat d'entretien / de travaux (numéroté, avec le cachet de l'entreprise).
  */
 class ReportController extends Controller
 {
@@ -53,15 +52,13 @@ class ReportController extends Controller
             'title' => match ($kind) {
                 'verification' => 'Vérification de la toiture',
                 'certificate' => $quote?->title ?: 'Entretien de la toiture',
-                'reception' => $quote?->title ?: 'Travaux de toiture',
                 default => $intervention?->title ?: 'Intervention',
             },
             'visit_date' => $intervention ? min($intervention->ends_on, today()) : today(),
-            'work_done' => in_array($kind, ['certificate', 'reception'], true) ? $quote?->title : null,
+            'work_done' => $kind === 'certificate' ? $quote?->title : null,
             'details' => match ($kind) {
                 // Depuis un devis accepté : certificat de travaux ; sinon d'entretien.
                 'certificate' => ['maintenance' => ! $quote, 'works' => (bool) $quote, 'quote_id' => $quote?->id, 'issued_on' => today()->toDateString(), 'next_maintenance' => $quote ? 0 : 24],
-                'reception' => ['quote_id' => $quote?->id, 'reserves' => false],
                 default => null,
             },
         ]);
@@ -81,12 +78,11 @@ class ReportController extends Controller
         ActivityLogger::log('report.created', $report->documentTitle().($report->number ? ' '.$report->number : '').' : '.$report->title, $report->client);
 
         $status = match ($kind) {
-            'reception' => 'Procès-verbal enregistré. Faites-le signer par le client : sur place, ou en lui envoyant le lien.',
             'certificate' => 'Certificat '.$report->number.' enregistré.'.($report->detail('reminder_id') ? ' Le prochain entretien est noté dans « Entretiens à proposer ».' : '').' Ajoutez des photos si besoin, puis envoyez-le au client.',
             default => 'Rapport enregistré. Ajoutez les photos, puis envoyez-le au client.',
         };
 
-        return redirect()->to(route('reports.show', $report).($kind === 'reception' ? '#signature' : '#photos'))->with('status', $status);
+        return redirect()->to(route('reports.show', $report).'#photos')->with('status', $status);
     }
 
     public function show(Request $request, Report $report, Settings $settings): View
@@ -108,7 +104,6 @@ class ReportController extends Controller
     public function edit(Request $request, Report $report): View
     {
         $this->allowKind($request, $report->kind());
-        abort_if($report->isSigned(), 403, 'Procès-verbal signé : il ne se modifie plus.');
 
         return view('reports.form', $this->formData($report, $report->client));
     }
@@ -116,7 +111,6 @@ class ReportController extends Controller
     public function update(Request $request, Report $report): RedirectResponse
     {
         $this->allowKind($request, $report->kind());
-        abort_if($report->isSigned(), 403, 'Procès-verbal signé : il ne se modifie plus.');
         $report->fill($this->validated($request, $report))->save();
         $this->reports->syncMaintenanceReminder($report);
 
@@ -126,7 +120,6 @@ class ReportController extends Controller
     public function destroy(Request $request, Report $report): RedirectResponse
     {
         $this->allowKind($request, $report->kind());
-        abort_if($report->isSigned(), 403, 'Procès-verbal signé : il ne se supprime pas.');
         $client = $report->client;
         $report->photos()->detach();
         $report->delete();
@@ -154,16 +147,10 @@ class ReportController extends Controller
         ], [], ['to' => 'adresse email', 'message' => 'message']);
 
         $url = $report->publicUrl();
-        $toSign = $report->kind() === 'reception' && ! $report->isSigned();
         $log = $emails->send($report->client, null, [$data['to']], [],
             $report->documentTitle().($report->number ? ' '.$report->number : '').' – '.app(Settings::class)->get('company.trade_name'),
             str_replace('{lien}', $url, $data['message']), false, false, $url,
-            match (true) {
-                $toSign => 'Lire et signer le procès-verbal',
-                $report->kind() === 'certificate' => 'Voir le certificat',
-                $report->kind() === 'reception' => 'Voir le procès-verbal',
-                default => 'Voir le rapport',
-            },
+            $report->kind() === 'certificate' ? 'Voir le certificat' : 'Voir le rapport',
             ['content' => $pdf->renderReport($report), 'name' => $pdf->reportFilename($report)]);
 
         if (! $log->isSent()) {
@@ -201,47 +188,10 @@ class ReportController extends Controller
         return redirect()->route('quotes.edit', $quote)->with('status', 'Devis des réparations préparé : une ligne par point à réparer. Indiquez les prix, puis enregistrez.');
     }
 
-    /** Procès-verbal : écran tendu au client pour qu'il signe sur le téléphone. */
-    public function onSite(Request $request, Report $report): View
-    {
-        $this->allowKind($request, $report->kind());
-        abort_unless($report->kind() === 'reception' && ! $report->isSigned(), 403, 'Ce procès-verbal est déjà signé.');
-
-        return view('reports.on-site', ['report' => $report->load(['client', 'worksite'])]);
-    }
-
-    public function signOnSite(Request $request, Report $report): RedirectResponse
-    {
-        $this->allowKind($request, $report->kind());
-        abort_unless($report->kind() === 'reception' && ! $report->isSigned(), 403, 'Ce procès-verbal est déjà signé.');
-        $data = $this->signatureData($request);
-        try {
-            $this->reports->sign($report, trim($data['name']), $data['signature'], $request->ip(), onSite: true);
-        } catch (InvalidArgumentException) {
-            throw ValidationException::withMessages(['signature' => 'La signature n\'a pas pu être lue. Effacez et signez de nouveau.']);
-        }
-
-        return redirect()->route('reports.show', $report)->with('status', 'Procès-verbal signé sur place. Envoyez-le au client ci-dessous.');
-    }
-
-    /** @return array{name: string, signature: string} */
-    public static function signatureData(Request $request): array
-    {
-        return $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:160'],
-            'signature' => ['required', 'string', 'max:800000'],
-            'agree' => ['accepted'],
-        ], [
-            'name.required' => 'Indiquez le nom et prénom du client.',
-            'signature.required' => 'Signez dans le cadre avec le doigt.',
-            'agree.accepted' => 'Cochez la case pour confirmer la réception des travaux.',
-        ]);
-    }
-
-    /** Certificats et procès-verbaux engagent l'entreprise : réservés au gérant. */
+    /** Les certificats engagent l'entreprise : réservés au gérant. */
     private function allowKind(Request $request, string $kind): void
     {
-        abort_if(in_array($kind, Report::MANAGER_ONLY, true) && ! $request->user()?->isAdmin(), 403, 'Les certificats et procès-verbaux sont réservés au gérant.');
+        abort_if(in_array($kind, Report::MANAGER_ONLY, true) && ! $request->user()?->isAdmin(), 403, 'Les certificats sont réservés au gérant.');
     }
 
     /** @return array<string, mixed> */
@@ -253,7 +203,7 @@ class ReportController extends Controller
             'items' => $report->kind() === 'verification' ? $this->reports->formItems($report) : [],
             'operations' => $report->kind() === 'certificate'
                 ? collect($this->reports->maintenanceOperations())->merge($report->detail('operations', []))->unique()->values()->all() : [],
-            'documents' => in_array($report->kind(), ['certificate', 'reception'], true) ? $this->reports->documentsFor($report) : ['quotes' => collect(), 'invoices' => collect()],
+            'documents' => $report->kind() === 'certificate' ? $this->reports->documentsFor($report) : ['quotes' => collect(), 'invoices' => collect()],
         ];
     }
 
@@ -262,9 +212,6 @@ class ReportController extends Controller
         $intro = match ($report->kind()) {
             'verification' => 'Voici le rapport de vérification de votre toiture du '.$report->visit_date->format('d/m/Y').', avec les photos :',
             'certificate' => 'Voici votre '.mb_strtolower($report->documentTitle()).' n° '.$report->number.', à conserver (assurance, location, vente) :',
-            'reception' => $report->isSigned()
-                ? 'Voici le procès-verbal de réception des travaux, signé :'
-                : 'Voici le procès-verbal de réception des travaux. Merci de le relire, puis de le signer en ligne :',
             default => 'Voici le rapport de notre intervention du '.$report->visit_date->format('d/m/Y').', avec les photos. Vous pouvez le transmettre à votre assurance si besoin :',
         };
 
@@ -279,9 +226,9 @@ class ReportController extends Controller
         $names = [
             'title' => 'objet', 'visit_date' => 'date', 'work_done' => 'travaux',
             'findings' => match ($kind) {
-                'verification' => 'conclusion', 'certificate', 'reception' => 'observations', default => 'constat',
+                'verification' => 'conclusion', 'certificate' => 'observations', default => 'constat',
             },
-            'recommendations' => $kind === 'reception' ? 'réserves' : 'préconisations',
+            'recommendations' => 'préconisations',
         ];
         $rules = [
             'client_id' => ['required', 'integer', Rule::exists('clients', 'id')->whereNull('deleted_at')],
@@ -290,8 +237,8 @@ class ReportController extends Controller
             'title' => ['required', 'string', 'max:160'],
             'visit_date' => ['required', 'date'],
             'findings' => [$kind === 'intervention' ? 'required' : 'nullable', 'string', 'max:10000'],
-            'work_done' => [$kind === 'reception' ? 'required' : 'nullable', 'string', 'max:10000'],
-            'recommendations' => [$kind === 'reception' && $request->input('reserves_mode') === 'with' ? 'required' : 'nullable', 'string', 'max:10000'],
+            'work_done' => ['nullable', 'string', 'max:10000'],
+            'recommendations' => ['nullable', 'string', 'max:10000'],
         ];
         $rules += match ($kind) {
             'verification' => [
@@ -311,20 +258,10 @@ class ReportController extends Controller
                 'quote_ref' => ['nullable', 'integer'],
                 'invoice_ref' => ['nullable', 'integer'],
             ],
-            'reception' => [
-                'quote_ref' => ['nullable', 'integer'],
-                'works_end' => ['nullable', 'date', 'before_or_equal:visit_date'],
-                'reserves_mode' => ['required', Rule::in(['none', 'with'])],
-                'reserves_deadline' => ['nullable', 'date', 'after_or_equal:visit_date'],
-            ],
             default => [],
         };
         $data = $request->validate($rules, [
             'works_start.before_or_equal' => 'Le début des travaux doit être avant leur fin.',
-            'works_end.before_or_equal' => 'La fin des travaux doit être avant la réception (ou le même jour).',
-            'reserves_deadline.after_or_equal' => 'La date de levée des réserves doit être après la réception.',
-            'recommendations.required' => 'Indiquez les réserves.',
-            'work_done.required' => 'Décrivez les travaux réceptionnés.',
         ], $names);
 
         // Le chantier doit appartenir au client.
@@ -378,16 +315,6 @@ class ReportController extends Controller
                 'quote_id' => $this->ownQuote($request, $client, $data['quote_ref'] ?? null),
                 'invoice_id' => $this->ownInvoice($request, $client, $data['invoice_ref'] ?? null),
             ]);
-        } elseif ($kind === 'reception') {
-            $details = array_merge($details, [
-                'quote_id' => $this->ownQuote($request, $client, $data['quote_ref'] ?? null),
-                'works_end' => $data['works_end'] ?? null,
-                'reserves' => $data['reserves_mode'] === 'with',
-                'reserves_deadline' => $data['reserves_mode'] === 'with' ? ($data['reserves_deadline'] ?? null) : null,
-            ]);
-            if ($data['reserves_mode'] !== 'with') {
-                $data['recommendations'] = null;
-            }
         }
 
         return array_merge(

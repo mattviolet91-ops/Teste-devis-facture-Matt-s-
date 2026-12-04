@@ -7,14 +7,12 @@ use App\Models\MaintenanceReminder;
 use App\Models\Quote;
 use App\Models\Report;
 use App\Models\VatRate;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Rapports de vérification, certificats d'entretien / de travaux et procès-verbaux de réception :
- * listes des réglages, numérotation, rappel d'entretien, devis des réparations et signature.
+ * Rapports de vérification et certificats d'entretien / de travaux :
+ * listes des réglages, numérotation, rappel d'entretien et devis des réparations.
  */
 class ReportService
 {
@@ -139,41 +137,7 @@ class ReportService
         });
     }
 
-    /** Signature du procès-verbal par le client (sur place ou en ligne). */
-    public function sign(Report $report, string $name, string $signatureDataUrl, ?string $ip, bool $onSite): Report
-    {
-        $png = app(ClientLinkService::class)->decodeSignature($signatureDataUrl);
-
-        return DB::transaction(function () use ($report, $name, $png, $ip, $onSite) {
-            $path = 'signatures/pv-'.$report->id.'-'.Str::random(8).'.png';
-            Storage::disk('local')->put($path, $png);
-            $this->setDetail($report, 'signature', [
-                'name' => $name, 'path' => $path, 'at' => now()->toIso8601String(), 'ip' => $ip, 'on_site' => $onSite,
-            ]);
-            ActivityLogger::log('report.signed', 'Procès-verbal de réception signé '.($onSite ? 'sur place' : 'en ligne')." par $name", $report->client, ['ip' => $ip]);
-
-            if (! $onSite) {
-                app(ClientLinkService::class)->notifyText(
-                    'Procès-verbal de réception signé',
-                    "{$report->client?->displayName()} a signé en ligne le procès-verbal de réception des travaux"
-                    .($report->detail('reserves') ? ' (avec réserves)' : ' (sans réserve)').' le '.now()->format('d/m/Y à H:i').'.',
-                    ClientLinkService::adminUrl('reports.show', $report),
-                );
-            }
-
-            return $report;
-        });
-    }
-
-    /** Date de signature du procès-verbal. */
-    public static function signedAt(Report $report): ?Carbon
-    {
-        $at = $report->detail('signature.at');
-
-        return $at ? Carbon::parse($at)->setTimezone(config('app.timezone')) : null;
-    }
-
-    /** Devis et factures du client à citer sur un certificat ou un procès-verbal. */
+    /** Devis et factures du client à citer sur un certificat. */
     public function documentsFor(Report $report): array
     {
         $user = auth()->user();

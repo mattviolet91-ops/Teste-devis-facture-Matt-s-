@@ -9,7 +9,6 @@
     $kind = $report->kind();
     $date = fn ($value) => \Illuminate\Support\Carbon::parse($value)->format('d/m/Y');
     $stamp ??= null;
-    $clientSignature ??= null;
     $refQuote ??= null;
     $refInvoice ??= null;
     // Couleurs des états (rapport de vérification).
@@ -37,7 +36,6 @@
     .checks th { background: #F3F9FC; text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.4pt; color: #5F6F7D; padding: 4pt 6pt; border-bottom: 0.8pt solid #D5DDE1; }
     .checks td { padding: 4pt 6pt; border-bottom: 0.5pt solid #E3E9EC; vertical-align: top; font-size: 8.8pt; }
     .overall { color: #fff; padding: 6pt 9pt; font-family: montserrat; font-weight: bold; font-size: 10pt; }
-    .tick { border: 0.7pt solid #2C3E50; width: 10pt; height: 10pt; text-align: center; font-weight: bold; font-size: 8pt; }
     .formal { font-size: 10pt; line-height: 1.5; }
 </style>
 </head>
@@ -147,28 +145,6 @@
         <div class="section">Observations</div>
         <div class="text">@foreach ($paragraphs($report->findings) as $p)<p>{!! nl2br(e(trim($p))) !!}</p>@endforeach</div>
     @endif
-@elseif ($kind === 'reception')
-    @php $reserves = (bool) $report->detail('reserves'); @endphp
-    <div class="section">Travaux réceptionnés</div>
-    <div class="text">@foreach ($paragraphs($report->work_done) as $p)<p>{!! nl2br(e(trim($p))) !!}</p>@endforeach</div>
-    @if ($refQuote || $report->detail('works_end'))
-        <p class="small">{{ collect([$refQuote ? 'Devis n° '.$refQuote->number : null, $report->detail('works_end') ? 'Travaux terminés le '.$date($report->detail('works_end')) : null])->filter()->implode(' · ') }}</p>
-    @endif
-    <div class="section">Décision du maître d'ouvrage</div>
-    <p>Après visite des travaux, le maître d'ouvrage, <b>{{ $client?->displayName() }}</b>, déclare :</p>
-    <table style="margin-bottom: 6pt;">
-        <tr><td class="tick">{{ $reserves ? '' : 'X' }}</td><td style="padding: 2pt 6pt;">accepter la réception <b>sans réserve</b> ;</td></tr>
-        <tr><td style="height: 4pt;"></td><td></td></tr>
-        <tr><td class="tick">{{ $reserves ? 'X' : '' }}</td><td style="padding: 2pt 6pt;">accepter la réception <b>avec les réserves</b> suivantes{{ $reserves && $report->detail('reserves_deadline') ? ', à lever au plus tard le '.$date($report->detail('reserves_deadline')) : '' }} :</td></tr>
-    </table>
-    @if ($reserves)
-        <div class="text" style="margin-left: 16pt;">@foreach ($paragraphs($report->recommendations) as $p)<p>{!! nl2br(e(trim($p))) !!}</p>@endforeach</div>
-    @endif
-    <p>La réception prend effet le <b>{{ $report->visit_date->format('d/m/Y') }}</b>. Elle fait courir la garantie de parfait achèvement (1 an), la garantie de bon fonctionnement (2 ans) et la garantie décennale (10 ans).</p>
-    @if (trim((string) $report->findings) !== '')
-        <div class="section">Observations</div>
-        <div class="text">@foreach ($paragraphs($report->findings) as $p)<p>{!! nl2br(e(trim($p))) !!}</p>@endforeach</div>
-    @endif
 @else
     <div class="section">Constat</div>
     <div class="text">@foreach ($paragraphs($report->findings) as $p)<p>{!! nl2br(e(trim($p))) !!}</p>@endforeach</div>
@@ -200,30 +176,6 @@
                 <div class="label">Cachet et signature de l'entreprise</div>
                 @if ($stamp)<img src="{{ $stamp }}" style="height: 30mm; margin-top: 3pt;" />@else<div style="height: 24mm;"></div>@endif
                 <div class="small">{{ $company['trade_name'] }}</div>
-            </td>
-        </tr>
-    </table>
-@elseif ($kind === 'reception')
-    <table width="100%" style="margin-top: 12pt; page-break-inside: avoid;">
-        <tr>
-            <td class="box" width="48%" style="vertical-align: top;">
-                <table width="100%">
-                    <tr><td class="label">Le maître d'ouvrage</td></tr>
-                    <tr><td style="height: 24mm; vertical-align: middle;">@if ($clientSignature)<img src="{{ $clientSignature }}" style="height: 20mm;" />@endif</td></tr>
-                    @if ($clientSignature)
-                        <tr><td><b>{{ $report->detail('signature.name') }}</b><br><span class="small muted">Signé {{ $report->detail('signature.on_site') ? 'sur place' : 'en ligne' }} le {{ \App\Services\ReportService::signedAt($report)?->format('d/m/Y à H:i') }}</span></td></tr>
-                    @else
-                        <tr><td class="small muted">Nom, date et signature</td></tr>
-                    @endif
-                </table>
-            </td>
-            <td width="4%"></td>
-            <td class="box" width="48%" style="vertical-align: top;">
-                <table width="100%">
-                    <tr><td class="label">L'entreprise</td></tr>
-                    <tr><td style="height: 24mm; vertical-align: middle;">@if ($stamp)<img src="{{ $stamp }}" style="height: 22mm;" />@endif</td></tr>
-                    <tr><td><b>{{ $company['trade_name'] }}</b><br><span class="small muted">Cachet et signature</span></td></tr>
-                </table>
             </td>
         </tr>
     </table>

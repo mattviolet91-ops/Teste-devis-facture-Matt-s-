@@ -159,7 +159,7 @@
     @endif
 
     @php
-        // Certificats et procès-verbaux : réservés au gérant.
+        // Certificats : réservés au gérant.
         $isManager = auth()->user()->isAdmin();
         $reports = $client->reports->filter(fn ($r) => $isManager || ! $r->isManagerOnly());
     @endphp
@@ -170,12 +170,12 @@
                 @foreach ($reports as $report)
                     <li>
                         <a href="{{ route('reports.show', $report) }}">{{ $report->documentTitle() }}{{ $report->number ? ' '.$report->number : '' }} <span class="muted small">· {{ $report->title }} ({{ $report->visit_date->format('d/m/Y') }})</span></a>
-                        <span class="small">{{ $report->kind() === 'reception' ? ($report->isSigned() ? 'Signé' : 'À signer') : ($report->sent_at ? 'Envoyé' : 'Pas encore envoyé') }}</span>
+                        <span class="small">{{ $report->sent_at ? 'Envoyé' : 'Pas encore envoyé' }}</span>
                     </li>
                 @endforeach
             </ul>
         @else
-            <p class="muted small" style="margin:0">Rapport d'intervention (urgence, recherche de fuite), rapport de vérification de la toiture{{ $isManager ? ', certificat d\'entretien ou de travaux, procès-verbal de réception' : '' }} : un PDF pour le client, avec photos.</p>
+            <p class="muted small" style="margin:0">Rapport d'intervention (urgence, recherche de fuite), rapport de vérification de la toiture{{ $isManager ? ', certificat d\'entretien ou de travaux' : '' }} : un PDF pour le client, avec photos.</p>
         @endif
     </div>
 
@@ -188,7 +188,6 @@
         <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'verification']) }}"><x-icon name="check-circle" /> <span><strong>Rapport de vérification</strong><br><span class="small muted">État de chaque point de la toiture</span></span></a>
         @if ($isManager)
             <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'certificate']) }}"><x-icon name="shield" /> <span><strong>Certificat d'entretien / de travaux</strong><br><span class="small muted">Numéroté, à conserver par le client</span></span></a>
-            <a class="sheet-item" href="{{ route('reports.create', ['client' => $client->id, 'type' => 'reception']) }}"><x-icon name="signature" /> <span><strong>Procès-verbal de réception</strong><br><span class="small muted">Signé par le client, avec ou sans réserves</span></span></a>
         @endif
     </dialog>
 

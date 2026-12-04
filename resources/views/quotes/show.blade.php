@@ -111,7 +111,6 @@
         @if ($quote->status === 'accepted')
             <a class="btn btn-secondary" href="{{ route('planning.create', ['devis' => $quote->id]) }}"><x-icon name="calendar" /> Planifier</a>
             @if ($quote->status === 'accepted' && auth()->user()->isAdmin())
-                <a class="btn btn-secondary" href="{{ route('reports.create', ['type' => 'reception', 'devis' => $quote->id]) }}"><x-icon name="signature" /> Réception des travaux</a>
                 <a class="btn btn-secondary" href="{{ route('reports.create', ['type' => 'certificate', 'devis' => $quote->id]) }}"><x-icon name="shield" /> Certificat de travaux</a>
             @endif
         @endif

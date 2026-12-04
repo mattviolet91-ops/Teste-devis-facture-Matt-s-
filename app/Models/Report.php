@@ -12,8 +12,7 @@ use Illuminate\Support\Str;
  * Rapports et certificats remis au client, avec photos et PDF :
  * - rapport d'intervention : constat, travaux réalisés, préconisations (ex. pour l'assurance) ;
  * - rapport de vérification : état de chaque point de la toiture, état général, préconisations ;
- * - certificat d'entretien et/ou de travaux, numéroté (CERT-2026-0001) ;
- * - procès-verbal de réception des travaux, signé par le client (avec ou sans réserves).
+ * - certificat d'entretien et/ou de travaux, numéroté (CERT-2026-0001), avec le cachet de l'entreprise.
  */
 class Report extends Model
 {
@@ -23,11 +22,10 @@ class Report extends Model
         'intervention' => 'Rapport d\'intervention',
         'verification' => 'Rapport de vérification',
         'certificate' => 'Certificat d\'entretien / de travaux',
-        'reception' => 'Procès-verbal de réception',
     ];
 
     /** Documents qui engagent l'entreprise : réservés au gérant. */
-    public const MANAGER_ONLY = ['certificate', 'reception'];
+    public const MANAGER_ONLY = ['certificate'];
 
     /** État d'un point contrôlé (rapport de vérification). */
     public const STATES = [
@@ -82,10 +80,10 @@ class Report extends Model
         return $this->morphToMany(Photo::class, 'document', 'document_photo')->withPivot('position')->orderByPivot('position');
     }
 
-    /** Le PDF est refait à chaque ouverture : les photos restent modifiables (sauf procès-verbal signé). */
+    /** Le PDF est refait à chaque ouverture : les photos restent modifiables. */
     public function photosEditable(): bool
     {
-        return ! $this->isSigned();
+        return true;
     }
 
     public function isDraft(): bool
@@ -93,7 +91,7 @@ class Report extends Model
         return false;
     }
 
-    /** Lien à envoyer au client (PDF du rapport, sans connexion ; page de signature du procès-verbal). */
+    /** Lien à envoyer au client (PDF du rapport, sans connexion). */
     public function publicUrl(): string
     {
         if (! $this->public_token) {
@@ -133,15 +131,8 @@ class Report extends Model
                 (bool) $this->detail('works') => 'Certificat de travaux',
                 default => 'Certificat d\'entretien',
             },
-            'reception' => 'Procès-verbal de réception des travaux',
             default => 'Rapport d\'intervention',
         };
-    }
-
-    /** Procès-verbal signé par le client : il ne se modifie plus. */
-    public function isSigned(): bool
-    {
-        return $this->kind() === 'reception' && $this->detail('signature.at') !== null;
     }
 
     /**

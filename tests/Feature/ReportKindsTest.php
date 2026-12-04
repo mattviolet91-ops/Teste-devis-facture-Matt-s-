@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
 
-/** Rapport de vérification, certificat d'entretien / de travaux, procès-verbal de réception et cachet. */
+/** Rapport de vérification, certificat d'entretien / de travaux et cachet. */
 class ReportKindsTest extends TestCase
 {
     use RefreshDatabase;
@@ -76,20 +76,10 @@ class ReportKindsTest extends TestCase
         return $quote->fresh();
     }
 
-    private function signature(): string
-    {
-        $image = imagecreatetruecolor(300, 120);
-        imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
-        imageline($image, 10, 60, 290, 70, imagecolorallocate($image, 0, 0, 0));
-        ob_start();
-        imagepng($image);
-
-        return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
-    }
-
     public function test_verification_report_with_a_checklist_and_a_repair_quote(): void
     {
-        $this->get(route('clients.show', $this->client))->assertSee('Rapports et certificats')->assertSee('Rapport de vérification')->assertSee('Procès-verbal de réception');
+        $this->get(route('clients.show', $this->client))->assertSee('Rapports et certificats')->assertSee('Rapport de vérification')->assertSee('Certificat d\'entretien / de travaux', false)
+            ->assertDontSee('Procès-verbal');
         $this->get(route('reports.create', ['client' => $this->client->id, 'type' => 'verification']))->assertOk()
             ->assertSee('Points contrôlés')->assertSee('Faîtage')->assertSee('Gouttières et chéneaux')->assertSee('Autre point (facultatif)');
 
@@ -195,7 +185,7 @@ class ReportKindsTest extends TestCase
     public function test_works_certificate_from_an_accepted_quote(): void
     {
         $quote = $this->acceptedQuote();
-        $this->get(route('quotes.show', $quote))->assertSee('Certificat de travaux')->assertSee('Réception des travaux');
+        $this->get(route('quotes.show', $quote))->assertSee('Certificat de travaux')->assertDontSee('Réception des travaux');
         $this->get(route('reports.create', ['type' => 'certificate', 'devis' => $quote->id]))->assertOk()->assertSee('Réfection de la couverture');
 
         $base = ['kind' => 'certificate', 'client_id' => $this->client->id, 'title' => 'Réfection de la couverture', 'visit_date' => '2026-12-03', 'issued_on' => '2026-12-04'];
@@ -217,73 +207,7 @@ class ReportKindsTest extends TestCase
         $this->assertStringContainsString('Assurance décennale', $html);
     }
 
-    public function test_reception_report_signed_on_site_then_locked(): void
-    {
-        $quote = $this->acceptedQuote();
-        $this->get(route('reports.create', ['type' => 'reception', 'devis' => $quote->id]))->assertOk()->assertSee('Décision du client');
-
-        $base = ['kind' => 'reception', 'client_id' => $this->client->id, 'title' => 'Réfection de la couverture', 'visit_date' => '2026-12-04',
-            'work_done' => 'Réfection complète de la couverture.', 'quote_ref' => $quote->id, 'works_end' => '2026-12-03'];
-        $this->post(route('reports.store'), $base + ['reserves_mode' => 'with'])->assertSessionHasErrors('recommendations');
-        $this->post(route('reports.store'), $base + ['reserves_mode' => 'with', 'recommendations' => 'Tuile de rive à recaler.', 'reserves_deadline' => '2026-12-31'])
-            ->assertSessionHasNoErrors();
-        $report = Report::query()->sole();
-        $this->assertTrue($report->detail('reserves'));
-        $this->get(route('reports.show', $report))->assertSee('À faire signer')->assertSee('Faire signer sur place');
-        $this->get(route('clients.show', $this->client))->assertSee('À signer');
-
-        $this->get(route('reports.on-site', $report))->assertOk()->assertSee('Réception avec réserves')->assertSee('Tuile de rive à recaler.')
-            ->assertSee('Réserves levées au plus tard le 31/12/2026')->assertSee('Je signe le procès-verbal');
-        $this->post(route('reports.on-site.sign', $report), ['name' => 'Paul Garnier', 'signature' => $this->signature()])->assertSessionHasErrors('agree');
-        $this->post(route('reports.on-site.sign', $report), ['name' => 'Paul Garnier', 'signature' => $this->signature(), 'agree' => '1'])
-            ->assertRedirect(route('reports.show', $report));
-
-        $report->refresh();
-        $this->assertTrue($report->isSigned());
-        $this->assertSame(['Paul Garnier', true], [$report->detail('signature.name'), $report->detail('signature.on_site')]);
-        Storage::disk('local')->assertExists($report->detail('signature.path'));
-        $this->assertSame([], $this->pushes, 'Signé devant l\'artisan : pas de notification.');
-
-        $this->get(route('reports.show', $report))->assertSee('Signé par')->assertDontSee('Faire signer sur place');
-        $this->get(route('reports.edit', $report))->assertForbidden();
-        $this->put(route('reports.update', $report), $base + ['reserves_mode' => 'none'])->assertForbidden();
-        $this->delete(route('reports.destroy', $report))->assertForbidden();
-        $this->get(route('reports.on-site', $report))->assertForbidden();
-
-        $html = $this->html($report, ['refQuote' => $quote, 'clientSignature' => Storage::disk('local')->path($report->detail('signature.path'))]);
-        $this->assertStringContainsString('Procès-verbal de réception des travaux', $html);
-        $this->assertStringContainsString('accepter la réception <b>avec les réserves</b> suivantes, à lever au plus tard le 31/12/2026', $html);
-        $this->assertStringContainsString('garantie décennale (10 ans)', $html);
-        $this->assertStringContainsString('Signé sur place le 04/12/2026', $html);
-        $this->assertStringStartsWith('%PDF', app(PdfService::class)->renderReport($report));
-    }
-
-    public function test_reception_report_signed_online_by_the_client(): void
-    {
-        $this->post(route('reports.store'), ['kind' => 'reception', 'client_id' => $this->client->id, 'title' => 'Zinguerie', 'visit_date' => '2026-12-04',
-            'work_done' => 'Remplacement des gouttières.', 'reserves_mode' => 'none'])->assertSessionHasNoErrors();
-        $report = Report::query()->sole();
-        $this->assertSame(false, $report->detail('reserves'));
-        $url = $report->publicUrl();
-        $token = $report->fresh()->public_token;
-
-        auth()->logout();
-        $this->get(route('portal.report', $token))->assertOk()->assertSee('Réception sans réserve')->assertSee('Je signe le procès-verbal')
-            ->assertSee(route('portal.report.pdf', $token), false);
-        $this->get(route('portal.report.pdf', $token))->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->post(route('portal.report.sign', $token), ['name' => 'Paul Garnier', 'signature' => 'pas une image', 'agree' => '1'])->assertSessionHasErrors('signature');
-        $this->post(route('portal.report.sign', $token), ['name' => 'Paul Garnier', 'signature' => $this->signature(), 'agree' => '1'])
-            ->assertRedirect(route('portal.report', $token));
-
-        $this->assertTrue($report->fresh()->isSigned());
-        $this->assertFalse($report->fresh()->detail('signature.on_site'));
-        $this->assertContains('Procès-verbal de réception signé', $this->pushes);
-        $this->get(route('portal.report', $token))->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->post(route('portal.report.sign', $token), ['name' => 'X', 'signature' => $this->signature(), 'agree' => '1'])->assertStatus(409);
-        $this->assertStringEndsWith('/r/'.$token, $url);
-    }
-
-    public function test_certificates_and_receptions_are_reserved_to_the_manager(): void
+    public function test_certificates_are_reserved_to_the_manager(): void
     {
         $this->post(route('reports.store'), ['kind' => 'certificate', 'client_id' => $this->client->id, 'title' => 'Entretien', 'visit_date' => '2026-12-04',
             'issued_on' => '2026-12-04', 'maintenance' => '1', 'operations' => ['Démoussage de la toiture']])->assertSessionHasNoErrors();
@@ -291,10 +215,9 @@ class ReportKindsTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'commercial']));
         $this->get(route('clients.show', $this->client))->assertOk()->assertSee('Rapport de vérification')
-            ->assertDontSee('Procès-verbal de réception')->assertDontSee(route('reports.show', $certificate), false);
+            ->assertDontSee('Certificat d\'entretien / de travaux', false)->assertDontSee(route('reports.show', $certificate), false);
         $this->get(route('reports.create', ['client' => $this->client->id, 'type' => 'certificate']))->assertForbidden();
-        $this->get(route('reports.create', ['client' => $this->client->id, 'type' => 'reception']))->assertForbidden();
-        $this->post(route('reports.store'), ['kind' => 'reception', 'client_id' => $this->client->id, 'title' => 'X', 'visit_date' => '2026-12-04', 'work_done' => 'X', 'reserves_mode' => 'none'])->assertForbidden();
+        $this->post(route('reports.store'), ['kind' => 'certificate', 'client_id' => $this->client->id, 'title' => 'X', 'visit_date' => '2026-12-04', 'issued_on' => '2026-12-04', 'maintenance' => '1', 'operations' => ['X']])->assertForbidden();
         foreach (['reports.show', 'reports.edit', 'reports.pdf'] as $route) {
             $this->get(route($route, $certificate))->assertForbidden();
         }
