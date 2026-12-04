@@ -111,6 +111,15 @@ class UserController extends Controller
         return back()->with('status', $disable ? "Compte de {$user->name} désactivé : il est déconnecté partout." : "Compte de {$user->name} réactivé.");
     }
 
+    /** Le gérant coupe le lien d'agenda d'une personne (téléphone perdu, départ…). */
+    public function calendarOff(Request $request, User $user): RedirectResponse
+    {
+        $user->forceFill(['calendar_token' => null])->save();
+        ActivityLogger::log('users.calendar', 'Lien de l\'agenda coupé pour '.$user->name, $user);
+
+        return back()->with('status', 'Lien de l\'agenda de '.$user->name.' coupé : son calendrier ne reçoit plus rien.');
+    }
+
     public function destroy(Request $request, User $user): RedirectResponse
     {
         abort_unless($request->user()->isAdmin(), 403);

@@ -120,7 +120,7 @@
         track(kind);
         if (kind === 'copy') {
           event.preventDefault();
-          var done = function () { var old = button.innerHTML; button.textContent = 'Message copié ✓'; setTimeout(function () { button.innerHTML = old; }, 2000); };
+          var done = function () { var old = button.innerHTML; button.textContent = button.getAttribute('data-copied') || 'Message copié ✓'; setTimeout(function () { button.innerHTML = old; }, 2000); };
           if (navigator.clipboard) { navigator.clipboard.writeText(message).then(done, function () { text.select(); }); }
           else { text.select(); document.execCommand('copy'); done(); }
           return;

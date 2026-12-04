@@ -230,6 +230,7 @@ final class Guide
                     'Agenda des commerciaux (gérant) : « Pour qui » place le rendez-vous dans son agenda. Il est prévenu tout de suite sur son téléphone quand vous ajoutez, déplacez, donnez à quelqu\'un d\'autre ou supprimez un rendez-vous ; vous êtes prévenu quand il change le sien.',
                     'Vue « Équipe » (gérant) : pour un jour, l\'agenda de chaque personne côte à côte. Touchez une heure libre pour y ajouter un rendez-vous.',
                     '« Absence » : congés, formation, maladie… La personne apparaît absente, et l\'application prévient si un rendez-vous tombe pendant son absence ou en même temps qu\'un autre (« Enregistrer quand même » pour confirmer).',
+                    'Mon compte → « Agenda sur votre téléphone » : activez votre lien personnel ; vos rendez-vous apparaissent dans l\'agenda de l\'iPhone ou Google Agenda et se mettent à jour tout seuls (le gérant y voit toute l\'équipe). Le gérant peut couper le lien d\'une personne dans Réglages → Comptes.',
                 ],
             ],
             [

@@ -24,7 +24,7 @@ class RestrictByRole
 {
     /** Pages ouvertes au commercial (noms de routes). */
     public const COMMERCIAL_ALLOWED = [
-        'dashboard', 'search', 'guide', 'logout', 'documents', 'pdf.view', 'branding.image',
+        'dashboard', 'search', 'guide', 'logout', 'documents', 'pdf.view', 'branding.image', 'calendar.feed',
         'clients.*', 'worksites.*', 'quotes.*', 'invoices.*', 'planning.*', 'requests.*', 'photos.*', 'attachments.*',
         'maintenance.*', 'reports.*', 'emails.*', 'catalog.index', 'push.*', 'offline.*', 'measurements.*',
         'settings.account', 'settings.account.*',

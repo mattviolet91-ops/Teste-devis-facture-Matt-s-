@@ -22,6 +22,7 @@
                     @if ($account->is(auth()->user()))<span class="badge">vous</span>@endif
                     <span class="badge {{ $account->isAdmin() ? 'badge-info' : '' }}">{{ $account->isAdmin() ? 'Gérant' : 'Commercial' }}</span>
                     @if ($account->disabled_at)<span class="badge badge-danger">désactivé</span>@endif
+                    @if ($account->calendar_token)<span class="badge badge-success">agenda sur téléphone</span>@endif
                     <br><span class="small muted">{{ $account->email }} · {{ $account->last_login_at ? 'dernière connexion le '.$account->last_login_at->format('d/m/Y à H:i') : 'jamais connecté' }}</span>
                 </span>
                 @unless ($account->is(auth()->user()))
@@ -33,6 +34,13 @@
                             @csrf
                             <button class="btn btn-secondary btn-sm" type="submit">{{ $account->disabled_at ? 'Réactiver' : 'Désactiver' }}</button>
                         </form>
+                        @if ($account->calendar_token)
+                            <form method="POST" action="{{ route('settings.users.calendar.destroy', $account) }}" data-confirm="Couper le lien d'agenda de {{ $account->name }} ? Son calendrier ne recevra plus rien (téléphone perdu, départ…).">
+                                @csrf
+                                @method('DELETE')
+                                <button class="btn btn-secondary btn-sm" type="submit">Couper l'agenda</button>
+                            </form>
+                        @endif
                         @unless ($account->isAdmin())
                             <form method="POST" action="{{ route('settings.users.destroy', $account) }}" data-confirm="Supprimer définitivement le compte de {{ $account->name }} ? Ses devis et rendez-vous sont conservés.">
                                 @csrf

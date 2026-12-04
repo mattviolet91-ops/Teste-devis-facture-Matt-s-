@@ -14,6 +14,7 @@ use App\Services\JobCostService;
 use App\Services\PlanningMessages;
 use App\Services\Settings;
 use App\Services\WeatherService;
+use App\Support\Ics;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -239,26 +240,9 @@ class PlanningController extends Controller
     /** Fichier agenda (.ics) pour l'ajouter au calendrier du téléphone. */
     public function ics(Intervention $intervention, Settings $settings): Response
     {
-        $escape = fn (?string $text) => str_replace(['\\', ';', ',', "\r\n", "\n"], ['\\\\', '\;', '\,', '\n', '\n'], (string) $text);
-        $uid = 'intervention-'.$intervention->id.'@'.parse_url((string) config('app.url'), PHP_URL_HOST);
-
-        if ($intervention->start_time) {
-            $start = Carbon::parse($intervention->starts_on->toDateString().' '.$intervention->start_time, config('app.timezone'));
-            $dates = 'DTSTART;TZID=Europe/Paris:'.$start->format('Ymd\THis')."\r\n"
-                .'DTEND;TZID=Europe/Paris:'.($intervention->end_time
-                    ? Carbon::parse($intervention->ends_on->toDateString().' '.$intervention->end_time, config('app.timezone'))
-                    : ($intervention->isAppointment() ? $start->copy()->addHour() : $intervention->ends_on->copy()->setTime(17, 0)))->format('Ymd\THis');
-        } else {
-            $dates = 'DTSTART;VALUE=DATE:'.$intervention->starts_on->format('Ymd')."\r\n"
-                .'DTEND;VALUE=DATE:'.$intervention->ends_on->copy()->addDay()->format('Ymd');
-        }
-
         $body = implode("\r\n", [
-            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//'.$escape($settings->get('company.trade_name')).'//Planning//FR', 'BEGIN:VEVENT',
-            'UID:'.$uid, 'DTSTAMP:'.now()->utc()->format('Ymd\THis\Z'), $dates,
-            'SUMMARY:'.$escape($intervention->title.($intervention->client ? ' – '.$intervention->client->displayName() : '')),
-            'LOCATION:'.$escape($intervention->address()),
-            'DESCRIPTION:'.$escape(trim(($intervention->client?->phone ? 'Tél. '.$intervention->client->phone."\n" : '').$intervention->notes)),
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//'.Ics::escape($settings->get('company.trade_name')).'//Planning//FR', 'BEGIN:VEVENT',
+            ...Ics::eventLines($intervention),
             'END:VEVENT', 'END:VCALENDAR',
         ])."\r\n";
 

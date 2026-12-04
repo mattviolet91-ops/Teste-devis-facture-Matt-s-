@@ -4,6 +4,7 @@ use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\BrandingAssetController;
+use App\Http\Controllers\CalendarFeedController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientImportController;
@@ -64,6 +65,10 @@ Route::middleware('throttle:60,1')->where(['code' => '[A-Za-z0-9]{16,40}'])->gro
     Route::match(['get', 'post'], '/payer/{code}/merci', [PortalOpenPaymentController::class, 'thanks'])->name('portal.pay-open.thanks');
     Route::match(['get', 'post'], '/payer/{code}/annule', [PortalOpenPaymentController::class, 'cancelled'])->name('portal.pay-open.cancelled');
 });
+
+// Agenda d'une personne pour le calendrier du téléphone (lien secret personnel, voir « Mon compte »).
+Route::get('/agenda/{token}.ics', [CalendarFeedController::class, 'show'])->where('token', '[A-Za-z0-9]{48}')
+    ->middleware('throttle:60,1')->name('calendar.feed');
 
 // Espace client (lien secret, sans compte).
 Route::middleware('throttle:60,1')->where(['token' => '[A-Za-z0-9]{32,64}'])->group(function () {
@@ -411,6 +416,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::put('/compte/profil', [Settings\AccountController::class, 'updateProfile'])->name('account.profile');
         Route::put('/compte/mot-de-passe', [Settings\AccountController::class, 'updatePassword'])->name('account.password');
         Route::post('/compte/deconnecter-appareils', [Settings\AccountController::class, 'logoutOthers'])->middleware('throttle:5,1')->name('account.logout-others');
+        Route::post('/compte/agenda', [Settings\AccountController::class, 'calendar'])->middleware('throttle:10,1')->name('account.calendar');
+        Route::delete('/compte/agenda', [Settings\AccountController::class, 'calendarOff'])->name('account.calendar.destroy');
         Route::get('/journal', [Settings\AccountController::class, 'journal'])->name('journal');
 
         Route::get('/acces-claude', [Settings\ApiTokenController::class, 'index'])->name('api');
@@ -422,6 +429,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/comptes/{user}/invitation', [Settings\UserController::class, 'resend'])->whereNumber('user')->middleware('throttle:5,1')->name('users.resend');
         Route::post('/comptes/{user}/activation', [Settings\UserController::class, 'toggle'])->whereNumber('user')->name('users.toggle');
         Route::delete('/comptes/{user}', [Settings\UserController::class, 'destroy'])->whereNumber('user')->name('users.destroy');
+        Route::delete('/comptes/{user}/agenda', [Settings\UserController::class, 'calendarOff'])->whereNumber('user')->name('users.calendar.destroy');
 
         Route::get('/sauvegardes', [Settings\BackupController::class, 'index'])->name('backups');
         Route::post('/sauvegardes', [Settings\BackupController::class, 'create'])->middleware('throttle:5,1')->name('backups.create');

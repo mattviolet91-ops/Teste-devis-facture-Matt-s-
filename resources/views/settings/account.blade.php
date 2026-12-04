@@ -19,6 +19,44 @@
 </div>
 <script src="{{ asset('js/push.js') }}?v={{ filemtime(public_path('js/push.js')) }}" defer></script>
 
+@php $feed = $user->calendar_token ? route('calendar.feed', $user->calendar_token) : null; @endphp
+<div class="card" id="agenda" @if ($feed) data-share @endif>
+    <h2>Agenda sur votre téléphone</h2>
+    <p class="muted small">{{ $user->isAdmin() ? 'Les rendez-vous, chantiers, rappels et absences de toute l\'équipe' : 'Vos rendez-vous, chantiers, rappels et absences' }} apparaissent dans le calendrier de votre téléphone
+        (Agenda de l'iPhone, Google Agenda) et se mettent à jour tout seuls, environ toutes les heures.</p>
+    @if ($feed)
+        <div class="field">
+            <label for="calendar-link">Votre lien personnel</label>
+            <input id="calendar-link" type="text" value="{{ $feed }}" readonly data-share-message>
+        </div>
+        <div class="share-buttons">
+            <a class="btn" href="{{ preg_replace('#^https?://#', 'webcal://', $feed) }}"><x-icon name="calendar" /> Ajouter à mon agenda</a>
+            <button class="btn btn-secondary" type="button" data-share-to="copy" data-copied="Lien copié ✓"><x-icon name="copy" /> Copier le lien</button>
+        </div>
+        <ul class="small">
+            <li><strong>iPhone</strong> : touchez « Ajouter à mon agenda », puis « S'abonner ».</li>
+            <li><strong>Android (Google Agenda)</strong> : sur un ordinateur, ouvrez Google Agenda → « Autres agendas » → « + » → « À partir de l'URL », puis collez le lien. L'agenda apparaît ensuite sur le téléphone.</li>
+        </ul>
+        <p class="small muted">Ce lien est secret : la personne qui l'a voit les rendez-vous (noms et adresses des clients). Ne le partagez pas ; en cas de doute, changez-le.</p>
+        <div class="action-bar">
+            <form method="POST" action="{{ route('settings.account.calendar') }}" data-confirm="Créer un nouveau lien ? L'ancien ne marchera plus : il faudra abonner de nouveau le calendrier du téléphone.">
+                @csrf
+                <button class="btn btn-secondary" type="submit"><x-icon name="refresh" /> Changer le lien</button>
+            </form>
+            <form method="POST" action="{{ route('settings.account.calendar.destroy') }}" data-confirm="Désactiver le lien ? Le calendrier du téléphone ne recevra plus votre agenda.">
+                @csrf
+                @method('DELETE')
+                <button class="btn btn-secondary" type="submit">Désactiver</button>
+            </form>
+        </div>
+    @else
+        <form method="POST" action="{{ route('settings.account.calendar') }}">
+            @csrf
+            <button class="btn" type="submit"><x-icon name="calendar" /> Activer le lien</button>
+        </form>
+    @endif
+</div>
+
 <div class="card">
     <h2>Hors connexion</h2>
     <p class="muted small">Les pages ouvertes restent consultables sans réseau. Pour emporter toutes vos fiches clients, devis, factures et le planning,

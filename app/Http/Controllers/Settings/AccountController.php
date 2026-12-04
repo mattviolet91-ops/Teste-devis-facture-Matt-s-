@@ -10,6 +10,7 @@ use App\Services\PushService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -23,6 +24,27 @@ class AccountController extends Controller
             'pushKey' => $push->publicKey(),
             'devices' => PushSubscription::query()->latest('updated_at')->get(),
         ]);
+    }
+
+    /** Active (ou change) le lien secret de l'agenda pour le calendrier du téléphone : l'ancien lien cesse de marcher. */
+    public function calendar(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        $changed = $user->calendar_token !== null;
+        $user->forceFill(['calendar_token' => Str::random(48)])->save();
+        ActivityLogger::log('account.calendar', $changed ? 'Lien de l\'agenda changé' : 'Lien de l\'agenda activé', $user);
+
+        return redirect()->to(route('settings.account').'#agenda')->with('status', $changed
+            ? 'Nouveau lien créé : l\'ancien ne marche plus. Abonnez de nouveau le calendrier de votre téléphone.'
+            : 'Lien activé : ajoutez-le au calendrier de votre téléphone (explications ci-dessous).');
+    }
+
+    public function calendarOff(Request $request): RedirectResponse
+    {
+        $request->user()->forceFill(['calendar_token' => null])->save();
+        ActivityLogger::log('account.calendar', 'Lien de l\'agenda désactivé', $request->user());
+
+        return redirect()->to(route('settings.account').'#agenda')->with('status', 'Lien désactivé : le calendrier du téléphone ne reçoit plus votre agenda.');
     }
 
     public function updateProfile(Request $request): RedirectResponse
