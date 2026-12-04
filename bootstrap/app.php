@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ClientHostOnly;
+use App\Http\Middleware\KeepFlashForPrefetch;
 use App\Http\Middleware\PreventDuplicateSubmission;
 use App\Http\Middleware\RestoreExpiredForm;
 use App\Http\Middleware\RestrictByRole;
@@ -23,7 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
-        $middleware->web(append: [ClientHostOnly::class, RestrictByRole::class, PreventDuplicateSubmission::class, RestoreExpiredForm::class]);
+        $middleware->web(append: [ClientHostOnly::class, RestrictByRole::class, PreventDuplicateSubmission::class, RestoreExpiredForm::class, KeepFlashForPrefetch::class]);
         // Avant l'authentification : l'adresse client ne renvoie jamais vers la connexion.
         $middleware->prependToPriorityList(
             before: AuthenticatesRequests::class,

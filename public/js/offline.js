@@ -199,7 +199,8 @@
 
   // ---- Pages à garder sur le téléphone ----
   function download(limit, progress) {
-    return fetch(pagesUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    // En-tête X-Prefetch : le serveur garde le message affiché après un enregistrement pour la vraie page.
+    return fetch(pagesUrl, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Prefetch': '1' } })
       .then(function (r) { return r.json(); })
       .then(function (json) {
         var urls = limit ? json.urls.slice(0, limit) : json.urls;
@@ -208,7 +209,7 @@
         function worker() {
           if (next >= urls.length) { return Promise.resolve(); }
           var url = urls[next++];
-          return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+          return fetch(url, { credentials: 'same-origin', headers: { 'X-Prefetch': '1' } }).then(function (response) {
             if (response.ok && !response.redirected && window.caches) {
               return caches.open('mc-pages-v1').then(function (cache) { return cache.put(url, response); });
             }
