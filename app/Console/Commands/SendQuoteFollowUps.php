@@ -7,6 +7,7 @@ use App\Models\Quote;
 use App\Services\EmailComposer;
 use App\Services\EmailService;
 use App\Services\MailSettings;
+use App\Services\ProposalService;
 use App\Services\PushService;
 use App\Services\Settings;
 use Illuminate\Console\Command;
@@ -54,7 +55,13 @@ class SendQuoteFollowUps extends Command
             ->with('client')->get();
 
         $sent = [];
+        $offers = [];
         foreach ($quotes as $quote) {
+            // Plusieurs propositions pour le même travail : une seule relance (le lien montre toutes les propositions).
+            $offer = ProposalService::offerKey($quote);
+            if (isset($offers[$offer])) {
+                continue;
+            }
             $due = $steps[$quote->follow_up_count] ?? null;
             if ($due === null || $quote->sent_at->copy()->startOfDay()->addDays($due)->isFuture()) {
                 continue;
@@ -65,9 +72,18 @@ class SendQuoteFollowUps extends Command
             }
 
             $message = $composer->render($template, $quote->client, $quote);
+            if ($note = ProposalService::clientNote($quote, true)) {
+                $message['body'] = ProposalService::withNote($message['body'], $note, $quote);
+            }
             $log = $emails->send($quote->client, $quote, [$quote->client->email], [], $message['subject'], $message['body'], false);
             if ($log->isSent()) {
-                $quote->forceFill(['follow_up_count' => $quote->follow_up_count + 1, 'last_follow_up_at' => now()])->save();
+                $offers[$offer] = true;
+                $siblings = $quote->proposal_group
+                    ? Quote::query()->where('proposal_group', $quote->proposal_group)->whereIn('status', ProposalService::OPEN)->get()
+                    : collect([$quote]);
+                foreach ($siblings as $sibling) {
+                    $sibling->forceFill(['follow_up_count' => $sibling->follow_up_count + 1, 'last_follow_up_at' => now()])->save();
+                }
                 $sent[] = $quote;
             }
         }

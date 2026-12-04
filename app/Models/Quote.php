@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\Searchable;
 use App\Models\Concerns\TracksCreator;
+use App\Services\ProposalService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,12 +28,14 @@ class Quote extends Model
         'refused' => 'Refusé',
         'expired' => 'Expiré',
         'replaced' => 'Remplacé',
+        // Plusieurs propositions pour le même travail : celles que le client n'a pas choisies.
+        'not_chosen' => 'Non retenu',
     ];
 
     protected $fillable = [
         'client_id', 'worksite_id', 'title', 'validity_days', 'discount_type', 'discount_value', 'vat_regime',
         'work_start', 'work_duration', 'waste_estimate', 'show_bank', 'payment_terms', 'notes', 'internal_notes', 'urgent_repair',
-        'measurement_id', 'measurement_annex',
+        'measurement_id', 'measurement_annex', 'proposal_group', 'proposal_label',
     ];
 
     protected function casts(): array
@@ -253,6 +256,23 @@ class Quote extends Model
         return $this->number ?? 'Brouillon';
     }
 
+    /**
+     * Propositions du même travail (ce devis compris), dans l'ordre A, B, C… : sans les
+     * versions remplacées. Vide si le devis n'a pas d'autre proposition.
+     *
+     * @return Collection<int, Quote>
+     */
+    public function proposals(): Collection
+    {
+        return ProposalService::group($this);
+    }
+
+    /** Lettre de la proposition (A, B, C…), ou null hors propositions. */
+    public function proposalLetter(): ?string
+    {
+        return $this->proposal_group ? (ProposalService::letters($this->proposals())[$this->id] ?? null) : null;
+    }
+
     public function statusLabel(): string
     {
         return self::STATUSES[$this->status] ?? $this->status;
@@ -273,6 +293,7 @@ class Quote extends Model
             $number,
             $number ? preg_replace('/^\D+-\d{4}-/', '', $number) : null,
             $this->title,
+            $this->proposal_label,
             $client?->displayName(),
             $client?->company_name,
             $client?->last_name,

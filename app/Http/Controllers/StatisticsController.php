@@ -8,6 +8,7 @@ use App\Models\Intervention;
 use App\Models\Invoice;
 use App\Models\Quote;
 use App\Models\User;
+use App\Services\ProposalService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -59,8 +60,9 @@ class StatisticsController extends Controller
 
         $add(Client::query()->whereBetween('created_at', [$from, $end])
             ->selectRaw('id, 1 as n')->pluck('n', 'id'), 'prospects');
+        // Plusieurs propositions pour le même travail : un seul devis envoyé.
         $add(Quote::query()->whereNotNull('sent_at')->whereBetween('sent_at', [$from, $end])
-            ->groupBy('client_id')->selectRaw('client_id, COUNT(*) as n')->pluck('n', 'client_id'), 'sent');
+            ->groupBy('client_id')->selectRaw('client_id, COUNT(DISTINCT '.ProposalService::offerKeySql().') as n')->pluck('n', 'client_id'), 'sent');
         $accepted = Quote::query()->where('status', 'accepted')->whereBetween('accepted_at', [$from, $end]);
         $add((clone $accepted)->groupBy('client_id')->selectRaw('client_id, COUNT(*) as n')->pluck('n', 'client_id'), 'accepted');
         $add((clone $accepted)->groupBy('client_id')->selectRaw('client_id, SUM(total_ttc) as n')->pluck('n', 'client_id'), 'accepted_amount');
@@ -110,8 +112,9 @@ class StatisticsController extends Controller
         $count = fn ($query) => $query->whereNotNull('created_by')->groupBy('created_by')->selectRaw('created_by, COUNT(*) as n')->pluck('n', 'created_by');
         $clients = $count(Client::query()->whereBetween('created_at', [$from, $end]));
         $appointments = $count(Intervention::query()->where('kind', 'rdv')->whereBetween('created_at', [$from, $end]));
-        $created = $count(Quote::query()->whereBetween('created_at', [$from, $end]));
-        $sent = $count(Quote::query()->whereNotNull('sent_at')->whereBetween('sent_at', [$from, $end]));
+        $offers = fn ($query) => $query->whereNotNull('created_by')->groupBy('created_by')->selectRaw('created_by, COUNT(DISTINCT '.ProposalService::offerKeySql().') as n')->pluck('n', 'created_by');
+        $created = $offers(Quote::query()->whereBetween('created_at', [$from, $end]));
+        $sent = $offers(Quote::query()->whereNotNull('sent_at')->whereBetween('sent_at', [$from, $end]));
         $accepted = Quote::query()->where('status', 'accepted')->whereBetween('accepted_at', [$from, $end]);
         $signed = $count(clone $accepted);
         $signedAmount = (clone $accepted)->whereNotNull('created_by')->groupBy('created_by')->selectRaw('created_by, SUM(total_ttc) as n')->pluck('n', 'created_by');

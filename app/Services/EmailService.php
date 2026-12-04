@@ -42,6 +42,18 @@ class EmailService
         // PDF joint : celui du document, ou un autre PDF (rapport d'intervention) ['content' => …, 'name' => …].
         $attachment = $document && $attachPdf ? $this->pdf->filename($document) : ($extraPdf['name'] ?? null);
         $files = [];
+        // Plusieurs propositions pour le même travail : les autres propositions ouvertes sont jointes aussi.
+        $others = $document instanceof Quote && in_array($document->status, ProposalService::OPEN, true) ? $document->proposals()->filter(
+            fn (Quote $q) => $q->id !== $document->id && $q->number && in_array($q->status, ProposalService::OPEN, true)
+        ) : collect();
+        if ($document && $attachPdf) {
+            foreach ($others as $other) {
+                $this->pdf->content($other);
+                if ($path = $other->load('snapshot')->snapshot?->path) {
+                    $files[] = ['path' => $path, 'name' => $this->pdf->filename($other)];
+                }
+            }
+        }
         if ($attachInsurance && ($certificate = $this->insurance->currentCertificate())) {
             $extension = pathinfo($certificate->path, PATHINFO_EXTENSION) ?: 'pdf';
             $files[] = ['path' => $certificate->path, 'name' => 'Attestation assurance décennale.'.$extension];
@@ -53,7 +65,7 @@ class EmailService
             'cc' => $cc ? implode(', ', $cc) : null,
             'subject' => $subject,
             'body' => $body,
-            'attachment' => collect([$attachment, $files ? 'Attestation d\'assurance' : null])->filter()->implode(' + ') ?: null,
+            'attachment' => collect([$attachment, ...array_map(fn ($f) => $f['name'], array_filter($files, fn ($f) => ! str_starts_with($f['name'], 'Attestation'))), collect($files)->contains(fn ($f) => str_starts_with($f['name'], 'Attestation')) ? 'Attestation d\'assurance' : null])->filter()->implode(' + ') ?: null,
             'sent_by' => auth()->id(),
         ]);
         $log->document()->associate($document);
@@ -65,7 +77,7 @@ class EmailService
             }
             $message->send(new ClientMessage(
                 $subject, $body, $attachment ? ($document && $attachPdf ? $this->pdf->content($document) : $extraPdf['content']) : null, $attachment, $files,
-                $buttonUrl ?? $document?->publicUrl(), $buttonLabel ?? ($document ? $this->buttonLabel($document) : null),
+                $buttonUrl ?? $document?->publicUrl(), $buttonLabel ?? ($document ? ($others->isNotEmpty() ? 'Voir les propositions et choisir' : $this->buttonLabel($document)) : null),
             ));
             $log->status = 'sent';
         } catch (Throwable $e) {

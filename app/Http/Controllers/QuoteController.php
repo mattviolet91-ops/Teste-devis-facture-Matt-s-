@@ -12,6 +12,7 @@ use App\Models\Quote;
 use App\Models\TextTemplate;
 use App\Services\ActivityLogger;
 use App\Services\ClientLinkService;
+use App\Services\ProposalService;
 use App\Services\QuoteService;
 use App\Services\Settings;
 use Illuminate\Http\RedirectResponse;
@@ -60,13 +61,28 @@ class QuoteController extends Controller
             ->visibleTo($request->user())
             ->with(['client', 'creator'])
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->search($q))
-            ->when($filters['status'] === 'closed', fn ($query) => $query->whereIn('status', ['refused', 'expired', 'replaced']))
+            ->when($filters['status'] === 'closed', fn ($query) => $query->whereIn('status', ['refused', 'expired', 'replaced', 'not_chosen']))
             ->when(! in_array($filters['status'], ['all', 'closed'], true), fn ($query) => $query->where('status', $filters['status']))
             ->latest('updated_at')
             ->paginate(25)
             ->withQueryString();
 
-        return view('quotes.index', compact('quotes', 'filters'));
+        // Propositions du même travail : lettre et nombre (« Proposition B/3 »), en une requête.
+        $proposals = [];
+        $groups = $quotes->getCollection()->pluck('proposal_group')->filter()->unique()->values();
+        if ($groups->isNotEmpty()) {
+            Quote::query()->whereIn('proposal_group', $groups)->where('status', '!=', 'replaced')->orderBy('id')->get()
+                ->groupBy('proposal_group')->each(function ($members) use (&$proposals) {
+                    if ($members->count() < 2) {
+                        return;
+                    }
+                    foreach (ProposalService::letters($members) as $id => $letter) {
+                        $proposals[$id] = ['letter' => $letter, 'count' => $members->count()];
+                    }
+                });
+        }
+
+        return view('quotes.index', compact('quotes', 'filters', 'proposals'));
     }
 
     public function create(Request $request, Settings $settings): View
@@ -161,8 +177,39 @@ class QuoteController extends Controller
         }
 
         $this->quotes->send($quote);
+        $sent = $quote->proposals()->filter(fn (Quote $q) => $q->sent_at && $q->sent_at->gte(now()->subMinute()));
 
-        return redirect()->route('quotes.show', $quote)->with('status', "Devis {$quote->number} marqué comme envoyé.");
+        return redirect()->route('quotes.show', $quote)->with('status', $sent->count() > 1
+            ? 'Propositions '.$sent->pluck('number')->implode(', ').' marquées comme envoyées.'
+            : "Devis {$quote->number} marqué comme envoyé.");
+    }
+
+    /** Autre proposition pour le même travail (autre méthode) : copie modifiable dans le même groupe. */
+    public function addProposal(Request $request, Quote $quote, ProposalService $proposals): RedirectResponse
+    {
+        abort_unless(ProposalService::canAdd($quote), 403, 'Ce devis ne peut plus recevoir d\'autre proposition.');
+        $data = $request->validate([
+            'current_label' => [$quote->proposal_label ? 'nullable' : 'required', 'string', 'max:120'],
+            'new_label' => ['required', 'string', 'max:120'],
+        ], [
+            'current_label.required' => 'Donnez un nom à la méthode de ce devis (ex. Réfection en tuiles).',
+            'new_label.required' => 'Donnez un nom à la nouvelle proposition (ex. Bac acier).',
+        ]);
+        // Devis déjà envoyé : son nom de méthode ne change plus (il est sur le PDF du client).
+        $current = $quote->isDraft() || ! $quote->proposal_label ? trim((string) ($data['current_label'] ?? '')) : '';
+        $copy = $proposals->add($quote, $current, trim($data['new_label']));
+
+        return redirect()->route('quotes.edit', $copy)->with('status', 'Nouvelle proposition « '.$copy->proposal_label.' » : adaptez les lignes à cette méthode, puis enregistrez. Les propositions partiront ensemble.');
+    }
+
+    /** Nom de la méthode d'une proposition (brouillon seulement : ensuite il est sur le PDF du client). */
+    public function renameProposal(Request $request, Quote $quote): RedirectResponse
+    {
+        abort_unless($quote->proposal_group && $quote->isDraft(), 403);
+        $data = $request->validate(['proposal_label' => ['required', 'string', 'max:120']], ['proposal_label.required' => 'Donnez un nom à la méthode.']);
+        $quote->forceFill(['proposal_label' => trim($data['proposal_label'])])->save();
+
+        return redirect()->to(route('quotes.show', $quote).'#propositions')->with('status', 'Nom de la proposition enregistré.');
     }
 
     /** Écran à tendre au client pendant le rendez-vous : il signe sur le téléphone de l'artisan. */
@@ -259,17 +306,19 @@ class QuoteController extends Controller
     {
         abort_unless($quote->awaitsAnswer(), 403);
         $this->quotes->accept($quote);
+        $closed = $quote->proposals()->where('status', 'not_chosen')->count();
 
-        return redirect()->route('quotes.show', $quote)->with('status', 'Devis accepté.');
+        return redirect()->route('quotes.show', $quote)->with('status', 'Devis accepté.'.($closed ? " Les autres propositions ($closed) sont marquées « Non retenu »." : ''));
     }
 
     public function refuse(Request $request, Quote $quote): RedirectResponse
     {
         abort_unless($quote->awaitsAnswer(), 403);
         $data = $request->validate(['refusal_reason' => ['nullable', 'string', 'max:500']]);
-        $this->quotes->refuse($quote, $data['refusal_reason'] ?? null);
+        $all = $request->boolean('all_proposals');
+        $this->quotes->refuse($quote, $data['refusal_reason'] ?? null, $all);
 
-        return redirect()->route('quotes.show', $quote)->with('status', 'Devis marqué comme refusé.');
+        return redirect()->route('quotes.show', $quote)->with('status', $all && $quote->proposal_group ? 'Propositions marquées comme refusées.' : 'Devis marqué comme refusé.');
     }
 
     public function revise(Quote $quote): RedirectResponse

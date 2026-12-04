@@ -64,7 +64,8 @@
                 @if ($document)
                     <div class="field span-2">
                         <label class="check"><input type="checkbox" name="attach_pdf" value="1" @checked(old('attach_pdf', false))>
-                            <span>Joindre aussi le PDF « {{ app(\App\Services\PdfService::class)->filename($document) }} »<br>
+                            @php $proposalCount = $document instanceof \App\Models\Quote ? $document->proposals()->filter(fn ($q) => ($q->isDraft() && ! $q->replaces_id) || in_array($q->status, \App\Services\ProposalService::OPEN, true))->count() : 0; @endphp
+                            <span>{{ $proposalCount > 1 ? 'Joindre aussi les PDF des '.$proposalCount.' propositions' : 'Joindre aussi le PDF « '.app(\App\Services\PdfService::class)->filename($document).' »' }}<br>
                                 <span class="muted small">Pas nécessaire : le client consulte et télécharge le PDF avec le bouton de l'email.</span></span></label>
                     </div>
                 @endif

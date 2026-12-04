@@ -13,6 +13,7 @@ use App\Services\EmailService;
 use App\Services\InsuranceService;
 use App\Services\InvoiceService;
 use App\Services\MailSettings;
+use App\Services\ProposalService;
 use App\Services\QuoteService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,15 @@ class EmailController extends Controller
         };
         $templates = EmailTemplate::query()->for($context)->get();
         $rendered = $templates->mapWithKeys(fn (EmailTemplate $t) => [$t->id => $composer->render($t, $client, $document)]);
+        // Plusieurs propositions pour le même travail : elles partent ensemble, le message le dit.
+        if ($document instanceof Quote && ProposalService::offered($document)->count() > 1) {
+            $rendered = $rendered->map(function (array $r, $id) use ($document, $templates) {
+                $reminder = str_starts_with((string) $templates->firstWhere('id', $id)?->name, 'Relance');
+                $note = ProposalService::clientNote($document, $reminder);
+
+                return $note ? array_replace($r, ['body' => ProposalService::withNote($r['body'], $note, $document)]) : $r;
+            });
+        }
         // Modèle demandé : relance de paiement ou de devis, remerciement…
         $wanted = match (true) {
             $request->boolean('relance') => 'Relance',
@@ -133,6 +143,7 @@ class EmailController extends Controller
         return redirect($target)->with('status', 'Email envoyé à '.$log->to.'.');
     }
 
+    /** « Nous vous faisons 3 propositions… » pour un devis qui en a plusieurs (envoyées ou à envoyer), sinon null. */
     /** @return array{0: Client, 1: Quote|Invoice|null} */
     private function context(Request $request): array
     {

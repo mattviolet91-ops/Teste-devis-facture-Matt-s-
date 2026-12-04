@@ -263,17 +263,7 @@ class MeasurementController extends Controller
             return back()->withErrors(['materials' => 'Rien à mettre dans le devis : ajoutez des prestations ou cochez des matériaux, et saisissez les mesures.']);
         }
 
-        $lines = [];
-        if ($parts['services']) {
-            if ($parts['materials']) {
-                $lines[] = $this->section('Travaux');
-            }
-            array_push($lines, ...$parts['services']);
-        }
-        if ($parts['materials']) {
-            $lines[] = $this->section('Fournitures');
-            array_push($lines, ...$parts['materials']);
-        }
+        $lines = $this->linesFor($parts);
 
         $quote = $quotes->saveDraft(new Quote(['status' => 'draft']), $this->quoteHeader($measurement, $result, $settings, [
             'measurement_annex' => $request->boolean('with_annex', true) && collect($result['surfaces'])->sum('area') > 0,
@@ -286,8 +276,8 @@ class MeasurementController extends Controller
     }
 
     /**
-     * Deux variantes comparées (ex. tuiles ou bac acier) dans un même devis : la première en
-     * lignes normales, la seconde en lignes « Option » (hors total), au choix du client.
+     * Deux variantes comparées (ex. tuiles ou bac acier) : deux propositions pour le même
+     * travail, envoyées ensemble au client qui en accepte une (les autres : « Non retenu »).
      */
     public function toQuoteVariants(Request $request, Measurement $measurement, QuoteService $quotes, Settings $settings): RedirectResponse
     {
@@ -300,26 +290,58 @@ class MeasurementController extends Controller
         }
 
         $catalog = $this->catalog()->keyBy('id');
-        $first = $this->calculator->calculate($measurement->data);
-        $second = $this->calculator->calculate($other->data);
-        $a = $this->quoteParts($first, $catalog, true, true);
-        $b = $this->quoteParts($second, $catalog, true, true, true);
-        if (! array_merge($a['services'], $a['materials']) || ! array_merge($b['services'], $b['materials'])) {
-            return back()->withErrors(['other' => 'Une des deux variantes n\'a rien à mettre dans le devis (prestations ou matériaux).']);
+        $variants = [];
+        foreach ([$measurement, $other] as $variant) {
+            $result = $this->calculator->calculate($variant->data);
+            $parts = $this->quoteParts($result, $catalog, true, true);
+            if (! $parts['services'] && ! $parts['materials']) {
+                return back()->withErrors(['other' => 'Le métré « '.$variant->title.' » n\'a rien à mettre dans un devis (prestations ou matériaux).']);
+            }
+            $variants[] = [$variant, $result, $parts];
         }
 
-        $lines = array_merge(
-            [$this->section('Variante 1 : '.Str::limit($measurement->title, 150, ''))], $a['services'], $a['materials'],
-            [$this->section('Variante 2 : '.Str::limit($other->title, 120, '').' (au choix, en option)')], $b['services'], $b['materials'],
-        );
-        $quote = $quotes->saveDraft(new Quote(['status' => 'draft']), $this->quoteHeader($measurement, $first, $settings, [
-            'title' => Str::limit($measurement->title.' — 2 variantes', 255, ''),
-            'measurement_annex' => collect($first['surfaces'])->sum('area') > 0,
-            'internal_notes' => Str::limit("Variante 1\n".$this->summary($measurement, $first)."\n\nVariante 2 (en option)\n".$this->summary($other, $second), 5000, ''),
-        ]), $lines);
-        ActivityLogger::log('quote.created', 'Devis à deux variantes créé depuis les métrés « '.$measurement->title.' » et « '.$other->title.' »', $quote);
+        $group = (string) Str::uuid();
+        $made = [];
+        $missing = 0;
+        foreach ($variants as [$variant, $result, $parts]) {
+            $made[] = $quotes->saveDraft(new Quote(['status' => 'draft']), $this->quoteHeader($variant, $result, $settings, [
+                // Même client et même chantier pour les deux propositions.
+                'client_id' => $measurement->client_id,
+                'worksite_id' => $measurement->worksite_id,
+                'title' => Str::limit($measurement->title, 255, ''),
+                'proposal_group' => $group,
+                'proposal_label' => Str::limit($variant->title, 120, ''),
+                'measurement_annex' => collect($result['surfaces'])->sum('area') > 0,
+                'internal_notes' => $this->summary($variant, $result),
+            ]), $this->linesFor($parts));
+            $missing += $parts['missing'];
+        }
+        ActivityLogger::log('quote.created', 'Deux propositions préparées depuis les métrés « '.$measurement->title.' » et « '.$other->title.' »', $made[0]);
 
-        return redirect()->route('quotes.edit', $quote)->with('status', 'Devis préparé avec les deux variantes : la seconde est en option, hors total.'.$this->missingPrices($a['missing'] + $b['missing']));
+        return redirect()->route('quotes.show', $made[0])->with('status', 'Deux propositions préparées pour le même travail : A « '.$made[0]->proposal_label.' » et B « '.$made[1]->proposal_label.' ». Vérifiez-les (renommez la méthode si besoin), puis envoyez : elles partent ensemble et le client en accepte une.'.$this->missingPrices($missing));
+    }
+
+    /**
+     * Lignes du devis : prestations puis fournitures, chacune sous son titre si les deux sont là.
+     *
+     * @param  array{services: list<array<string, mixed>>, materials: list<array<string, mixed>>, missing: int}  $parts
+     * @return list<array<string, mixed>>
+     */
+    private function linesFor(array $parts): array
+    {
+        $lines = [];
+        if ($parts['services']) {
+            if ($parts['materials']) {
+                $lines[] = $this->section('Travaux');
+            }
+            array_push($lines, ...$parts['services']);
+        }
+        if ($parts['materials']) {
+            $lines[] = $this->section('Fournitures');
+            array_push($lines, ...$parts['materials']);
+        }
+
+        return $lines;
     }
 
     /** Page côte à côte : deux métrés (variantes d'un même chantier) comparés. */

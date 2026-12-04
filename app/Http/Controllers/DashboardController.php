@@ -13,6 +13,7 @@ use App\Models\PaymentRequest;
 use App\Models\Quote;
 use App\Models\QuoteRequest;
 use App\Services\InsuranceService;
+use App\Services\ProposalService;
 use App\Services\Settings;
 use App\Services\WeatherService;
 use Illuminate\Http\Request;
@@ -51,8 +52,10 @@ class DashboardController extends Controller
             'to' => $to,
             'kpis' => [
                 'to_collect' => (int) (clone $open)->selectRaw('COALESCE(SUM(total_ttc - amount_paid), 0) as due')->value('due'),
-                'pending_quotes' => Quote::query()->pending()->count(),
-                'pending_amount' => (int) Quote::query()->pending()->sum('total_ttc'),
+                // Plusieurs propositions pour le même travail : un seul devis en attente (le montant le plus haut).
+                'pending_quotes' => (int) Quote::query()->pending()->selectRaw('COUNT(DISTINCT '.ProposalService::offerKeySql().') as n')->value('n'),
+                'pending_amount' => (int) Quote::query()->pending()->get(['id', 'proposal_group', 'total_ttc'])
+                    ->groupBy(fn (Quote $q) => ProposalService::offerKey($q))->sum(fn ($offer) => (int) $offer->max('total_ttc')),
                 'revenue' => $this->revenue($from, $to),
                 'collected' => $collected,
                 'spent' => $spent,
@@ -60,7 +63,7 @@ class DashboardController extends Controller
                 'gain' => $collected - $spent,
             ],
             'stats' => [
-                'sent_quotes' => Quote::query()->whereNotNull('sent_at')->whereBetween('sent_at', [$from, $to->copy()->endOfDay()])->count(),
+                'sent_quotes' => (int) Quote::query()->whereNotNull('sent_at')->whereBetween('sent_at', [$from, $to->copy()->endOfDay()])->selectRaw('COUNT(DISTINCT '.ProposalService::offerKeySql().') as n')->value('n'),
                 'accepted_quotes' => Quote::query()->where('status', 'accepted')->whereBetween('accepted_at', [$from, $to->copy()->endOfDay()])->count(),
                 'accepted_amount' => (int) Quote::query()->where('status', 'accepted')->whereBetween('accepted_at', [$from, $to->copy()->endOfDay()])->sum('total_ttc'),
                 'refused_quotes' => Quote::query()->where('status', 'refused')->whereBetween('refused_at', [$from, $to->copy()->endOfDay()])->count(),
@@ -71,7 +74,8 @@ class DashboardController extends Controller
             ],
             'overdue' => Invoice::query()->overdue()->with('client', 'quote.client')->orderBy('due_date')->limit(8)->get()
                 ->reject(fn (Invoice $invoice) => $invoice->paymentWaitUntil())->take(5)->values(),
-            'toFollowUp' => Quote::query()->visibleTo($request->user())->where('status', 'sent')->where('sent_at', '<=', now()->subDays(7))->with('client')->orderBy('sent_at')->limit(5)->get(),
+            'toFollowUp' => Quote::query()->visibleTo($request->user())->where('status', 'sent')->where('sent_at', '<=', now()->subDays(7))->with('client')->orderBy('sent_at')->limit(20)->get()
+                ->unique(fn (Quote $q) => ProposalService::offerKey($q))->take(5)->values(),
             // Documents en attente de signature (ceux d'une facture : gérant seulement) et liens de paiement en attente.
             'toSign' => Attachment::query()->whereNotNull('signature_requested_at')->whereNotNull('public_token')->whereNull('signed_at')
                 ->whereHas('client', fn ($q) => $q->whereNull('deleted_at'))->with(['client', 'quote', 'invoice'])->oldest('signature_requested_at')->limit(30)->get()

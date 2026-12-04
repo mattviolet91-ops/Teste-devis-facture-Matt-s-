@@ -1,7 +1,12 @@
 @extends('layouts.app', ['title' => 'Devis '.$quote->displayNumber()])
 
 @php
+    use App\Services\ProposalService;
     use App\Support\Money;
+
+    // Plusieurs propositions pour le même travail (calculées une fois pour la page).
+    $proposals = $quote->proposals();
+    $proposalLetters = ProposalService::letters($proposals);
 
     $meta = $quote->issue_date
         ? ['Émis le '.$quote->issue_date->format('d/m/Y'), 'Valable jusqu\'au '.$quote->valid_until->format('d/m/Y')]
@@ -12,6 +17,9 @@
     <div class="page-head">
         <div>
             <h1>Devis {{ $quote->displayNumber() }}</h1>
+            @if ($proposals->count() > 1)
+                <p class="proposal-head"><span class="proposal-letter" aria-hidden="true">{{ $proposalLetters[$quote->id] ?? '' }}</span> Proposition {{ $proposalLetters[$quote->id] ?? '' }}{{ $quote->proposal_label ? ' : '.$quote->proposal_label : '' }} · <a href="#propositions">voir les {{ $proposals->count() }} propositions</a></p>
+            @endif
             <p class="doc-amount"><strong>{{ Money::format($quote->total_ttc) }}</strong> <span class="muted">{{ $quote->isFranchise() ? '' : 'TTC' }}{{ $quote->title ? ($quote->isFranchise() ? '' : ' · ').$quote->title : '' }}</span></p>
             <p>
                 @include('quotes._status')
@@ -109,6 +117,9 @@
         @if ($quote->status === 'accepted' && auth()->user()->canOpen('payments.requests.create'))
             <a class="btn btn-secondary" href="{{ route('payments.requests.create', ['client' => $quote->client_id]) }}"><x-icon name="wallet" /> Encaisser un montant</a>
         @endif
+        @if ($proposals->count() < 2 && ProposalService::canAdd($quote, $proposals))
+            <button class="btn btn-secondary" type="button" data-open-sheet="proposal-dialog"><x-icon name="files" /> Autre proposition</button>
+        @endif
         <button class="btn btn-secondary" type="button" data-open-sheet="duplicate-dialog"><x-icon name="copy" /> Dupliquer</button>
         @php $invoiced = $quote->invoices->whereIn('status', ['draft', ...\App\Models\Invoice::ISSUED])->isNotEmpty(); @endphp
         @if ($invoiced)
@@ -137,6 +148,8 @@
             </ul>
         </dialog>
     @endif
+
+    @include('quotes._proposals', ['quote' => $quote, 'group' => $proposals])
 
     @error('percent')<div class="alert alert-error" role="alert">{{ $message }}</div>@enderror
 
@@ -243,6 +256,9 @@
                 <label for="refusal_reason">Motif (facultatif)</label>
                 <textarea id="refusal_reason" name="refusal_reason" rows="3" placeholder="ex. trop cher, a choisi un autre artisan, reporte les travaux…"></textarea>
             </div>
+            @if ($proposals->contains(fn ($p) => $p->id !== $quote->id && in_array($p->status, ProposalService::OPEN, true)))
+                <label class="check" style="margin-bottom:.75rem"><input type="checkbox" name="all_proposals" value="1" checked> <span>Le client refuse toutes les propositions de ce travail</span></label>
+            @endif
             <div class="form-actions"><button class="btn btn-danger" type="submit">Marquer comme refusé</button></div>
         </form>
     </dialog>

@@ -11,6 +11,7 @@ use App\Services\ClientLinkService;
 use App\Services\DocumentCalculator;
 use App\Services\MyposGateway;
 use App\Services\PdfService;
+use App\Services\ProposalService;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,9 +40,14 @@ class ClientPortalController extends Controller
             $this->links->markViewed($quote);
         }
 
+        // Plusieurs propositions pour le même travail : celles que le client a reçues.
+        $proposals = $quote->proposals()->filter(fn (Quote $q) => $q->number !== null && $q->public_token !== null)->values();
+
         return view('portal.quote', [
             'quote' => $quote->load(['client', 'worksite', 'lines', 'replacedBy']),
             'totals' => $this->totals($quote),
+            'proposals' => $proposals->count() > 1 ? $proposals : collect(),
+            'letters' => ProposalService::letters($proposals),
         ]);
     }
 

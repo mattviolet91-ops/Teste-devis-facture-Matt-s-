@@ -130,6 +130,9 @@
         <td width="45%" style="text-align: right;">
             <div class="doc-title">{{ $title }}</div>
             <div class="doc-number">{{ $number }}</div>
+            @if (! empty($proposal))
+                <div style="margin-top: 3pt; font-size: 9pt; color: {{ $ink }};"><b>Proposition {{ $proposal['letter'] }} sur {{ $proposal['count'] }}</b>@if ($proposal['label'])<br>{{ $proposal['label'] }}@endif</div>
+            @endif
             @if (! $isQuote && ! $isCredit && in_array($document->status, ['paid', 'partial'], true))
                 @php $paidOn = $document->paid_at ?? $document->payments->max('paid_at'); @endphp
                 <table align="right" style="margin-top: 5pt; border-collapse: collapse;"><tr>
@@ -357,6 +360,7 @@
     @if (! empty($company['mediator_name']))
         <p>En cas de litige, le client consommateur peut recourir gratuitement au médiateur de la consommation : {{ $company['mediator_name'] }}@if (! empty($company['mediator_url'])) — {{ $company['mediator_url'] }}@endif.</p>
     @endif
+    @if (! empty($proposal))<p>Ce devis est la proposition {{ $proposal['letter'] }} sur {{ $proposal['count'] }} pour ces travaux, réalisés selon des méthodes différentes : une seule proposition est à accepter.</p>@endif
     @if (! empty($measurementAnnex))<p>Métré des surfaces en annexe.</p>@endif
     @if ($annexes['cgv'])<p>Conditions générales de vente en annexe.</p>@endif
     @if ($annexes['insurance'])<p>Attestation d'assurance décennale en annexe.</p>@endif

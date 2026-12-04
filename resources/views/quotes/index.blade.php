@@ -43,6 +43,7 @@
                         <span class="list-main">
                             <strong>{{ $quote->client?->displayName() ?? 'Sans client' }}</strong>
                             <span class="muted small">{{ $quote->displayNumber() }} · {{ $quote->title ?: 'Sans objet' }} · {{ ($quote->issue_date ?? $quote->updated_at)->format('d/m/Y') }}</span>
+                            @if (isset($proposals[$quote->id]))<span class="badge badge-info list-badge">Proposition {{ $proposals[$quote->id]['letter'] }}/{{ $proposals[$quote->id]['count'] }}{{ $quote->proposal_label ? ' · '.$quote->proposal_label : '' }}</span>@endif
                             @if (auth()->user()->isAdmin() && $quote->creator && ! $quote->creator->isAdmin())<span class="badge list-badge">{{ $quote->creator->name }}</span>@endif
                         </span>
                         <span class="list-meta">

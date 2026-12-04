@@ -121,10 +121,10 @@
                 <form method="POST" action="{{ route('measurements.quote.variants', $measurement) }}">
                     @csrf
                     <input type="hidden" name="other" value="{{ $other->id }}">
-                    <button class="btn" type="submit"><x-icon name="files" /> Devis avec les deux</button>
+                    <button class="btn" type="submit"><x-icon name="files" /> Faire les propositions au client</button>
                 </form>
             </div>
-            <p class="small muted" style="margin-bottom:0">« Devis avec les deux » : la variante A en lignes normales, la variante B en lignes « Option » (hors total), chacune dans sa partie. Le client choisit ; vous ajustez ensuite le devis avant de l'envoyer.</p>
+            <p class="small muted" style="margin-bottom:0">« Faire les propositions au client » : deux devis complets (proposition A et proposition B), envoyés ensemble avec le même numéro et une lettre. Le client compare et en accepte une ; l'autre passe en « Non retenu ».</p>
         </div>
     @endif
 @endsection

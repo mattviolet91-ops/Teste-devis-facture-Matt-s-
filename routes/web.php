@@ -171,6 +171,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/refuse', [QuoteController::class, 'refuse'])->name('refuse');
         Route::post('/nouvelle-version', [QuoteController::class, 'revise'])->name('revise');
         Route::post('/dupliquer', [QuoteController::class, 'duplicate'])->name('duplicate');
+        Route::post('/autre-proposition', [QuoteController::class, 'addProposal'])->name('proposal.add');
+        Route::put('/proposition', [QuoteController::class, 'renameProposal'])->name('proposal.update');
         Route::post('/facturer', [InvoiceController::class, 'fromQuote'])->name('invoice');
         Route::get('/pdf', [PdfController::class, 'quote'])->name('pdf');
         Route::get('/signature', [QuoteController::class, 'signature'])->name('signature');

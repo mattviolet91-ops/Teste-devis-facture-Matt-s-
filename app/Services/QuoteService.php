@@ -49,18 +49,77 @@ class QuoteService
         if ($quote->lines()->where('type', 'item')->doesntExist()) {
             $problems[] = 'Ajoutez au moins une prestation avant d\'envoyer le devis.';
         }
+        // Propositions envoyées ensemble : chacune doit être complète.
+        foreach ($this->groupDrafts($quote) as $letter => $other) {
+            if ($other->id !== $quote->id && $other->lines()->where('type', 'item')->doesntExist()) {
+                $problems[] = "La proposition $letter (".($other->proposal_label ?: 'sans nom').') n\'a aucune prestation : complétez-la ou mettez-la à la corbeille avant l\'envoi.';
+            }
+        }
         // Nouvelle version préparée, mais le client a signé l'ancienne entre-temps :
         // l'envoyer effacerait un devis accepté.
         $previous = $quote->replaces;
         if ($previous && ($previous->status === 'accepted' || $previous->invoices()->whereIn('status', Invoice::ISSUED)->exists())) {
             $problems[] = "Le devis {$previous->number} a été accepté entre-temps : cette nouvelle version ne peut plus le remplacer. Mettez-la à la corbeille, ou dupliquez-la pour en faire un devis séparé.";
         }
+        // Plusieurs propositions : le client en a déjà accepté une autre.
+        $chosen = $quote->proposal_group
+            ? $quote->proposals()->first(fn (Quote $q) => $q->status === 'accepted' && (int) $q->id !== (int) $quote->replaces_id)
+            : null;
+        if ($chosen) {
+            $problems[] = "Le client a déjà accepté la proposition {$chosen->number}".($chosen->proposal_label ? " ({$chosen->proposal_label})" : '').' : celle-ci ne peut plus lui être envoyée. Mettez-la à la corbeille, ou dupliquez-la pour en faire un devis séparé.';
+        }
 
         return $problems;
     }
 
+    /**
+     * Brouillons d'un groupe de propositions envoyés ensemble (hors modifications en cours
+     * d'une proposition déjà envoyée), par lettre. Vide hors propositions.
+     *
+     * @return array<string, Quote>
+     */
+    private function groupDrafts(Quote $quote): array
+    {
+        if (! $quote->proposal_group || $quote->replaces_id) {
+            return [];
+        }
+        $group = $quote->proposals();
+        $letters = ProposalService::letters($group);
+        $drafts = [];
+        foreach ($group as $member) {
+            if ($member->isDraft() && ! $member->replaces_id) {
+                $drafts[$letters[$member->id]] = $member;
+            }
+        }
+
+        return count($group) > 1 ? $drafts : [];
+    }
+
     /** Envoi : attribue le numéro, fixe les dates et remplace l'éventuelle version précédente. */
     public function send(Quote $quote): Quote
+    {
+        // Propositions du même travail : envoyées ensemble, même numéro avec une lettre.
+        if ($drafts = $this->groupDrafts($quote)) {
+            return DB::transaction(function () use ($quote, $drafts) {
+                $numbered = $quote->proposals()->first(fn (Quote $q) => $q->number !== null);
+                $base = $numbered ? ProposalService::baseNumber($numbered->number) : $this->numbers->next('quote');
+                foreach ($drafts as $letter => $draft) {
+                    $number = $base.'-'.$letter;
+                    while (Quote::withTrashed()->where('number', $number)->exists()) {
+                        $number = $base.'-'.$letter.'-'.Str::upper(Str::random(2));
+                    }
+                    $draft->number = $number;
+                    $this->sendOne($draft);
+                }
+
+                return $quote->refresh();
+            });
+        }
+
+        return DB::transaction(fn () => $this->sendOne($quote));
+    }
+
+    private function sendOne(Quote $quote): Quote
     {
         return DB::transaction(function () use ($quote) {
             // Devis modifié après envoi : même numéro avec l'indice de version (DEV-2026-0005-V2).
@@ -96,15 +155,24 @@ class QuoteService
             }
 
             ActivityLogger::log('quote.accepted', "Devis {$quote->number} accepté", $quote);
+            // Plusieurs propositions : celles que le client n'a pas choisies sont fermées.
+            app(ProposalService::class)->closeOthers($quote);
 
             return $quote;
         });
     }
 
-    public function refuse(Quote $quote, ?string $reason): Quote
+    /** Refus ; $wholeGroup : le client refuse toutes les propositions encore ouvertes du même travail. */
+    public function refuse(Quote $quote, ?string $reason, bool $wholeGroup = false): Quote
     {
-        $quote->forceFill(['status' => 'refused', 'refused_at' => now(), 'refusal_reason' => $reason ?: null])->save();
-        ActivityLogger::log('quote.refused', "Devis {$quote->number} refusé", $quote, array_filter(['motif' => $reason]));
+        $targets = collect([$quote]);
+        if ($wholeGroup && $quote->proposal_group) {
+            $targets = $targets->merge($quote->proposals()->filter(fn (Quote $q) => $q->id !== $quote->id && in_array($q->status, ProposalService::OPEN, true)));
+        }
+        foreach ($targets as $target) {
+            $target->forceFill(['status' => 'refused', 'refused_at' => now(), 'refusal_reason' => $reason ?: null])->save();
+            ActivityLogger::log('quote.refused', "Devis {$target->number} refusé", $target, array_filter(['motif' => $reason]));
+        }
 
         return $quote;
     }
@@ -118,6 +186,9 @@ class QuoteService
         $copy = $this->copy($quote, $quote->client_id, $quote->worksite_id);
         $copy->replaces_id = $quote->id;
         $copy->urgent_repair = $quote->urgent_repair;
+        // Proposition modifiée : la nouvelle version reste dans le groupe, avec sa méthode.
+        $copy->proposal_group = $quote->proposal_group;
+        $copy->proposal_label = $quote->proposal_label;
         // La nouvelle version reste dans le même chantier.
         $copy->project_id = $quote->project_id;
         $copy->save();

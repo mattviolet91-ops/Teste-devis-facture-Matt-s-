@@ -3,9 +3,17 @@
 @php use App\Support\Money; @endphp
 
 @section('content')
+    @php
+        $grouped = $proposals->count() > 1;
+        $letter = $letters[$quote->id] ?? null;
+        $chosen = $grouped ? $proposals->firstWhere('status', 'accepted') : null;
+    @endphp
     <div class="page-head">
         <div>
             <h1>Devis {{ $quote->number }}</h1>
+            @if ($grouped)
+                <p class="proposal-head"><span class="proposal-letter" aria-hidden="true">{{ $letter }}</span> Proposition {{ $letter }} sur {{ $proposals->count() }}{{ $quote->proposal_label ? ' : '.$quote->proposal_label : '' }}</p>
+            @endif
             <p>{{ $quote->title ?: 'Votre devis' }} — {{ Money::format($quote->total_ttc) }}</p>
         </div>
         <a class="btn btn-secondary" href="{{ route('portal.quote.pdf', $quote->public_token) }}" target="_blank" rel="noopener"><x-icon name="pdf" /> Télécharger le PDF</a>
@@ -23,8 +31,37 @@
         <div class="card portal-status"><h2>Devis refusé</h2><p>Votre réponse a été enregistrée. N'hésitez pas à nous recontacter.</p></div>
     @elseif ($quote->status === 'replaced')
         <div class="card portal-status"><h2>Devis remplacé</h2><p>Une nouvelle version de ce devis vous a été adressée. Utilisez le lien reçu avec la nouvelle version.</p></div>
+    @elseif ($quote->status === 'not_chosen')
+        <div class="card portal-status">
+            <h2>Proposition non retenue</h2>
+            <p>@if ($chosen)Vous avez choisi la <a href="{{ route('portal.quote', $chosen->public_token) }}">proposition {{ $letters[$chosen->id] }}{{ $chosen->proposal_label ? ' : '.$chosen->proposal_label : '' }}</a>. Merci pour votre confiance !@else Une autre proposition a été retenue.@endif</p>
+        </div>
     @elseif (! $quote->canBeSignedOnline())
         <div class="card portal-status"><h2>Devis expiré</h2><p>La validité de ce devis est dépassée. Contactez-nous pour une mise à jour.</p></div>
+    @endif
+
+    @if ($grouped)
+        <div class="card" id="propositions">
+            <h2>Nos propositions pour ces travaux</h2>
+            <p class="muted small" style="margin-top:0">@if ($chosen)Vous avez choisi la proposition {{ $letters[$chosen->id] }}.@else Nous vous proposons {{ $proposals->count() }} façons de réaliser ces travaux. Comparez-les, puis acceptez celle qui vous convient : une seule est à accepter.@endif</p>
+            <ul class="proposal-cards">
+                @foreach ($proposals as $p)
+                    <li>
+                        <a class="proposal-card {{ $p->id === $quote->id ? 'is-current' : '' }} {{ $p->status === 'accepted' ? 'is-chosen' : '' }}" href="{{ route('portal.quote', $p->public_token) }}" @if ($p->id === $quote->id) aria-current="page" @endif>
+                            <span class="proposal-letter" aria-hidden="true">{{ $letters[$p->id] }}</span>
+                            <span class="proposal-card-main">
+                                <strong>{{ $p->proposal_label ?: 'Proposition '.$letters[$p->id] }}</strong>
+                                <span class="small muted"><span class="proposal-number">{{ $p->number }}</span>@if ($p->work_duration) · durée {{ $p->work_duration }}@endif</span>
+                            </span>
+                            <span class="proposal-card-meta">
+                                <strong>{{ Money::format($p->total_ttc) }}</strong>
+                                <span class="small {{ $p->status === 'accepted' ? 'text-success' : 'muted' }}">{{ match ($p->status) { 'accepted' => 'Choisie', 'not_chosen' => 'Non retenue', 'refused' => 'Refusée', 'expired' => 'Expirée', default => $p->id === $quote->id ? 'Affichée ci-dessous' : 'Voir le détail' } }}</span>
+                            </span>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
     @endif
 
     {{-- Devis accepté : ce qui a déjà été réglé et ce qu'il reste à payer. --}}
@@ -80,7 +117,7 @@
     @if ($quote->canBeSignedOnline() && ! $quote->isSigned())
         <form method="POST" action="{{ route('portal.quote.sign', $quote->public_token) }}" class="card" id="accepter" data-signature-form>
             @csrf
-            <h2>Accepter le devis</h2>
+            <h2>{{ $grouped ? 'Accepter la proposition '.$letter : 'Accepter le devis' }}</h2>
             <p class="muted small">Montant : <strong>{{ Money::format($quote->total_ttc) }}</strong>. Votre signature électronique a la même valeur qu'une signature sur papier.
                 La date, l'heure et l'adresse IP de connexion sont enregistrées.</p>
             <div class="field">
@@ -94,8 +131,9 @@
                 <input type="hidden" name="signature" data-signature-input>
             </div>
             <label class="check"><input type="checkbox" name="agree" value="1" required>
-                <span><strong>Bon pour accord.</strong> J'accepte le devis n° {{ $quote->number }} et les conditions générales de vente.</span></label>
-            <div class="form-actions"><button class="btn" type="submit"><x-icon name="check" /> J'accepte le devis</button></div>
+                <span><strong>Bon pour accord.</strong> J'accepte le devis n° {{ $quote->number }}{{ $grouped ? ' (proposition '.$letter.($quote->proposal_label ? ' : '.$quote->proposal_label : '').')' : '' }} et les conditions générales de vente.</span></label>
+            @if ($grouped)<p class="small muted">Les autres propositions seront automatiquement marquées « non retenues ».</p>@endif
+            <div class="form-actions"><button class="btn" type="submit"><x-icon name="check" /> {{ $grouped ? 'J\'accepte la proposition '.$letter : 'J\'accepte le devis' }}</button></div>
         </form>
 
         <details class="card">
@@ -111,14 +149,14 @@
         </details>
 
         <details class="card">
-            <summary><strong>Refuser le devis</strong></summary>
-            <form method="POST" action="{{ route('portal.quote.refuse', $quote->public_token) }}" style="margin-top:.75rem" data-confirm="Confirmer le refus de ce devis ?">
+            <summary><strong>{{ $grouped ? 'Refuser toutes les propositions' : 'Refuser le devis' }}</strong></summary>
+            <form method="POST" action="{{ route('portal.quote.refuse', $quote->public_token) }}" style="margin-top:.75rem" data-confirm="{{ $grouped ? 'Confirmer le refus de toutes les propositions ?' : 'Confirmer le refus de ce devis ?' }}">
                 @csrf
                 <div class="field">
                     <label for="refuse">Motif (facultatif)</label>
                     <textarea id="refuse" name="comment" rows="3" maxlength="2000"></textarea>
                 </div>
-                <div class="form-actions"><button class="btn btn-danger-outline" type="submit">Refuser le devis</button></div>
+                <div class="form-actions"><button class="btn btn-danger-outline" type="submit">{{ $grouped ? 'Refuser toutes les propositions' : 'Refuser le devis' }}</button></div>
             </form>
         </details>
     @endif

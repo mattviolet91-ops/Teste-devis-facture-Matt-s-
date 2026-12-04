@@ -73,10 +73,13 @@ class ClientLinkService
                 return $quote;
             }
 
+            $proposal = $quote->proposal_group && $quote->proposals()->count() > 1
+                ? ' Proposition choisie : '.$quote->proposalLetter().($quote->proposal_label ? ' — '.$quote->proposal_label : '').' ; les autres sont marquées « Non retenu ».'
+                : '';
             $this->notify(
                 "Devis {$quote->number} accepté",
                 "Bonne nouvelle : {$quote->client?->displayName()} a accepté et signé en ligne le devis {$quote->number} "
-                ."({$this->money($quote->total_ttc)}) le ".now()->format('d/m/Y à H:i').'.',
+                ."({$this->money($quote->total_ttc)}) le ".now()->format('d/m/Y à H:i').'.'.$proposal,
                 $quote,
             );
 
@@ -131,10 +134,13 @@ class ClientLinkService
 
     public function refuse(Quote $quote, ?string $comment): Quote
     {
-        $this->quotes->refuse($quote, $comment ? 'Refus en ligne : '.$comment : 'Refusé en ligne par le client');
+        // Plusieurs propositions : le client les refuse toutes.
+        $open = $quote->proposals()->filter(fn (Quote $q) => in_array($q->status, ProposalService::OPEN, true))->pluck('number')->all();
+        $this->quotes->refuse($quote, $comment ? 'Refus en ligne : '.$comment : 'Refusé en ligne par le client', true);
+        $numbers = count($open) > 1 ? 'les propositions '.implode(', ', $open) : "le devis {$quote->number}";
         $this->notify(
-            "Devis {$quote->number} refusé",
-            "{$quote->client?->displayName()} a refusé le devis {$quote->number} en ligne.".($comment ? "\n\nSon message :\n$comment" : ''),
+            count($open) > 1 ? 'Propositions '.implode(', ', $open).' refusées' : "Devis {$quote->number} refusé",
+            "{$quote->client?->displayName()} a refusé $numbers en ligne.".($comment ? "\n\nSon message :\n$comment" : ''),
             $quote,
         );
 

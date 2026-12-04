@@ -122,20 +122,23 @@ class MeasurementVariantsTest extends TestCase
             ->assertSee('Prix estimé HT')->assertSee('Toiture Bernard (tuiles)')->assertSee('Toiture Bernard (bac acier)')
             ->assertSee('Démoussant')->assertSee('Bac acier (plaques sur mesure)')
             ->assertSee(Money::format(80000), false)->assertSee(Money::format(104000), false)->assertSee('B coûte plus cher')->assertSee('+ '.Money::format(24000), false)
-            ->assertSee('Devis avec les deux');
+            ->assertSee('Faire les propositions au client');
 
-        // Un seul devis : la variante B en options, hors total.
+        // Deux propositions pour le même travail, chacune complète, envoyées ensemble.
         $this->post(route('measurements.quote.variants', $tiles), ['other' => $steel->id])->assertRedirect();
-        $quote = Quote::query()->sole();
-        $lines = $quote->lines->values();
-        $this->assertSame([
-            'Variante 1 : Toiture Bernard (tuiles)', 'Traitement de toiture', 'Démoussant',
-            'Variante 2 : Toiture Bernard (bac acier) (au choix, en option)', 'Traitement de toiture', 'Bac acier (plaques sur mesure)',
-        ], $lines->pluck('title')->all());
-        $this->assertSame([false, false, false, false, true, true], $lines->map(fn ($l) => (bool) $l->is_optional)->all());
-        $this->assertSame(80000, $quote->total_ht);
-        $this->assertSame($tiles->id, $quote->measurement_id);
-        $this->assertStringContainsString('Variante 2 (en option)', $quote->internal_notes);
+        $quotes = Quote::query()->orderBy('id')->get();
+        $this->assertCount(2, $quotes);
+        [$a, $b] = $quotes;
+        $this->assertNotNull($a->proposal_group);
+        $this->assertSame($a->proposal_group, $b->proposal_group);
+        $this->assertSame(['Toiture Bernard (tuiles)', 'Toiture Bernard (bac acier)'], [$a->proposal_label, $b->proposal_label]);
+        $this->assertSame([$this->client->id, $this->client->id], [$a->client_id, $b->client_id]);
+        $this->assertSame(['Travaux', 'Traitement de toiture', 'Fournitures', 'Démoussant'], $a->lines->pluck('title')->all());
+        $this->assertSame(['Travaux', 'Traitement de toiture', 'Fournitures', 'Bac acier (plaques sur mesure)'], $b->lines->pluck('title')->all());
+        $this->assertSame([80000, 104000], [$a->total_ht, $b->total_ht]);
+        $this->assertSame([$tiles->id, $steel->id], [$a->measurement_id, $b->measurement_id]);
+        $this->assertFalse($b->lines->contains('is_optional', true), 'Plus de variante en options : une vraie proposition.');
+        $this->get(route('quotes.show', $a))->assertSee('Propositions pour ce travail')->assertSee('Toiture Bernard (bac acier)');
     }
 
     public function test_variants_must_be_of_the_same_client_and_visible(): void

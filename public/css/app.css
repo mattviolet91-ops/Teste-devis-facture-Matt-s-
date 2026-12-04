@@ -1047,6 +1047,23 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .compare-title { display: block; font-size: .75rem; font-weight: 500; color: var(--text-muted); }
 .compare-letter { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .25rem; border-radius: .375rem; background: var(--brand-accent); color: var(--on-accent); font-size: .8125rem; font-weight: 700; margin-right: .25rem; }
 .compare-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+/* Plusieurs propositions pour le même travail */
+.proposal-letter { display: inline-grid; place-items: center; flex: none; min-width: 2rem; height: 2rem; padding: 0 .375rem; border-radius: .5rem; background: var(--brand-accent); color: var(--on-accent); font-weight: 800; font-size: 1rem; }
+.proposal-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .25rem 0; font-weight: 600; }
+.proposal-head .proposal-letter { min-width: 1.6rem; height: 1.6rem; font-size: .875rem; }
+.proposal-list { margin: .5rem 0 0; }
+.proposal-list .list-item.is-current { background: var(--accent-soft); }
+.proposal-rename { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; margin-top: 1rem; }
+.proposal-rename .field { flex: 1 1 16rem; min-width: 0; }
+.proposal-cards { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .5rem; }
+@media (min-width: 720px) { .proposal-cards { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); } }
+.proposal-card { display: flex; align-items: center; gap: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: 12px; color: var(--text); text-decoration: none; min-height: 64px; }
+.proposal-card:hover { background: var(--surface-2); }
+.proposal-card.is-current { border-color: var(--brand-accent); box-shadow: 0 0 0 1px var(--brand-accent); }
+.proposal-card.is-chosen { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
+.proposal-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
+.proposal-number { white-space: nowrap; }
+.proposal-card-meta { display: flex; flex-direction: column; align-items: flex-end; gap: .125rem; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* =====================================================================
    Design 2026 : navigation, tuiles, listes, fiches, pages vides.
@@ -1146,7 +1163,7 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .list-item { transition: background-color .12s ease; }
 .list-item:active { background: var(--surface-2); }
 .list-main strong { font-weight: 700; }
-.list-main .list-badge { align-self: flex-start; margin-top: .25rem; }
+.list-main .list-badge { display: block; align-self: flex-start; max-width: 100%; margin-top: .25rem; }
 .list-meta .amount { font-family: var(--font-heading); font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { display: inline-flex; align-items: center; gap: .125rem; white-space: nowrap; }
 .badge .badge-icon .duo { opacity: .3; }

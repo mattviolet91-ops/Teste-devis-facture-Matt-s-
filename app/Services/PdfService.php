@@ -261,7 +261,23 @@ class PdfService
             'logo' => $this->logoPath(),
             'annexes' => $this->annexes($document, $isQuote),
             'measurementAnnex' => $isQuote ? $this->measurementAnnex($document) : null,
+            'proposal' => $isQuote ? $this->proposal($document) : null,
         ];
+    }
+
+    /**
+     * Devis faisant partie de plusieurs propositions pour le même travail : lettre, nombre et méthode.
+     *
+     * @return array{letter: string, count: int, label: ?string}|null
+     */
+    private function proposal(Quote $quote): ?array
+    {
+        $group = $quote->proposals();
+        if ($group->count() < 2) {
+            return null;
+        }
+
+        return ['letter' => ProposalService::letters($group)[$quote->id] ?? 'A', 'count' => $group->count(), 'label' => $quote->proposal_label];
     }
 
     /**

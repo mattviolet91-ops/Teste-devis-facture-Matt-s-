@@ -152,6 +152,7 @@ final class Guide
                     '« Faire signer sur place » : le client signe directement sur votre téléphone.',
                     'Devis déjà envoyé à changer ? « Modifier » prépare une version modifiable ; à l\'envoi, elle garde le numéro avec « -V2 » et remplace l\'ancienne (l\'historique est gardé). Un devis déjà facturé ne se modifie plus.',
                     '« Dupliquer » reprend un devis pour un autre client ; « Relancer » envoie un rappel au client qui n\'a pas répondu.',
+                    'Même travail, plusieurs méthodes (tuiles ou bac acier, réparation ou réfection…) ? « Autre proposition » copie le devis en proposition B, à adapter. Elles partent ensemble, avec le même numéro et une lettre (-A, -B) ; le client compare et en accepte une, les autres passent en « Non retenu » (ce n\'est pas un refus).',
                     'Les notes internes ne sont jamais montrées au client.',
                 ],
             ],
@@ -256,7 +257,7 @@ final class Guide
                     'Cochez les matériaux (tuiles comptées rang par rang, bac acier en plaques sur mesure, zinguerie, fixations), l\'échafaudage, la dépose, et vos prestations avec leur temps.',
                     '« Créer un devis » : prestations et fournitures (options comprises), durée des travaux, déchets et surfaces en annexe du PDF. « Liste de commande » : à copier ou à envoyer au fournisseur.',
                     'Après le chantier : « Prévu et réel » sur la page du métré, puis « Ajuster » pour que les prochains métrés tombent juste.',
-                    'Deux solutions (tuiles ou bac acier…) : « Dupliquer » le métré, modifiez la copie, puis « Comparer » : prix, matériaux et temps côte à côte, et un devis avec l\'une, l\'autre ou les deux (la seconde en option).',
+                    'Deux solutions (tuiles ou bac acier…) : « Dupliquer » le métré, modifiez la copie, puis « Comparer » : prix, matériaux et temps côte à côte, puis un devis avec l\'une ou l\'autre, ou « Faire les propositions au client » : deux devis complets envoyés ensemble, le client choisit.',
                 ],
                 'tips' => [
                     '« Dicter » : touchez une case, puis dites la mesure (« quatre mètres vingt », « trois fois quatre »).',
