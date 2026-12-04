@@ -1260,3 +1260,27 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
     :root:not([data-theme="light"]) .state-chip.state-repair:has(input:checked), :root:not([data-theme="light"]) .state-badge.state-repair, :root:not([data-theme="light"]) .overall-works { background: #4A2A14; color: #F5B78A; }
 }
 :root[data-theme="dark"] .state-chip.state-repair:has(input:checked), :root[data-theme="dark"] .state-badge.state-repair, :root[data-theme="dark"] .overall-works { background: #4A2A14; color: #F5B78A; }
+
+/* ---------- Planning : vue Équipe (une colonne par personne) et absences ---------- */
+
+.planning-item.kind-absence, .planning-item.swipe-content.kind-absence { background: repeating-linear-gradient(-45deg, var(--surface), var(--surface) 6px, var(--surface-2) 6px, var(--surface-2) 12px); border-left-color: var(--text-muted); color: var(--text-muted); }
+.team-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: .5rem; }
+.team-grid { display: grid; grid-template-columns: 2.25rem repeat(var(--people, 2), minmax(8.75rem, 1fr)); column-gap: .375rem; min-width: min-content; }
+.team-head { display: flex; align-items: center; justify-content: space-between; gap: .25rem; min-width: 0; padding: .375rem .5rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px 12px 0 0; }
+.team-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-label { align-self: center; font-size: .7rem; line-height: 1.1; }
+.team-allday { display: grid; gap: .25rem; align-content: start; min-height: 2.5rem; padding: .25rem; background: var(--surface); border: 1px solid var(--border); border-top: 0; }
+.team-hours { display: grid; grid-template-rows: repeat(13, 3rem); font-size: .7rem; color: var(--text-muted); text-align: right; padding-right: .125rem; }
+.team-hours span { line-height: 1; transform: translateY(-.35em); }
+.team-day { position: relative; display: grid; grid-template-rows: repeat(13, 3rem); background: var(--surface); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; }
+.team-day.is-absent { background: repeating-linear-gradient(-45deg, var(--surface), var(--surface) 8px, var(--surface-2) 8px, var(--surface-2) 16px); }
+.team-slot { display: block; border-top: 1px dashed var(--border); }
+.team-slot:hover, .team-slot:focus-visible { background: var(--accent-soft); outline: none; }
+.team-item { display: block; position: absolute; left: .25rem; right: .25rem; z-index: 1; padding: .125rem .375rem; border-radius: 8px; font-size: .75rem; line-height: 1.25; overflow: hidden; color: var(--text); text-decoration: none;
+    background: color-mix(in srgb, #7B61FF 14%, var(--surface)); border-left: 3px solid #7B61FF; }
+.team-allday .team-item { position: static; }
+.team-item.kind-rappel { background: var(--warning-soft); border-left-color: var(--warning); }
+.team-item.kind-chantier { background: color-mix(in srgb, var(--brand-accent) 14%, var(--surface)); border-left-color: var(--brand-accent); }
+.team-item.kind-absence { background: var(--surface-2); border-left-color: var(--text-muted); color: var(--text-muted); font-weight: 600; }
+.team-item.status-done { opacity: .6; }
+.conflict-confirm { align-self: center; margin-right: auto; }

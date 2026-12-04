@@ -1,6 +1,6 @@
 @php
     $appointment = in_array(old('kind', $intervention->kind), ['rdv', 'rappel'], true);
-    $noun = match (old('kind', $intervention->kind)) { 'rdv' => 'le rendez-vous', 'rappel' => 'le rappel', default => 'l\'intervention' };
+    $noun = match (old('kind', $intervention->kind)) { 'rdv' => 'le rendez-vous', 'rappel' => 'le rappel', 'absence' => 'l\'absence', default => 'l\'intervention' };
     $heading = $intervention->exists ? 'Modifier '.$noun : 'Ajouter au planning';
 @endphp
 @extends('layouts.app', ['title' => $heading])
@@ -21,10 +21,11 @@
             <div class="chips chips-wrap" role="radiogroup" aria-label="Type" style="margin-bottom:1rem">
                 @foreach (\App\Models\Intervention::KINDS as $key => $label)
                     <label class="chip chip-radio"><input type="radio" name="kind" value="{{ $key }}" @checked(old('kind', $intervention->kind) === $key) data-planning-kind>
-                        <x-icon :name="match ($key) { 'rdv' => 'calendar', 'rappel' => 'bell', default => 'hard-hat' }" /> {{ $label }}</label>
+                        <x-icon :name="match ($key) { 'rdv' => 'calendar', 'rappel' => 'bell', 'absence' => 'moon', default => 'hard-hat' }" /> {{ $label }}</label>
                 @endforeach
             </div>
             <p class="small muted" data-kind-only="rappel" style="margin:-.5rem 0 1rem">Une tâche à une date et une heure (ex. « Rappeler M. Martin ») : une notification arrive sur le téléphone à l'heure prévue.</p>
+            <p class="small muted" data-kind-only="absence" style="margin:-.5rem 0 1rem">Congés, formation, maladie… : la personne apparaît absente dans l'agenda et la vue Équipe, et l'application prévient si un rendez-vous tombe pendant son absence.</p>
 
             @if ($assignees->count() > 1)
                 <div class="field" style="margin-bottom:1rem">
@@ -39,7 +40,7 @@
             @endif
 
             <div class="form-grid cols-2">
-                <div class="field span-2 @error('client_id') has-error @enderror">
+                <div class="field span-2 @error('client_id') has-error @enderror" data-kind-only="chantier rdv rappel">
                     <label for="client_id">Client <span data-kind-only="chantier">*</span><span data-kind-only="rdv rappel" class="muted small">(facultatif)</span></label>
                     <div class="client-search">
                         <input type="search" placeholder="Rechercher : nom, téléphone, ville…" aria-label="Rechercher un client" autocomplete="off" data-client-search>
@@ -89,15 +90,20 @@
                     <datalist id="appointment-titles">
                         @foreach (\App\Models\Intervention::APPOINTMENT_TITLES as $title)<option value="{{ $title }}">@endforeach
                     </datalist>
+                    <datalist id="absence-reasons">
+                        @foreach (\App\Models\Intervention::ABSENCE_REASONS as $reason)<option value="{{ $reason }}">@endforeach
+                    </datalist>
                     @error('title')<span class="error">{{ $message }}</span>@enderror
                 </div>
 
                 <x-field name="starts_on" label="Date" type="date" :value="$intervention->starts_on?->toDateString()" required />
-                <x-field name="start_time" label="Heure" type="time" :value="$intervention->start_time" />
+                <div data-kind-only="chantier rdv rappel">
+                    <x-field name="start_time" label="Heure" type="time" :value="$intervention->start_time" />
+                </div>
                 <div data-kind-only="rdv">
                     <x-field name="end_time" label="Heure de fin" type="time" :value="$intervention->end_time" hint="Vide = 1 heure." />
                 </div>
-                <div data-kind-only="chantier">
+                <div data-kind-only="chantier absence">
                     <x-field name="ends_on" label="Fin (si plusieurs jours)" type="date" :value="$intervention->exists && $intervention->days() > 1 ? $intervention->ends_on->toDateString() : ''" />
                 </div>
                 @if ($intervention->exists)
@@ -115,6 +121,9 @@
             </div>
         </div>
         <div class="form-actions sticky-actions">
+            @error('conflict')
+                <label class="check conflict-confirm"><input type="checkbox" name="confirm_conflict" value="1"> <span>Enregistrer quand même</span></label>
+            @enderror
             <button class="btn" type="submit">Enregistrer</button>
             <a class="btn btn-secondary" href="{{ $intervention->exists ? route('planning.show', $intervention) : route('planning.index') }}">Annuler</a>
         </div>

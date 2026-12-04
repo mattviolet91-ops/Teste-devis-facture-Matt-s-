@@ -225,7 +225,12 @@ final class Guide
                     '« Ajouter à mon agenda » : le rendez-vous va dans l\'agenda du téléphone.',
                     'Une fois terminé : « Fait », puis « Faire le devis » (après une visite) ou « Faire le rapport d\'intervention » (après des travaux).',
                 ],
-                'tips' => ['La météo des prochains jours s\'affiche pour décider d\'aller sur le toit ou non.'],
+                'tips' => [
+                    'La météo des prochains jours s\'affiche pour décider d\'aller sur le toit ou non.',
+                    'Agenda des commerciaux (gérant) : « Pour qui » place le rendez-vous dans son agenda. Il est prévenu tout de suite sur son téléphone quand vous ajoutez, déplacez, donnez à quelqu\'un d\'autre ou supprimez un rendez-vous ; vous êtes prévenu quand il change le sien.',
+                    'Vue « Équipe » (gérant) : pour un jour, l\'agenda de chaque personne côte à côte. Touchez une heure libre pour y ajouter un rendez-vous.',
+                    '« Absence » : congés, formation, maladie… La personne apparaît absente, et l\'application prévient si un rendez-vous tombe pendant son absence ou en même temps qu\'un autre (« Enregistrer quand même » pour confirmer).',
+                ],
             ],
             [
                 'id' => 'rapports', 'title' => 'Rapports et certificats', 'icon' => 'note', 'route' => 'reports.create', 'link' => null,

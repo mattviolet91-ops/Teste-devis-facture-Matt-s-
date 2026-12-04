@@ -33,7 +33,8 @@ class PlanningNotifications extends Command
     private function tomorrow(PushService $push): int
     {
         $tomorrow = today()->addDay();
-        $items = Intervention::query()->where('status', 'planned')->whereDate('starts_on', $tomorrow)
+        // Les absences ne se rappellent pas (elles apparaissent dans l'agenda et la vue Équipe).
+        $items = Intervention::query()->where('status', 'planned')->where('kind', '!=', 'absence')->whereDate('starts_on', $tomorrow)
             ->visible()->with(['client', 'worksite', 'user'])->orderBy('start_time')->get();
 
         // Le gérant reçoit tout ; chaque commercial reçoit seulement son agenda.
@@ -93,7 +94,7 @@ class PlanningNotifications extends Command
     /** Chaque matin : rappel 1 ou 2 jours avant (vous, et le client par email si demandé). */
     private function reminders(PushService $push, MailSettings $mail): int
     {
-        $items = Intervention::query()->where('status', 'planned')->whereNull('reminder_sent_at')
+        $items = Intervention::query()->where('status', 'planned')->where('kind', '!=', 'absence')->whereNull('reminder_sent_at')
             ->whereIn('remind_days', [1, 2])->whereDate('starts_on', '>', today())->whereDate('starts_on', '<=', today()->addDays(2))
             ->visible()->with(['client', 'worksite', 'quote', 'user'])->get()
             ->filter(fn (Intervention $i) => $i->starts_on->isSameDay(today()->addDays($i->remind_days)));

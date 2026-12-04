@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\Quote;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\AgendaService;
 use App\Services\JobCostService;
 use App\Services\PlanningMessages;
 use App\Services\Settings;
@@ -28,20 +29,27 @@ class PlanningController extends Controller
 {
     public function index(Request $request): View
     {
-        $mode = $request->query('vue') === 'mois' ? 'mois' : 'semaine';
+        // Agenda : le commercial voit le sien ; le gérant voit tout, celui d'une personne, ou l'équipe côte à côte.
+        $user = $request->user();
+        $people = $user->isAdmin() ? $this->assignees() : collect();
+        $mode = match ($request->query('vue')) {
+            'mois' => 'mois',
+            'equipe' => $people->count() > 1 ? 'equipe' : 'semaine',
+            default => 'semaine',
+        };
         try {
             $date = Carbon::parse((string) $request->query('date', today()->toDateString()))->startOfDay();
         } catch (\Throwable) {
             $date = today();
+        }
+        if ($mode === 'equipe') {
+            return $this->team($date, $people);
         }
 
         [$from, $to] = $mode === 'mois'
             ? [$date->copy()->startOfMonth(), $date->copy()->endOfMonth()->startOfDay()]
             : [$date->copy()->startOfWeek(), $date->copy()->endOfWeek()->startOfDay()];
 
-        // Agenda : le commercial voit le sien ; le gérant voit tout, ou seulement celui d'une personne.
-        $user = $request->user();
-        $people = $user->isAdmin() ? $this->assignees() : collect();
         $for = $user->isAdmin() && $people->contains('id', $request->integer('pour')) ? $request->integer('pour') : null;
         $interventions = Intervention::query()->between($from, $to)->visible()->visibleTo($user)
             ->when($for, fn ($q) => $q->where('user_id', $for))
@@ -61,7 +69,7 @@ class PlanningController extends Controller
             'to' => $to,
             'days' => $days,
             // Météo des prochains jours (lue dans le cache, mise à jour toutes les heures).
-            'weather' => $interventions->where('status', 'planned')->mapWithKeys(fn (Intervention $i) => [$i->id => app(WeatherService::class)->forIntervention($i)])->filter(),
+            'weather' => $interventions->where('status', 'planned')->reject->isAbsence()->mapWithKeys(fn (Intervention $i) => [$i->id => app(WeatherService::class)->forIntervention($i)])->filter(),
             'previous' => ($mode === 'mois' ? $from->copy()->subMonth() : $from->copy()->subWeek())->toDateString(),
             'next' => ($mode === 'mois' ? $from->copy()->addMonth() : $from->copy()->addWeek())->toDateString(),
             // Devis acceptés sans intervention prévue : à planifier.
@@ -73,16 +81,35 @@ class PlanningController extends Controller
         ]);
     }
 
+    /** Vue « Équipe » : pour un jour, l'agenda de chaque personne côte à côte (qui est libre, et quand). */
+    private function team(Carbon $day, Collection $people): View
+    {
+        $items = Intervention::query()->between($day, $day)->visible()->where('status', '!=', 'cancelled')
+            ->with(['client', 'worksite'])->orderBy('start_time')->get()->groupBy('user_id');
+
+        return view('planning.team', [
+            'day' => $day,
+            'people' => $people,
+            'items' => $items,
+            'previous' => $day->copy()->subDay()->toDateString(),
+            'next' => $day->copy()->addDay()->toDateString(),
+        ]);
+    }
+
     public function create(Request $request): View
     {
-        $kind = in_array($request->query('type'), ['rdv', 'rappel'], true) ? $request->query('type') : 'chantier';
+        $kind = in_array($request->query('type'), ['rdv', 'rappel', 'absence'], true) ? $request->query('type') : 'chantier';
         $appointment = $kind === 'rdv';
         $intervention = new Intervention([
             'kind' => $kind,
             'starts_on' => today(),
-            'start_time' => $kind === 'chantier' ? '08:00' : '09:00',
+            'start_time' => match ($kind) {
+                'chantier' => '08:00', 'absence' => null, default => '09:00'
+            },
             'end_time' => $appointment ? '10:00' : null,
-            'title' => $appointment ? Intervention::APPOINTMENT_TITLES[0] : null,
+            'title' => match ($kind) {
+                'rdv' => Intervention::APPOINTMENT_TITLES[0], 'absence' => Intervention::ABSENCE_REASONS[0], default => null
+            },
             'status' => 'planned',
         ]);
         // Le gérant peut préparer directement un élément pour un commercial (?pour=ID).
@@ -97,6 +124,12 @@ class PlanningController extends Controller
         } elseif ($client = Client::query()->find($request->integer('client'))) {
             $intervention->client_id = $client->id;
         }
+        if ($request->filled('heure') && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $request->query('heure')) && $kind !== 'absence') {
+            $intervention->start_time = (string) $request->query('heure');
+            if ($appointment) {
+                $intervention->end_time = Carbon::createFromFormat('H:i', $intervention->start_time)->addHour()->format('H:i');
+            }
+        }
         if ($request->filled('date')) {
             try {
                 $intervention->starts_on = Carbon::parse((string) $request->query('date'));
@@ -109,15 +142,21 @@ class PlanningController extends Controller
         return view('planning.form', $this->formData($intervention));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AgendaService $agenda): RedirectResponse
     {
-        $intervention = Intervention::query()->create($this->validated($request));
+        $data = $this->validated($request);
+        $this->checkConflicts($request, $agenda, $data);
+        $intervention = Intervention::query()->create($data);
         $this->refreshWeather($intervention);
-        $what = $intervention->isAppointment() ? 'Rendez-vous' : 'Intervention';
+        // La personne dont l'agenda change est prévenue sur son téléphone (et le gérant, si c'est un commercial).
+        $agenda->created($intervention, $request->user());
+        $what = match ($intervention->kind) {
+            'rdv' => 'Rendez-vous', 'absence' => 'Absence', 'rappel' => 'Rappel', default => 'Intervention'
+        };
         ActivityLogger::log('planning.created', "$what planifié(e) {$intervention->whenLabel()} : {$intervention->title}", $intervention->client);
 
         return redirect()->route('planning.show', $intervention)
-            ->with('status', $what.' ajouté'.($intervention->isAppointment() ? '' : 'e').' au planning.'.($intervention->client ? ' Prévenez le client ci-dessous.' : ''));
+            ->with('status', $what.' ajouté'.(in_array($intervention->kind, ['rdv', 'rappel'], true) ? '' : 'e').' au planning.'.($intervention->client ? ' Prévenez le client ci-dessous.' : ''));
     }
 
     public function show(Intervention $intervention): View
@@ -137,9 +176,12 @@ class PlanningController extends Controller
         return view('planning.form', $this->formData($intervention));
     }
 
-    public function update(Request $request, Intervention $intervention): RedirectResponse
+    public function update(Request $request, Intervention $intervention, AgendaService $agenda): RedirectResponse
     {
-        $intervention->fill($this->validated($request));
+        $before = AgendaService::snapshot($intervention);
+        $data = $this->validated($request);
+        $this->checkConflicts($request, $agenda, $data, $intervention->id);
+        $intervention->fill($data);
         // Date ou rappel changé : le rappel repartira.
         if ($intervention->isDirty(['starts_on', 'start_time', 'remind_days'])) {
             $intervention->reminder_sent_at = null;
@@ -147,6 +189,7 @@ class PlanningController extends Controller
         }
         $intervention->save();
         $this->refreshWeather($intervention);
+        $agenda->updated($intervention->fresh(), $before, $request->user());
 
         return redirect()->route('planning.show', $intervention)->with('status', ($intervention->isAppointment() ? 'Rendez-vous' : 'Intervention').' enregistré'.($intervention->isAppointment() ? '' : 'e').'.');
     }
@@ -184,9 +227,10 @@ class PlanningController extends Controller
         }
     }
 
-    public function destroy(Intervention $intervention): RedirectResponse
+    public function destroy(Request $request, Intervention $intervention, AgendaService $agenda): RedirectResponse
     {
         $date = $intervention->starts_on->toDateString();
+        $agenda->deleted($intervention, $request->user());
         $intervention->delete();
 
         return redirect()->route('planning.index', ['date' => $date])->with('status', 'Supprimé du planning.');
@@ -256,6 +300,25 @@ class PlanningController extends Controller
         ];
     }
 
+    /**
+     * Même personne déjà prise au même moment (rendez-vous, absence, chantier) : on le signale,
+     * l'utilisateur peut confirmer avec « Enregistrer quand même ».
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function checkConflicts(Request $request, AgendaService $agenda, array $data, ?int $ignore = null): void
+    {
+        if ($request->boolean('confirm_conflict')) {
+            return;
+        }
+        $conflicts = $agenda->conflicts($data, $ignore);
+        if ($conflicts->isNotEmpty()) {
+            throw ValidationException::withMessages(['conflict' => $agenda->describe(
+                $conflicts, User::query()->find($data['user_id']), (int) $data['user_id'] === (int) $request->user()->id,
+            )]);
+        }
+    }
+
     /** Comptes actifs à qui le gérant peut attribuer un rendez-vous, un chantier ou un rappel. */
     private function assignees(): Collection
     {
@@ -277,7 +340,7 @@ class PlanningController extends Controller
             'kind' => ['nullable', Rule::in(array_keys(Intervention::KINDS))],
             // Un chantier est toujours chez un client ; un rendez-vous peut être sans client.
             'user_id' => ['nullable', 'integer', Rule::in($request->user()->isAdmin() ? $this->assignees()->pluck('id')->all() : [$request->user()->id])],
-            'client_id' => [Rule::requiredIf(! in_array($request->input('kind'), ['rdv', 'rappel'], true)), 'nullable', 'integer', Rule::exists('clients', 'id')->whereNull('deleted_at')],
+            'client_id' => [Rule::requiredIf(! in_array($request->input('kind'), ['rdv', 'rappel', 'absence'], true)), 'nullable', 'integer', Rule::exists('clients', 'id')->whereNull('deleted_at')],
             'location' => ['nullable', 'string', 'max:200'],
             'worksite_id' => ['nullable', 'integer', Rule::exists('worksites', 'id')->where('client_id', $request->integer('client_id'))],
             'quote_id' => ['nullable', 'integer', Rule::exists('quotes', 'id')->where('client_id', $request->integer('client_id'))],
@@ -309,11 +372,15 @@ class PlanningController extends Controller
                 throw ValidationException::withMessages([$field => 'Ce document est réservé à la personne qui l\'a créé.']);
             }
         }
-        // Rappel : une simple tâche datée, sans devis, facture ni chantier.
-        if ($data['kind'] === 'rappel') {
+        // Rappel : une simple tâche datée, sans devis, facture ni chantier. Absence : des jours entiers, sans client.
+        if (in_array($data['kind'], ['rappel', 'absence'], true)) {
             foreach (['worksite_id', 'quote_id', 'project_id', 'invoice_id', 'location', 'end_time'] as $field) {
                 $data[$field] = null;
             }
+        }
+        if ($data['kind'] === 'absence') {
+            $data['client_id'] = null;
+            $data['start_time'] = null;
         }
         // Devis ou facture choisi sans chantier : celui du document.
         if (empty($data['project_id'])) {
@@ -332,8 +399,8 @@ class PlanningController extends Controller
             $data['end_time'] = null;
         }
         $data['ends_on'] = $data['ends_on'] ?? $data['starts_on'];
-        $data['remind_days'] = $data['kind'] === 'rappel' ? 0 : (int) ($data['remind_days'] ?? 1);
-        $data['remind_client'] = $data['kind'] !== 'rappel' && $request->boolean('remind_client') && ! empty($data['client_id']);
+        $data['remind_days'] = in_array($data['kind'], ['rappel', 'absence'], true) ? 0 : (int) ($data['remind_days'] ?? 1);
+        $data['remind_client'] = ! in_array($data['kind'], ['rappel', 'absence'], true) && $request->boolean('remind_client') && ! empty($data['client_id']);
         $data['status'] = $data['status'] ?? 'planned';
 
         return $data;

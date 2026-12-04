@@ -18,7 +18,11 @@ class Intervention extends Model
         'chantier' => 'Chantier',
         'rdv' => 'Rendez-vous',
         'rappel' => 'Rappel',
+        'absence' => 'Absence',
     ];
+
+    /** Motifs d'absence proposés (congés, formation…). */
+    public const ABSENCE_REASONS = ['Congés', 'Formation', 'Maladie', 'Rendez-vous personnel', 'Autre'];
 
     /** Objets de rendez-vous proposés. */
     public const APPOINTMENT_TITLES = [
@@ -101,6 +105,12 @@ class Intervention extends Model
     public function isAppointment(): bool
     {
         return $this->kind === 'rdv';
+    }
+
+    /** Absence (congés, formation…) : la personne n'est pas disponible ces jours-là. */
+    public function isAbsence(): bool
+    {
+        return $this->kind === 'absence';
     }
 
     /** Nom affiché dans le planning : le client, sinon l'objet du rendez-vous. */

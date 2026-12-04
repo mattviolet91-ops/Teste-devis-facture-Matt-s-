@@ -23,7 +23,7 @@
             <li><span>Quand</span><strong>{{ ucfirst($intervention->whenLabel()) }}</strong></li>
             @if ($address)<li><span>Adresse</span><a href="{{ \App\Support\Maps::directions($address) }}" target="_blank" rel="noopener" data-nav="{{ $address }}">{{ $address }}</a></li>@endif
             @if ($client?->phone)<li><span>Téléphone</span><a href="tel:{{ $phone }}">{{ $client->phone }}</a></li>@endif
-            <li><span>Rappel</span><strong>{{ \App\Models\Intervention::REMINDERS[$intervention->remind_days ?? 0] ?? '—' }}{{ $intervention->remind_client && $client?->email ? ' · email au client' : '' }}{{ $intervention->reminder_sent_at ? ' (envoyé le '.$intervention->reminder_sent_at->format('d/m').')' : '' }}</strong></li>
+            @unless ($intervention->isAbsence())<li><span>Rappel</span><strong>{{ \App\Models\Intervention::REMINDERS[$intervention->remind_days ?? 0] ?? '—' }}{{ $intervention->remind_client && $client?->email ? ' · email au client' : '' }}{{ $intervention->reminder_sent_at ? ' (envoyé le '.$intervention->reminder_sent_at->format('d/m').')' : '' }}</strong></li>@endunless
             @if ($intervention->creator && $intervention->created_by !== auth()->id())<li><span>Ajouté par</span><strong>{{ $intervention->creator->name }}</strong></li>@endif
             @if ($intervention->project && auth()->user()->isAdmin())<li><span>Chantier</span><a href="{{ route('expenses.project', $intervention->project) }}">{{ $intervention->project->title }}</a></li>@elseif ($intervention->project)<li><span>Chantier</span><span>{{ $intervention->project->title }}</span></li>@endif
             @if ($intervention->quote)<li><span>Devis</span><a href="{{ route('quotes.show', $intervention->quote) }}">{{ $intervention->quote->number }}</a></li>@endif
@@ -32,7 +32,7 @@
         @if ($intervention->notes)<p class="pre-line">{{ $intervention->notes }}</p>@endif
         <div class="action-bar">
             <a class="btn btn-secondary" href="{{ route('planning.edit', $intervention) }}">Modifier</a>
-            @if ($intervention->status === 'planned')
+            @if ($intervention->status === 'planned' && ! $intervention->isAbsence())
                 <form method="POST" action="{{ route('planning.update', $intervention) }}">
                     @csrf
                     @method('PUT')

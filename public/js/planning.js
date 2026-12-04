@@ -29,7 +29,7 @@
     client.required = k === 'chantier';
     client.options[0].textContent = k === 'chantier' ? 'Choisir un client…' : 'Aucun client (fournisseur, comptable…)';
     // Les objets types ne sont proposés que pour les rendez-vous.
-    if (k === 'rdv') { title.setAttribute('list', 'appointment-titles'); } else { title.removeAttribute('list'); }
+    if (k === 'rdv') { title.setAttribute('list', 'appointment-titles'); } else if (k === 'absence') { title.setAttribute('list', 'absence-reasons'); } else { title.removeAttribute('list'); }
   }
 
   // Les options sont reconstruites (et non masquées : l'iPhone affiche quand même les options masquées).

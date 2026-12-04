@@ -10,6 +10,7 @@
             <a class="btn" href="{{ route('planning.create', array_filter(['type' => 'rdv', 'pour' => $for])) }}"><x-icon name="plus" /> Rendez-vous</a>
             <a class="btn btn-secondary" href="{{ route('planning.create', array_filter(['pour' => $for])) }}"><x-icon name="plus" /> Chantier</a>
             <a class="btn btn-secondary" href="{{ route('planning.create', array_filter(['type' => 'rappel', 'pour' => $for])) }}"><x-icon name="plus" /> Rappel</a>
+            <a class="btn btn-secondary" href="{{ route('planning.create', array_filter(['type' => 'absence', 'pour' => $for])) }}"><x-icon name="plus" /> Absence</a>
         </div>
     </div>
 
@@ -30,6 +31,9 @@
             <a class="chip" href="{{ route('planning.index', ['vue' => $mode, 'date' => $next]) }}" aria-label="Suivant">→</a>
             <a class="chip {{ $mode === 'semaine' ? 'is-active' : '' }}" href="{{ route('planning.index', ['vue' => 'semaine', 'date' => $from->toDateString()]) }}">Semaine</a>
             <a class="chip {{ $mode === 'mois' ? 'is-active' : '' }}" href="{{ route('planning.index', ['vue' => 'mois', 'date' => $from->toDateString()]) }}">Mois</a>
+            @if ($people->count() > 1)
+                <a class="chip" href="{{ route('planning.index', ['vue' => 'equipe', 'date' => ($from->lte(today()) && $to->gte(today()) ? today() : $from)->toDateString()]) }}"><x-icon name="users" /> Équipe</a>
+            @endif
         </div>
     </div>
 
@@ -42,8 +46,8 @@
                 </div>
                 <div class="planning-items">
                     @foreach ($day['items'] as $item)
-                        <div class="swipe" @if ($item->status === 'planned') data-swipe @endif>
-                        @if ($item->status === 'planned')
+                        <div class="swipe" @if ($item->status === 'planned' && ! $item->isAbsence()) data-swipe @endif>
+                        @if ($item->status === 'planned' && ! $item->isAbsence())
                             <form class="swipe-actions" method="POST" action="{{ route('planning.done', $item) }}">
                                 @csrf
                                 <button class="swipe-action swipe-ok" type="submit" tabindex="-1"><x-icon name="check" /> Fait</button>
@@ -51,7 +55,7 @@
                         @endif
                         <a class="planning-item swipe-content kind-{{ $item->kind }} status-{{ $item->status }}" href="{{ route('planning.show', $item) }}">
                             <strong>{{ $item->start_time && $item->starts_on->isSameDay($day['date']) ? ($item->isAppointment() ? $item->timeRange() : $item->timeLabel()).' · ' : '' }}{{ $item->heading() }}</strong>
-                            <span class="small">{{ $item->isAppointment() ? 'RDV · ' : ($item->kind === 'rappel' ? 'Rappel · ' : '') }}@if ($people->count() > 1 && $item->user)<span class="badge">{{ $item->user_id === auth()->id() ? 'Moi' : $item->user->name }}</span> @endif{{ $item->client ? $item->title : '' }}{{ $item->days() > 1 ? ' (jour '.((int) $item->starts_on->diffInDays($day['date']) + 1).'/'.$item->days().')' : '' }}</span>
+                            <span class="small">{{ $item->isAppointment() ? 'RDV · ' : ($item->kind === 'rappel' ? 'Rappel · ' : ($item->isAbsence() ? 'Absence · ' : '')) }}@if ($people->count() > 1 && $item->user)<span class="badge">{{ $item->user_id === auth()->id() ? 'Moi' : $item->user->name }}</span> @endif{{ $item->client ? $item->title : '' }}{{ $item->days() > 1 ? ' (jour '.((int) $item->starts_on->diffInDays($day['date']) + 1).'/'.$item->days().')' : '' }}</span>
                             @if ($item->address())<span class="small muted">{{ $item->location ?: ($item->worksite?->city ?? $item->client?->city) }}</span>@endif
                             @if ($meteo = $weather[$item->id][$day['date']->toDateString()] ?? null)
                                 @if ($meteo['alerts'])
