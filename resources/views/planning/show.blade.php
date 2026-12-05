@@ -12,7 +12,7 @@
         <div>
             <h1>{{ $intervention->title }}</h1>
             <p><span class="badge">{{ \App\Models\Intervention::KINDS[$intervention->kind] ?? 'Chantier' }}</span>
-                @if (auth()->user()->isAdmin() && $intervention->user && $intervention->user_id !== auth()->id())<span class="badge badge-info">Pour {{ $intervention->user->name }}</span>@endif
+                @if ($intervention->participants->isNotEmpty() || (auth()->user()->isAdmin() && $intervention->user && $intervention->user_id !== auth()->id()))<span class="badge badge-info">{{ $intervention->peopleLabel(auth()->user()) }}</span>@endif
                 @if ($client)<a href="{{ route('clients.show', $client) }}">{{ $client->displayName() }}</a>@endif
                 · <span class="badge">{{ $intervention->statusLabel() }}</span></p>
         </div>
@@ -31,12 +31,19 @@
         </ul>
         @if ($intervention->notes)<p class="pre-line">{{ $intervention->notes }}</p>@endif
         <div class="action-bar">
-            <a class="btn btn-secondary" href="{{ route('planning.edit', $intervention) }}">Modifier</a>
-            @if ($intervention->status === 'planned' && ! $intervention->isAbsence())
+            @php $editable = auth()->user()->canEdit($intervention); @endphp
+            @unless ($editable)
+                <p class="small muted" style="flex-basis:100%;margin:0">Rendez-vous géré par {{ $intervention->user?->name ?? 'le gérant' }} : vous pouvez le consulter, pas le modifier.</p>
+            @endunless
+            @if ($editable)
+                <a class="btn btn-secondary" href="{{ route('planning.edit', $intervention) }}">Modifier</a>
+            @endif
+            @if ($editable && $intervention->status === 'planned' && ! $intervention->isAbsence())
                 <form method="POST" action="{{ route('planning.update', $intervention) }}">
                     @csrf
                     @method('PUT')
                     @foreach (['kind', 'user_id', 'client_id', 'worksite_id', 'quote_id', 'project_id', 'invoice_id', 'location', 'title', 'start_time', 'end_time', 'notes'] as $f)<input type="hidden" name="{{ $f }}" value="{{ $intervention->$f }}">@endforeach
+                    {{-- « Fait » : les personnes présentes ne changent pas (pas de « participants_form »). --}}
                     <input type="hidden" name="starts_on" value="{{ $intervention->starts_on->toDateString() }}">
                     <input type="hidden" name="ends_on" value="{{ $intervention->ends_on->toDateString() }}">
                     <input type="hidden" name="status" value="done">
@@ -45,11 +52,13 @@
             @endif
             <a class="btn btn-secondary" href="{{ route('planning.ics', $intervention) }}"><x-icon name="calendar" /> Ajouter à mon agenda</a>
             <a class="btn btn-secondary" href="{{ route('planning.index', ['date' => $intervention->starts_on->toDateString()]) }}">Voir la semaine</a>
-            <form method="POST" action="{{ route('planning.destroy', $intervention) }}" data-confirm="Supprimer du planning ?">
-                @csrf
-                @method('DELETE')
-                <button class="btn btn-secondary" type="submit"><x-icon name="trash" /> Supprimer</button>
-            </form>
+            @if ($editable)
+                <form method="POST" action="{{ route('planning.destroy', $intervention) }}" data-confirm="Supprimer du planning ?">
+                    @csrf
+                    @method('DELETE')
+                    <button class="btn btn-secondary" type="submit"><x-icon name="trash" /> Supprimer</button>
+                </form>
+            @endif
         </div>
     </div>
 
@@ -71,7 +80,7 @@
     </div>
     @endif
 
-    @if ($client)
+    @if ($client && auth()->user()->canEdit($intervention))
     <div class="card">
         <h2>Comment nous a-t-il connus ?</h2>
         <form method="POST" action="{{ route('planning.source', $intervention) }}" class="form-grid cols-2">

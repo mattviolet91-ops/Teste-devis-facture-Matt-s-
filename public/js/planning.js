@@ -94,6 +94,18 @@
   if (invoice) { invoice.addEventListener('change', function () { pickProject(find(links().invoices, invoice.value)); }); }
   form.querySelectorAll('[data-planning-kind]').forEach(function (r) { r.addEventListener('change', applyKind); });
 
+  // « Avec » : la personne choisie dans « Pour qui » n'est pas proposée une seconde fois.
+  var owner = form.querySelector('#user_id');
+  function syncParticipants() {
+    if (!owner) { return; }
+    form.querySelectorAll('[data-participant]').forEach(function (label) {
+      var same = label.getAttribute('data-participant') === owner.value;
+      label.hidden = same;
+      if (same) { label.querySelector('input').checked = false; }
+    });
+  }
+  if (owner) { owner.addEventListener('change', syncParticipants); syncParticipants(); }
+
   // Recherche d'un client : chaque mot doit se retrouver dans le nom, le téléphone, l'email ou la ville.
   var search = form.querySelector('[data-client-search]');
   var results = form.querySelector('[data-client-results]');

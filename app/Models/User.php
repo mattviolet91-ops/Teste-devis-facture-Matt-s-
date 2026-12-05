@@ -79,8 +79,17 @@ class User extends Authenticatable
         }
 
         return $item instanceof Intervention
-            ? (int) $item->user_id === (int) $this->id
+            ? (int) $item->user_id === (int) $this->id || $item->participants()->whereKey($this->id)->exists()
             : (int) $item->created_by === (int) $this->id;
+    }
+
+    /**
+     * Modifier un élément du planning : le gérant, ou la personne principale. Un commercial
+     * ajouté au rendez-vous d'un autre le voit seulement.
+     */
+    public function canEdit(Intervention $item): bool
+    {
+        return $this->isAdmin() || (int) $item->user_id === (int) $this->id;
     }
 
     /** Le compte peut-il ouvrir cette page ? */

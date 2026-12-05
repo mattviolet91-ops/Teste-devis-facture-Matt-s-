@@ -35,12 +35,14 @@ class PlanningNotifications extends Command
         $tomorrow = today()->addDay();
         // Les absences ne se rappellent pas (elles apparaissent dans l'agenda et la vue Équipe).
         $items = Intervention::query()->where('status', 'planned')->where('kind', '!=', 'absence')->whereDate('starts_on', $tomorrow)
-            ->visible()->with(['client', 'worksite', 'user'])->orderBy('start_time')->get();
+            ->visible()->with(['client', 'worksite', 'user', 'participants'])->orderBy('start_time')->get();
 
-        // Le gérant reçoit tout ; chaque commercial reçoit seulement son agenda.
+        // Le gérant reçoit tout ; chaque commercial reçoit seulement son agenda (dont les rendez-vous où il est présent).
         $groups = $items->isNotEmpty() ? ['admins' => $items] : [];
-        foreach ($items->filter(fn (Intervention $i) => $i->user && ! $i->user->isAdmin() && ! $i->user->disabled_at)->groupBy('user_id') as $userId => $own) {
-            $groups[(int) $userId] = $own;
+        foreach ($items as $item) {
+            foreach ($item->people()->filter(fn ($p) => ! $p->isAdmin() && ! $p->disabled_at) as $person) {
+                $groups[$person->id] = ($groups[$person->id] ?? collect())->push($item);
+            }
         }
         foreach ($groups as $recipient => $list) {
             $rdv = $list->filter->isAppointment()->count();
@@ -68,7 +70,7 @@ class PlanningNotifications extends Command
         $now = now();
         // Rendez-vous : 1 heure avant. Rappel : à l'heure prévue (ou dès que possible s'il vient de passer).
         $items = Intervention::query()->whereIn('kind', ['rdv', 'rappel'])->where('status', 'planned')->whereNull('reminded_at')
-            ->whereDate('starts_on', today())->whereNotNull('start_time')->visible()->with(['client', 'worksite', 'user'])->get()
+            ->whereDate('starts_on', today())->whereNotNull('start_time')->visible()->with(['client', 'worksite', 'user', 'participants'])->get()
             ->filter(function (Intervention $i) use ($now) {
                 $start = Carbon::parse($i->starts_on->toDateString().' '.$i->start_time);
 
@@ -96,7 +98,7 @@ class PlanningNotifications extends Command
     {
         $items = Intervention::query()->where('status', 'planned')->where('kind', '!=', 'absence')->whereNull('reminder_sent_at')
             ->whereIn('remind_days', [1, 2])->whereDate('starts_on', '>', today())->whereDate('starts_on', '<=', today()->addDays(2))
-            ->visible()->with(['client', 'worksite', 'quote', 'user'])->get()
+            ->visible()->with(['client', 'worksite', 'quote', 'user', 'participants'])->get()
             ->filter(fn (Intervention $i) => $i->starts_on->isSameDay(today()->addDays($i->remind_days)));
 
         $messages = app(PlanningMessages::class);
@@ -125,15 +127,15 @@ class PlanningNotifications extends Command
     }
 
     /**
-     * Notification d'un élément de l'agenda : au gérant (il voit tout) et, si l'élément est
-     * pour un commercial, aussi sur le téléphone de ce commercial.
+     * Notification d'un élément de l'agenda : au gérant (il voit tout) et, sur leur téléphone,
+     * aux commerciaux de cet élément (personne principale ou présente).
      */
     private function notify(PushService $push, Intervention $item, string $title, string $body): void
     {
         $url = route('planning.show', $item);
         $push->send($title, $body, $url);
-        if ($item->user && ! $item->user->isAdmin() && ! $item->user->disabled_at) {
-            $push->send($title, $body, $url, $item->user_id);
+        foreach ($item->people()->filter(fn ($p) => ! $p->isAdmin() && ! $p->disabled_at) as $person) {
+            $push->send($title, $body, $url, $person->id);
         }
     }
 

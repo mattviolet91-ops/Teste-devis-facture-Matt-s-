@@ -63,6 +63,10 @@ class RestrictByRole
                 if ($item && ! $user->canSee($item)) {
                     abort(403, 'Ce document ou ce rendez-vous est réservé à la personne qui l\'a créé.');
                 }
+                // Présent sur le rendez-vous d'un autre : il le consulte, sans le modifier.
+                if ($item instanceof Intervention && ! in_array($request->route()?->getName(), ['planning.show', 'planning.ics'], true) && ! $user->canEdit($item)) {
+                    abort(403, 'Ce rendez-vous est géré par le gérant : vous pouvez le consulter, pas le modifier.');
+                }
             }
         }
 

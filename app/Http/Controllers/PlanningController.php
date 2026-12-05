@@ -53,8 +53,8 @@ class PlanningController extends Controller
 
         $for = $user->isAdmin() && $people->contains('id', $request->integer('pour')) ? $request->integer('pour') : null;
         $interventions = Intervention::query()->between($from, $to)->visible()->visibleTo($user)
-            ->when($for, fn ($q) => $q->where('user_id', $for))
-            ->with(['client', 'worksite', 'user'])->orderBy('starts_on')->orderBy('start_time')->get();
+            ->when($for, fn ($q) => $q->involving($for))
+            ->with(['client', 'worksite', 'user', 'participants'])->orderBy('starts_on')->orderBy('start_time')->get();
 
         $days = [];
         for ($day = $from->copy(); $day->lte($to); $day->addDay()) {
@@ -85,8 +85,15 @@ class PlanningController extends Controller
     /** Vue « Équipe » : pour un jour, l'agenda de chaque personne côte à côte (qui est libre, et quand). */
     private function team(Carbon $day, Collection $people): View
     {
-        $items = Intervention::query()->between($day, $day)->visible()->where('status', '!=', 'cancelled')
-            ->with(['client', 'worksite'])->orderBy('start_time')->get()->groupBy('user_id');
+        // Un élément à plusieurs apparaît dans la colonne de chaque personne présente.
+        $items = collect();
+        $list = Intervention::query()->between($day, $day)->visible()->where('status', '!=', 'cancelled')
+            ->with(['client', 'worksite', 'user', 'participants'])->orderBy('start_time')->get();
+        foreach ($list as $item) {
+            foreach ($item->people() as $person) {
+                $items->put($person->id, $items->get($person->id, collect())->push($item));
+            }
+        }
 
         return view('planning.team', [
             'day' => $day,
@@ -146,11 +153,13 @@ class PlanningController extends Controller
     public function store(Request $request, AgendaService $agenda): RedirectResponse
     {
         $data = $this->validated($request);
-        $this->checkConflicts($request, $agenda, $data);
+        $participants = $this->participants($request, $data);
+        $this->checkConflicts($request, $agenda, $data, null, $participants);
         $intervention = Intervention::query()->create($data);
+        $intervention->participants()->sync($participants);
         $this->refreshWeather($intervention);
-        // La personne dont l'agenda change est prévenue sur son téléphone (et le gérant, si c'est un commercial).
-        $agenda->created($intervention, $request->user());
+        // Les personnes dont l'agenda change sont prévenues sur leur téléphone (et le gérant, si c'est un commercial).
+        $agenda->created($intervention->fresh(), $request->user());
         $what = match ($intervention->kind) {
             'rdv' => 'Rendez-vous', 'absence' => 'Absence', 'rappel' => 'Rappel', default => 'Intervention'
         };
@@ -163,7 +172,7 @@ class PlanningController extends Controller
     public function show(Intervention $intervention): View
     {
         abort_if($intervention->client_id && ! $intervention->client, 404);
-        $intervention->load(['client', 'worksite', 'quote', 'project', 'invoice']);
+        $intervention->load(['client', 'worksite', 'quote', 'project', 'invoice', 'user', 'participants']);
 
         return view('planning.show', [
             'intervention' => $intervention,
@@ -181,7 +190,13 @@ class PlanningController extends Controller
     {
         $before = AgendaService::snapshot($intervention);
         $data = $this->validated($request);
-        $this->checkConflicts($request, $agenda, $data, $intervention->id);
+        // Personnes présentes : choisies par le gérant dans le formulaire ; sinon (bouton « Fait »,
+        // commercial qui modifie son rendez-vous) celles déjà prévues sont gardées.
+        $participants = $request->user()->isAdmin() && $request->has('participants_form')
+            ? $this->participants($request, $data)
+            : $intervention->participants->pluck('id')->map(fn ($id) => (int) $id)
+                ->reject(fn ($id) => $id === (int) $data['user_id'] || in_array($data['kind'], ['rappel', 'absence'], true))->values()->all();
+        $this->checkConflicts($request, $agenda, $data, $intervention->id, $participants);
         $intervention->fill($data);
         // Date ou rappel changé : le rappel repartira.
         if ($intervention->isDirty(['starts_on', 'start_time', 'remind_days'])) {
@@ -189,6 +204,7 @@ class PlanningController extends Controller
             $intervention->reminded_at = null;
         }
         $intervention->save();
+        $intervention->participants()->sync($participants);
         $this->refreshWeather($intervention);
         $agenda->updated($intervention->fresh(), $before, $request->user());
 
@@ -270,6 +286,8 @@ class PlanningController extends Controller
             'canSeeInvoices' => (bool) $user?->canOpen('invoices.index'),
             // « Pour qui » : le gérant choisit parmi les comptes actifs ; le commercial, c'est lui.
             'assignees' => $user?->isAdmin() ? $this->assignees() : collect([$user]),
+            // « Avec » : autres personnes présentes (gérant seulement).
+            'participantIds' => array_map('intval', (array) old('participants', $intervention->exists ? $intervention->participants->pluck('id')->all() : [])),
             'links' => $clients->mapWithKeys(fn (Client $c) => [$c->id => [
                 'worksites' => $c->worksites->map(fn ($w) => ['id' => $w->id, 'label' => $w->fullAddress()])->values(),
                 'projects' => ($projects[$c->id] ?? collect())->map(fn (Project $p) => ['id' => $p->id, 'label' => $p->title])->values(),
@@ -289,18 +307,37 @@ class PlanningController extends Controller
      * l'utilisateur peut confirmer avec « Enregistrer quand même ».
      *
      * @param  array<string, mixed>  $data
+     * @param  list<int>  $participants
      */
-    private function checkConflicts(Request $request, AgendaService $agenda, array $data, ?int $ignore = null): void
+    private function checkConflicts(Request $request, AgendaService $agenda, array $data, ?int $ignore = null, array $participants = []): void
     {
         if ($request->boolean('confirm_conflict')) {
             return;
         }
-        $conflicts = $agenda->conflicts($data, $ignore);
-        if ($conflicts->isNotEmpty()) {
-            throw ValidationException::withMessages(['conflict' => $agenda->describe(
-                $conflicts, User::query()->find($data['user_id']), (int) $data['user_id'] === (int) $request->user()->id,
-            )]);
+        $found = $agenda->conflictsFor($data, [(int) $data['user_id'], ...$participants], $ignore);
+        if ($found) {
+            $people = User::query()->whereKey(array_keys($found))->get()->keyBy('id');
+            $message = collect($found)->map(fn ($conflicts, $id) => $agenda->describe($conflicts, $people->get($id), (int) $id === (int) $request->user()->id, false))
+                ->implode(' ').' Cochez « Enregistrer quand même » pour confirmer.';
+            throw ValidationException::withMessages(['conflict' => $message]);
         }
+    }
+
+    /**
+     * Autres personnes présentes (gérant seulement) : rendez-vous et chantiers, sans la personne principale.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<int>
+     */
+    private function participants(Request $request, array $data): array
+    {
+        if (! $request->user()->isAdmin() || in_array($data['kind'], ['rappel', 'absence'], true)) {
+            return [];
+        }
+        $allowed = $this->assignees()->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return collect((array) $request->input('participants', []))->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => in_array($id, $allowed, true) && $id !== (int) $data['user_id'])->unique()->values()->all();
     }
 
     /** Comptes actifs à qui le gérant peut attribuer un rendez-vous, un chantier ou un rappel. */

@@ -37,6 +37,17 @@
                     </select>
                     <span class="hint">Il apparaît dans son agenda et il reçoit les notifications sur son téléphone. Vous les recevez aussi.</span>
                 </div>
+                <fieldset class="field participants" data-kind-only="chantier rdv" style="margin:0 0 1rem">
+                    <legend>Avec <span class="muted small">(facultatif)</span></legend>
+                    <input type="hidden" name="participants_form" value="1">
+                    <div class="choice-row">
+                        @foreach ($assignees as $person)
+                            <label class="check" data-participant="{{ $person->id }}"><input type="checkbox" name="participants[]" value="{{ $person->id }}" @checked(in_array($person->id, $participantIds, true))>
+                                <span>{{ $person->id === auth()->id() ? 'Moi' : $person->name }}</span></label>
+                        @endforeach
+                    </div>
+                    <span class="hint">Les personnes cochées ont aussi le rendez-vous dans leur agenda et sont prévenues. Un commercial ajouté le voit, sans pouvoir le modifier.</span>
+                </fieldset>
             @endif
 
             <div class="form-grid cols-2">

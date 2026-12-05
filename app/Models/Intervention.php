@@ -6,8 +6,10 @@ use App\Models\Concerns\TracksCreator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /** Élément du planning : intervention sur un chantier (un ou plusieurs jours) ou rendez-vous. */
 class Intervention extends Model
@@ -53,10 +55,17 @@ class Intervention extends Model
         return ['starts_on' => 'date', 'ends_on' => 'date', 'reminded_at' => 'datetime', 'reminder_sent_at' => 'datetime', 'remind_days' => 'integer', 'remind_client' => 'boolean'];
     }
 
-    /** Ce que ce compte peut voir : tout pour le gérant, seulement les siens pour un commercial. */
+    /** Ce que ce compte peut voir : tout pour le gérant ; pour un commercial, les siens et ceux où il est présent. */
     public function scopeVisibleTo(Builder $query, ?User $user): Builder
     {
-        return $user && ! $user->isAdmin() ? $query->where($query->qualifyColumn('user_id'), $user->id) : $query;
+        return $user && ! $user->isAdmin() ? $query->involving($user->id) : $query;
+    }
+
+    /** Éléments où cette personne est la personne principale ou présente. */
+    public function scopeInvolving(Builder $query, int $userId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->where($q->qualifyColumn('user_id'), $userId)
+            ->orWhereHas('participants', fn (Builder $p) => $p->whereKey($userId)));
     }
 
     public function client(): BelongsTo
@@ -123,6 +132,28 @@ class Intervention extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Autres personnes présentes (choisies par le gérant) : l'élément est aussi dans leur agenda. */
+    public function participants(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'intervention_user')->orderBy('name');
+    }
+
+    /**
+     * Toutes les personnes de cet élément : la principale, puis les autres présentes.
+     *
+     * @return Collection<int, User>
+     */
+    public function people(): Collection
+    {
+        return collect([$this->user])->merge($this->participants)->filter()->unique('id')->values();
+    }
+
+    /** « Moi + Léo Vendeur » (vu par $viewer). */
+    public function peopleLabel(?User $viewer = null): string
+    {
+        return $this->people()->map(fn (User $u) => $viewer && $u->id === $viewer->id ? 'Moi' : $u->name)->implode(' + ');
     }
 
     public function scopeActive(Builder $query): Builder

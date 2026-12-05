@@ -55,7 +55,7 @@
                         @endif
                         <a class="planning-item swipe-content kind-{{ $item->kind }} status-{{ $item->status }}" href="{{ route('planning.show', $item) }}">
                             <strong>{{ $item->start_time && $item->starts_on->isSameDay($day['date']) ? ($item->isAppointment() ? $item->timeRange() : $item->timeLabel()).' · ' : '' }}{{ $item->heading() }}</strong>
-                            <span class="small">{{ $item->isAppointment() ? 'RDV · ' : ($item->kind === 'rappel' ? 'Rappel · ' : ($item->isAbsence() ? 'Absence · ' : '')) }}@if ($people->count() > 1 && $item->user)<span class="badge">{{ $item->user_id === auth()->id() ? 'Moi' : $item->user->name }}</span> @endif{{ $item->client ? $item->title : '' }}{{ $item->days() > 1 ? ' (jour '.((int) $item->starts_on->diffInDays($day['date']) + 1).'/'.$item->days().')' : '' }}</span>
+                            <span class="small">{{ $item->isAppointment() ? 'RDV · ' : ($item->kind === 'rappel' ? 'Rappel · ' : ($item->isAbsence() ? 'Absence · ' : '')) }}@if (($people->count() > 1 || $item->participants->isNotEmpty()) && $item->user)<span class="badge">{{ $item->peopleLabel(auth()->user()) }}</span> @endif{{ $item->client ? $item->title : '' }}{{ $item->days() > 1 ? ' (jour '.((int) $item->starts_on->diffInDays($day['date']) + 1).'/'.$item->days().')' : '' }}</span>
                             @if ($item->address())<span class="small muted">{{ $item->location ?: ($item->worksite?->city ?? $item->client?->city) }}</span>@endif
                             @if ($meteo = $weather[$item->id][$day['date']->toDateString()] ?? null)
                                 @if ($meteo['alerts'])

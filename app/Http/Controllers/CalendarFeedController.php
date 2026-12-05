@@ -22,16 +22,18 @@ class CalendarFeedController extends Controller
 
         $items = Intervention::query()->visible()->where('status', '!=', 'cancelled')
             ->whereDate('ends_on', '>=', today()->subDays(60))->whereDate('starts_on', '<=', today()->addYear())
-            ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
-            ->with(['client', 'worksite', 'user'])->orderBy('starts_on')->limit(3000)->get();
+            ->when(! $user->isAdmin(), fn ($q) => $q->involving($user->id))
+            ->with(['client', 'worksite', 'user', 'participants'])->orderBy('starts_on')->limit(3000)->get();
 
         $trade = (string) $settings->get('company.trade_name');
         $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//'.Ics::escape($trade).'//Agenda//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
             'X-WR-CALNAME:'.Ics::escape($trade.' — '.($user->isAdmin() ? 'Agenda de l\'équipe' : 'Agenda de '.$user->name)),
             'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
         foreach ($items as $item) {
-            // Le gérant voit l'équipe : le nom de la personne devant ses rendez-vous.
-            $prefix = $user->isAdmin() && $item->user && (int) $item->user_id !== (int) $user->id ? '['.$item->user->name.'] ' : '';
+            // Les autres personnes devant le titre : « [Léo Vendeur] » (agenda de l'équipe) ou « [avec Léo Vendeur] ».
+            $people = $item->people();
+            $others = $people->reject(fn ($p) => (int) $p->id === (int) $user->id)->pluck('name');
+            $prefix = $others->isEmpty() ? '' : '['.($people->contains('id', $user->id) ? 'avec ' : '').$others->implode(', ').'] ';
             $lines = [...$lines, 'BEGIN:VEVENT', ...Ics::eventLines($item, $prefix), 'LAST-MODIFIED:'.$item->updated_at?->utc()->format('Ymd\THis\Z'), 'END:VEVENT'];
         }
         $lines[] = 'END:VCALENDAR';

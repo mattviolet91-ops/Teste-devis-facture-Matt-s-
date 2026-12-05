@@ -29,6 +29,8 @@ class AgendaService
     {
         return [
             'user_id' => (int) $item->user_id,
+            // La personne principale et les autres personnes présentes.
+            'people' => $item->people()->pluck('id')->map(fn ($id) => (int) $id)->all(),
             'dates' => $item->starts_on->toDateString().'|'.$item->ends_on->toDateString().'|'.substr((string) $item->start_time, 0, 5).'|'.substr((string) $item->end_time, 0, 5),
             'status' => $item->status,
             'when' => $item->whenLabel(),
@@ -41,9 +43,11 @@ class AgendaService
         if (! $this->upcoming($item->ends_on->toDateString()) || $item->status !== 'planned') {
             return;
         }
-        $item->loadMissing(['user', 'client', 'worksite']);
-        if ($this->reaches($item->user, $actor)) {
-            $this->push->send($this->fresh($item).' dans votre agenda', $this->summary($item), route('planning.show', $item), $item->user_id);
+        $item->loadMissing(['user', 'participants', 'client', 'worksite']);
+        foreach ($item->people() as $person) {
+            if ($this->reaches($person, $actor)) {
+                $this->push->send($this->fresh($item).' dans votre agenda', $this->summary($item), route('planning.show', $item), $person->id);
+            }
         }
         $this->tellManager($item, $actor, 'a ajouté');
     }
@@ -54,31 +58,46 @@ class AgendaService
         if (! $this->upcoming($before['ends_on']) && ! $this->upcoming($item->ends_on->toDateString())) {
             return;
         }
-        $item->loadMissing(['user', 'client', 'worksite']);
+        $item->loadMissing(['user', 'participants', 'client', 'worksite']);
         $after = self::snapshot($item);
-        $reassigned = $before['user_id'] !== $after['user_id'];
+        $added = array_values(array_diff($after['people'], $before['people']));
+        $removed = array_values(array_diff($before['people'], $after['people']));
+        $stayed = array_values(array_intersect($after['people'], $before['people']));
         $cancelled = $before['status'] !== 'cancelled' && $after['status'] === 'cancelled';
         $moved = $before['dates'] !== $after['dates'];
-        if (! $reassigned && ! $cancelled && ! $moved) {
+        if (! $added && ! $removed && ! $cancelled && ! $moved) {
             return;
         }
         [$noun] = $this->noun($item);
         $url = route('planning.show', $item);
 
-        if ($reassigned) {
-            $previous = User::query()->find($before['user_id']);
-            if ($this->reaches($previous, $actor)) {
-                $this->push->send($noun.' '.$this->agree($item, 'retiré').' de votre agenda', $this->summary($item).' — '.$this->agree($item, 'donné').' à '.($item->user?->name ?? 'une autre personne'), $url, $previous->id);
+        // Retirés : prévenus (et à qui il a été donné, si c'était la personne principale).
+        foreach (User::query()->whereKey($removed)->get() as $person) {
+            if ($this->reaches($person, $actor)) {
+                $given = (int) $person->id === $before['user_id'] && $before['user_id'] !== $after['user_id'];
+                $this->push->send($noun.' '.$this->agree($item, 'retiré').' de votre agenda',
+                    $this->summary($item).($given ? ' — '.$this->agree($item, 'donné').' à '.($item->user?->name ?? 'une autre personne') : ''), $url, $person->id);
             }
-            if ($item->status === 'planned' && $this->reaches($item->user, $actor)) {
-                $this->push->send($this->fresh($item).' dans votre agenda', $this->summary($item), $url, $item->user_id);
+        }
+        // Ajoutés : un nouvel élément dans leur agenda.
+        if ($item->status === 'planned') {
+            foreach ($item->people()->whereIn('id', $added) as $person) {
+                if ($this->reaches($person, $actor)) {
+                    $this->push->send($this->fresh($item).' dans votre agenda', $this->summary($item), $url, $person->id);
+                }
             }
-        } elseif ($this->reaches($item->user, $actor)) {
-            $this->push->send(
-                $noun.' '.$this->agree($item, $cancelled ? 'annulé' : 'déplacé'),
-                $cancelled ? $this->summary($item) : ucfirst($item->whenLabel()).' (au lieu de '.$before['when'].') — '.$item->heading(),
-                $url, $item->user_id,
-            );
+        }
+        // Toujours présents : annulé ou déplacé.
+        if ($cancelled || $moved) {
+            foreach ($item->people()->whereIn('id', $stayed) as $person) {
+                if ($this->reaches($person, $actor)) {
+                    $this->push->send(
+                        $noun.' '.$this->agree($item, $cancelled ? 'annulé' : 'déplacé'),
+                        $cancelled ? $this->summary($item) : ucfirst($item->whenLabel()).' (au lieu de '.$before['when'].') — '.$item->heading(),
+                        $url, $person->id,
+                    );
+                }
+            }
         }
         $this->tellManager($item, $actor, $cancelled ? 'a annulé' : ($moved ? 'a déplacé' : 'a modifié'));
     }
@@ -88,13 +107,35 @@ class AgendaService
         if (! $this->upcoming($item->ends_on->toDateString()) || $item->status !== 'planned') {
             return;
         }
-        $item->loadMissing(['user', 'client', 'worksite']);
+        $item->loadMissing(['user', 'participants', 'client', 'worksite']);
         [$noun] = $this->noun($item);
         $url = route('planning.index', ['date' => $item->starts_on->toDateString()]);
-        if ($this->reaches($item->user, $actor)) {
-            $this->push->send($noun.' '.$this->agree($item, 'supprimé').' de votre agenda', $this->summary($item), $url, $item->user_id);
+        foreach ($item->people() as $person) {
+            if ($this->reaches($person, $actor)) {
+                $this->push->send($noun.' '.$this->agree($item, 'supprimé').' de votre agenda', $this->summary($item), $url, $person->id);
+            }
         }
         $this->tellManager($item, $actor, 'a supprimé', $url);
+    }
+
+    /**
+     * Chevauchements pour chaque personne de l'élément (principale et présentes).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<int>  $peopleIds
+     * @return array<int, Collection<int, Intervention>> par personne
+     */
+    public function conflictsFor(array $data, array $peopleIds, ?int $ignoreId = null): array
+    {
+        $found = [];
+        foreach (array_unique($peopleIds) as $personId) {
+            $conflicts = $this->conflicts(array_merge($data, ['user_id' => $personId]), $ignoreId);
+            if ($conflicts->isNotEmpty()) {
+                $found[$personId] = $conflicts;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -119,7 +160,7 @@ class AgendaService
         $start = substr((string) ($data['start_time'] ?? ''), 0, 5);
         $end = substr((string) ($data['end_time'] ?? ''), 0, 5);
 
-        return Intervention::query()->visible()->where('status', 'planned')->where('user_id', $data['user_id'])
+        return Intervention::query()->visible()->where('status', 'planned')->involving((int) $data['user_id'])
             ->whereIn('kind', $wanted)->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
             ->between(Carbon::parse($data['starts_on']), Carbon::parse($data['ends_on'] ?? $data['starts_on']))
             ->with('client')->orderBy('starts_on')->orderBy('start_time')->get()
@@ -130,7 +171,7 @@ class AgendaService
     }
 
     /** « Léo a déjà : rendez-vous « Visite pour devis » de 9h00 à 10h00 (Mme Dupont) ; absence (Congés) du … » */
-    public function describe(Collection $conflicts, ?User $person, bool $self): string
+    public function describe(Collection $conflicts, ?User $person, bool $self, bool $hint = true): string
     {
         $list = $conflicts->take(4)->map(function (Intervention $i) {
             [, $article] = $this->noun($i);
@@ -143,7 +184,7 @@ class AgendaService
         })->implode(' ; ');
         $more = $conflicts->count() > 4 ? ' (et '.($conflicts->count() - 4).' autre(s))' : '';
 
-        return ($self ? 'Vous avez déjà ' : ($person?->name ?? 'Cette personne').' a déjà ').$list.$more.'. Cochez « Enregistrer quand même » pour confirmer.';
+        return ($self ? 'Vous avez déjà ' : ($person?->name ?? 'Cette personne').' a déjà ').$list.$more.'.'.($hint ? ' Cochez « Enregistrer quand même » pour confirmer.' : '');
     }
 
     /** Un commercial change son propre agenda : le gérant est prévenu. */
