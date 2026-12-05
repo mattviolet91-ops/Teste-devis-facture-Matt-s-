@@ -11,6 +11,8 @@ use App\Models\Worksite;
 use App\Services\ActivityLogger;
 use App\Services\PdfService;
 use App\Services\PhotoService;
+use App\Services\Settings;
+use App\Support\ColorPalette;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,6 +107,67 @@ class PhotoController extends Controller
         $this->photos->annotate($photo, $request->file('image'));
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Simulation de couleur sur une photo : toiture, façade… recolorées dans le navigateur. */
+    public function simulate(Photo $photo, Settings $settings): View
+    {
+        abort_unless($photo->client, 404);
+
+        return view('photos.simulate', [
+            'photo' => $photo,
+            'groups' => ColorPalette::groups(),
+            'myColors' => array_values((array) $settings->get('simulation.colors', [])),
+        ]);
+    }
+
+    /** Enregistre l'image simulée comme nouvelle photo du client (l'originale ne change pas). */
+    public function storeSimulation(Request $request, Photo $photo): JsonResponse|RedirectResponse
+    {
+        abort_unless($photo->client, 404);
+        $data = $request->validate([
+            'image' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
+            'caption' => ['nullable', 'string', 'max:255'],
+        ]);
+        try {
+            $copy = $this->photos->store($data['image'], $photo->client, $photo->worksite, 'simulation', $data['caption'] ?? 'Simulation de couleur');
+        } catch (RuntimeException $e) {
+            return $this->fail($request, $e->getMessage());
+        }
+        ActivityLogger::log('photo.simulation', 'Simulation de couleur enregistrée'.($copy->caption ? ' : '.$copy->caption : ''), $photo->worksite ?? $photo->client);
+        $url = $photo->worksite ? route('photos.worksite', $photo->worksite).'#photo-'.$copy->id : route('photos.index', ['categorie' => 'simulation']);
+        $request->session()->flash('status', 'Simulation enregistrée dans les photos du client (l\'originale ne change pas).');
+
+        return $request->expectsJson() ? response()->json(['id' => $copy->id, 'url' => $url], 201) : redirect()->to($url);
+    }
+
+    /** « Mes couleurs » : ajout d'une couleur au nuancier de l'équipe. */
+    public function storeColor(Request $request, Settings $settings): JsonResponse|RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:40'],
+            'ref' => ['nullable', 'string', 'max:40'],
+            'hex' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+        ], ['hex.regex' => 'Couleur attendue au format #RRGGBB.'], ['name' => 'nom', 'ref' => 'référence', 'hex' => 'couleur']);
+        $colors = collect((array) $settings->get('simulation.colors', []))
+            ->reject(fn ($c) => strcasecmp((string) ($c['name'] ?? ''), trim($data['name'])) === 0)
+            ->push(['name' => trim($data['name']), 'ref' => trim((string) ($data['ref'] ?? '')) ?: null, 'hex' => strtoupper($data['hex'])])
+            ->take(-40)->values()->all();
+        $settings->set(['simulation.colors' => $colors]);
+
+        return $request->expectsJson() ? response()->json(['colors' => $colors], 201) : back()->with('status', 'Couleur ajoutée à « Mes couleurs ».');
+    }
+
+    public function destroyColor(Request $request, Settings $settings, int $index): JsonResponse|RedirectResponse
+    {
+        $colors = array_values((array) $settings->get('simulation.colors', []));
+        // Le nom envoyé doit correspondre : la liste a pu changer entre-temps (autre personne de l'équipe).
+        $name = (string) $request->query('nom', '');
+        abort_unless(isset($colors[$index]) && ($name === '' || strcasecmp((string) ($colors[$index]['name'] ?? ''), $name) === 0), 404);
+        array_splice($colors, $index, 1);
+        $settings->set(['simulation.colors' => $colors]);
+
+        return $request->expectsJson() ? response()->json(['colors' => $colors]) : back()->with('status', 'Couleur retirée.');
     }
 
     public function destroy(Photo $photo): RedirectResponse

@@ -38,6 +38,7 @@ final class BackLink
             $name === 'clients.edit' => route('clients.show', $id($param('client'))),
             $name === 'worksites.create' => route('clients.show', $id($param('client'))),
             $name === 'worksites.edit', $name === 'photos.worksite' => self::worksiteClient($param('worksite')),
+            $name === 'photos.simulate' => self::photoPage($param('photo')),
             in_array($name, ['quotes.show', 'quotes.create', 'quotes.express', 'quotes.express.preview', 'quotes.express.store'], true) => route('quotes.index'),
             in_array($name, ['quotes.edit', 'quotes.signature'], true) => route('quotes.show', $id($param('quote'))),
             in_array($name, ['invoices.show', 'invoices.create'], true) => route('invoices.index'),
@@ -60,6 +61,16 @@ final class BackLink
     private static function worksiteClient(mixed $worksite): string
     {
         return is_object($worksite) && $worksite->client_id ? route('clients.show', $worksite->client_id) : route('clients.index');
+    }
+
+    /** Simulation de couleur : retour aux photos du chantier, sinon à la fiche client. */
+    private static function photoPage(mixed $photo): string
+    {
+        if (! is_object($photo)) {
+            return route('photos.index');
+        }
+
+        return $photo->worksite_id ? route('photos.worksite', $photo->worksite_id) : ($photo->client_id ? route('clients.show', $photo->client_id) : route('photos.index'));
     }
 
     private static function reportClient(mixed $report): string

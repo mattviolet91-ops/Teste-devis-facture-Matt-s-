@@ -256,8 +256,13 @@ final class Guide
                     '« + Nouveau » → Photo, ou « Prendre ou choisir des photos » sur un chantier.',
                     'Touchez une photo puis « Annoter la photo » pour entourer ou fléchir un défaut.',
                     'Les photos peuvent être ajoutées dans le PDF du devis ou du rapport.',
+                    'Bouton « Couleur » sur une photo : simulez une nouvelle couleur de toiture, de façade, de menuiseries / volets ou de zinguerie, devant le client.',
                 ],
-                'tips' => [],
+                'tips' => [
+                    'Simulation : choisissez la zone, sa couleur (nuancier RAL ou « Mes couleurs »), puis touchez la zone sur la photo. La baguette prend toute la surface de même teinte, sans déborder sur une zone déjà faite ; « Tolérance » règle jusqu\'où elle va. Affinez au pinceau ; la gomme retire d\'un toucher une partie en trop (ou frottez), zoomez pour les détails.',
+                    '« Relief / ombres » garde les tuiles, les joints et les ombres de la photo. « Voir l\'avant » pour comparer.',
+                    'L\'image enregistrée devient une nouvelle photo du client (catégorie « Simulation »), avec les couleurs choisies et la mention « Simulation non contractuelle ». La photo d\'origine ne change pas.',
+                ],
             ],
             [
                 'id' => 'metres', 'title' => 'Métrés et matériaux', 'icon' => 'ruler', 'route' => 'measurements.index', 'link' => 'Ouvrir les métrés',

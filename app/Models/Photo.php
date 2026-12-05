@@ -15,6 +15,8 @@ class Photo extends Model
         'probleme' => 'Problème',
         'reparation' => 'Réparation',
         'autre' => 'Autre',
+        // Simulation de couleur (toiture, façade…) préparée pour le client.
+        'simulation' => 'Simulation',
     ];
 
     protected $fillable = ['category', 'caption'];

@@ -303,12 +303,17 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::resource('metres', MeasurementController::class)->parameters(['metres' => 'measurement'])->names('measurements')->whereNumber('measurement');
 
     Route::get('/photos', [PhotoController::class, 'index'])->name('photos.index');
+    // Simulation de couleur : « Mes couleurs » partagées par l'équipe.
+    Route::post('/photos/couleurs', [PhotoController::class, 'storeColor'])->middleware('throttle:30,1')->name('photos.colors.store');
+    Route::delete('/photos/couleurs/{index}', [PhotoController::class, 'destroyColor'])->whereNumber('index')->name('photos.colors.destroy');
     Route::get('/chantiers/{worksite}/photos', [PhotoController::class, 'worksite'])->whereNumber('worksite')->name('photos.worksite');
     Route::post('/chantiers/{worksite}/photos', [PhotoController::class, 'store'])->whereNumber('worksite')->middleware('throttle:60,1')->name('photos.store');
     Route::prefix('photos/{photo}')->whereNumber('photo')->name('photos.')->group(function () {
         Route::put('/', [PhotoController::class, 'update'])->name('update');
         Route::delete('/', [PhotoController::class, 'destroy'])->name('destroy');
         Route::post('/annotation', [PhotoController::class, 'annotate'])->name('annotate');
+        Route::get('/couleur', [PhotoController::class, 'simulate'])->name('simulate');
+        Route::post('/couleur', [PhotoController::class, 'storeSimulation'])->middleware('throttle:30,1')->name('simulation');
         Route::get('/{variant}', [PhotoController::class, 'file'])->whereIn('variant', ['mini', 'photo', 'original'])->name('file');
     });
     Route::post('/devis/{quote}/photos', [PhotoController::class, 'attachToQuote'])->whereNumber('quote')->name('quotes.photos');

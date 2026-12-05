@@ -5,6 +5,10 @@
             <a href="{{ route('photos.file', [$photo, 'photo']) }}" target="_blank" rel="noopener">
                 <img src="{{ route('photos.file', [$photo, 'mini']) }}?v={{ $photo->updated_at?->timestamp }}" alt="{{ $photo->caption ?: $photo->categoryLabel() }}" loading="lazy">
             </a>
+            @if ($photo->category !== 'simulation')
+                {{-- Simulation de couleur (toiture, façade…) sur cette photo. --}}
+                <a class="photo-sim" href="{{ route('photos.simulate', $photo) }}" title="Simuler une couleur sur cette photo"><x-icon name="palette" /> Couleur</a>
+            @endif
             <figcaption>
                 <span class="badge">{{ $photo->categoryLabel() }}</span>
                 @if ($photo->annotated_path)<span class="badge badge-info">Annotée</span>@endif

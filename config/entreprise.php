@@ -241,6 +241,11 @@ TXT,
         'icon' => 'images/marque.png',
     ],
 
+    // Simulation de couleur : « Mes couleurs » ajoutées au nuancier (nom, référence, #RRGGBB).
+    'simulation' => [
+        'colors' => [],
+    ],
+
     'documents' => [
         'quote_validity_days' => 30,
         // Délai de paiement des factures en jours (0 = à réception).
