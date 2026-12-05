@@ -132,6 +132,7 @@
             @if ($user->canOpen('invoices.create'))<a class="sheet-item" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> Facture</a>@endif
             <a class="sheet-item" href="{{ route('clients.create') }}"><x-icon name="users" /> Client</a>
             <a class="sheet-item" href="{{ route('photos.index') }}"><x-icon name="camera" /> Photo</a>
+            <a class="sheet-item" href="{{ route('photos.simulator') }}"><x-icon name="palette" /> Simulation couleur</a>
             <a class="sheet-item" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> Métré</a>
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('payments.index') }}"><x-icon name="euro" /> Paiement</a>@endif
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('expenses.create') }}"><x-icon name="cart" /> Frais</a>@endif

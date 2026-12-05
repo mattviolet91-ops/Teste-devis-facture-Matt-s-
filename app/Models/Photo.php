@@ -34,18 +34,39 @@ class Photo extends Model
 
     /**
      * Associe dans l'ordre chaque photo « Avant » à une photo « Après » (et
-     * « Problème » à « Réparation ») ; les autres restent seules.
+     * « Problème » à « Réparation »), et chaque simulation de couleur à sa photo
+     * d'origine ; les autres restent seules.
      *
      * @param  Collection<int, Photo>  $photos
      * @return array{pairs: list<array{0: Photo, 1: Photo}>, others: Collection<int, Photo>}
      */
     public static function pairBeforeAfter(Collection $photos): array
     {
-        $pairs = [];
+        $list = $photos->values();
         $paired = [];
+        // Simulation de couleur à côté de sa photo d'origine : enregistrée juste avant elle
+        // (simulation directe), sinon placée juste avant elle dans le document.
+        $simulations = [];
+        foreach ($list as $i => $photo) {
+            if ($photo->category !== 'simulation') {
+                continue;
+            }
+            $free = fn (?Photo $p) => $p && $p->category !== 'simulation' && ! in_array($p->id, $paired, true);
+            $original = $list->first(fn (Photo $p) => $p->id === $photo->id - 1 && $free($p));
+            $previous = $list[$i - 1] ?? null;
+            if (! $original && $free($previous) && $previous->id < $photo->id) {
+                $original = $previous;
+            }
+            if ($original) {
+                $simulations[] = [$original, $photo];
+                array_push($paired, $original->id, $photo->id);
+            }
+        }
+
+        $pairs = [];
         foreach (self::PAIRS as [$left, $right]) {
-            $lefts = $photos->where('category', $left)->values();
-            $rights = $photos->where('category', $right)->values();
+            $lefts = $photos->where('category', $left)->reject(fn (Photo $p) => in_array($p->id, $paired, true))->values();
+            $rights = $photos->where('category', $right)->reject(fn (Photo $p) => in_array($p->id, $paired, true))->values();
             for ($i = 0; $i < min($lefts->count(), $rights->count()); $i++) {
                 $pairs[] = [$lefts[$i], $rights[$i]];
                 $paired[] = $lefts[$i]->id;
@@ -53,7 +74,7 @@ class Photo extends Model
             }
         }
 
-        return ['pairs' => $pairs, 'others' => $photos->reject(fn (Photo $p) => in_array($p->id, $paired, true))->values()];
+        return ['pairs' => array_merge($pairs, $simulations), 'others' => $photos->reject(fn (Photo $p) => in_array($p->id, $paired, true))->values()];
     }
 
     public function client(): BelongsTo

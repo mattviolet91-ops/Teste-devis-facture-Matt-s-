@@ -75,7 +75,7 @@ class ColorSimulationTest extends TestCase
 
         // Rangée dans « Simulation » ; pas de nouvelle simulation sur une simulation.
         $this->get(route('photos.worksite', $this->worksite))->assertOk()
-            ->assertSee('Simulation enregistrée dans les photos du client', false)
+            ->assertSee('Simulation enregistrée dans les photos de M. Martin (la photo d&#039;origine ne change pas).', false)
             ->assertSee($caption)
             ->assertDontSee(route('photos.simulate', $copy));
         $this->get(route('photos.index', ['categorie' => 'simulation']))->assertOk()->assertSee(route('photos.file', [$copy, 'mini']));

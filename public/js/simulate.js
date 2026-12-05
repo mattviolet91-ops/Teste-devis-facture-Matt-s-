@@ -428,7 +428,10 @@
     root.querySelector('[data-sim-undo]').disabled = !undo.length;
     root.querySelector('[data-sim-clear]').disabled = !counts[state.zone];
     root.querySelector('[data-sim-before]').disabled = !ready;
-    root.querySelector('[data-sim-save]').disabled = !ready || saving || !used().length;
+    var none = !ready || saving || !used().length;
+    root.querySelector('[data-sim-save]').disabled = none;
+    root.querySelector('[data-sim-share]').disabled = none;
+    root.querySelector('[data-sim-download]').disabled = none;
   }
 
   // Zones colorées pour la légende : « Toiture : RAL 7016 Gris anthracite ».
@@ -771,35 +774,188 @@
     return c;
   }
 
-  root.querySelector('[data-sim-save]').addEventListener('click', function () {
-    var list = used();
-    if (!list.length || saving) { return; }
-    saving = true;
-    var button = this;
-    button.disabled = true;
+  var form = root.querySelector('[data-sim-save-form]');
+  var saveButton = root.querySelector('[data-sim-save]');
+  var shareButton = root.querySelector('[data-sim-share]');
+  var downloadButton = root.querySelector('[data-sim-download]');
+  var errorBox = root.querySelector('[data-sim-error]');
+  // 'server' : photo déjà chez le client ; 'file' : photo prise ou choisie sur la page.
+  var source = null;
+
+  function showError(text) {
+    errorBox.textContent = text || '';
+    errorBox.hidden = !text;
+    if (text && errorBox.scrollIntoView) { errorBox.scrollIntoView({ block: 'nearest' }); }
+  }
+  function toBlob(url) {
+    var bin = atob(url.split(',')[1]), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+    return new Blob([bytes], { type: 'image/jpeg' });
+  }
+  // Image finale tout de suite (le partage doit partir dans le geste de l'utilisateur).
+  function finalBlob(list) {
     if (state.before) { setBefore(false); }
     render(0, 0, W, H);
-    var label = button.innerHTML;
-    button.textContent = 'Enregistrement…';
-    finalImage(list).toBlob(function (blob) {
-      var data = new FormData();
-      data.append('_token', token);
-      data.append('image', blob, 'simulation.jpg');
-      data.append('caption', ('Simulation — ' + list.join(' · ')).slice(0, 250));
-      fetch(root.getAttribute('data-save'), { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'same-origin' })
-        .then(function (r) {
-          if (!r.ok) { throw new Error(); }
-          return r.json();
-        })
-        .then(function (json) { dirty = false; window.location.href = json.url; })
-        .catch(function () {
-          saving = false;
-          button.innerHTML = label;
-          refresh();
-          window.alert('La simulation n\'a pas pu être enregistrée. Vérifiez la connexion et réessayez.');
+    return toBlob(finalImage(list).toDataURL('image/jpeg', 0.9));
+  }
+  // Photo d'origine, sans couleur, à la taille de travail.
+  function originalBlob() {
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    c.getContext('2d').putImageData(orig, 0, 0);
+    return toBlob(c.toDataURL('image/jpeg', 0.9));
+  }
+  function caption(list) { return ('Simulation — ' + list.join(' · ')).slice(0, 250); }
+  function fileName() { return 'simulation-couleur-' + new Date().toISOString().slice(0, 10) + '.jpg'; }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var list = used();
+    if (!list.length || saving) { return; }
+    showError('');
+    var data, url;
+    if (source === 'server') {
+      // Photo du client : la simulation la rejoint (et le PDF du devis, s'il y en a un).
+      url = root.getAttribute('data-save');
+      data = new FormData();
+      var quote = form.querySelector('[name=quote_id]');
+      if (quote) { data.append('quote_id', quote.value); }
+    } else {
+      url = root.getAttribute('data-save-new');
+      data = new FormData(form);
+      if (data.get('new_client')) {
+        if (!String(data.get('last_name') || '').trim()) { showError('Le nom du nouveau client est obligatoire.'); return; }
+      } else if (!data.get('client_id')) {
+        showError('Choisissez le client, ou cochez « Nouveau client ».');
+        return;
+      }
+      data.append('original', originalBlob(), 'photo-origine.jpg');
+    }
+    data.append('_token', token);
+    data.append('image', finalBlob(list), 'simulation.jpg');
+    data.append('caption', caption(list));
+    saving = true;
+    var label = saveButton.innerHTML;
+    saveButton.textContent = 'Enregistrement…';
+    refresh();
+    var failed = 'La simulation n\'a pas pu être enregistrée. Vérifiez la connexion et réessayez.';
+    fetch(url, { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (json) {
+          if (!r.ok || !json.url) {
+            var errors = json.errors ? Object.keys(json.errors).map(function (k) { return json.errors[k][0]; }) : [];
+            throw new Error(errors[0] || (r.status === 422 && json.message) || failed);
+          }
+          return json;
         });
-    }, 'image/jpeg', 0.9);
+      })
+      .then(function (json) { dirty = false; window.location.href = json.url; })
+      .catch(function (err) {
+        saving = false;
+        saveButton.innerHTML = label;
+        refresh();
+        showError(err.message || failed);
+      });
   });
+
+  // Partager (WhatsApp, SMS, email…) depuis le téléphone, sans rien enregistrer.
+  var canShare = false;
+  try {
+    canShare = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'image/jpeg' })], 'essai.jpg', { type: 'image/jpeg' })] }));
+  } catch (err) { canShare = false; }
+  shareButton.hidden = !canShare;
+  shareButton.addEventListener('click', function () {
+    var list = used();
+    if (!list.length) { return; }
+    var file = new File([finalBlob(list)], fileName(), { type: 'image/jpeg' });
+    navigator.share({ files: [file], title: 'Simulation de couleur', text: 'Simulation non contractuelle — ' + list.join(' · ') })
+      .catch(function () { /* partage annulé */ });
+  });
+  downloadButton.addEventListener('click', function () {
+    var list = used();
+    if (!list.length) { return; }
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(finalBlob(list));
+    link.download = fileName();
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 2000);
+  });
+
+  // ---------- Client (simulation directe sans client connu) ----------
+
+  var clientBox = root.querySelector('[data-sim-client]');
+  if (clientBox) {
+    var clientSelect = clientBox.querySelector('[data-sim-client-select]');
+    var siteSelect = clientBox.querySelector('[data-sim-worksite]');
+    var newToggle = clientBox.querySelector('[data-sim-new-client]');
+    var newBox = clientBox.querySelector('[data-sim-new]');
+    var existing = clientBox.querySelector('[data-sim-existing]');
+    var sites = {};
+    try { sites = JSON.parse(clientBox.querySelector('[data-sim-worksites]').textContent || '{}') || {}; } catch (err) { sites = {}; }
+
+    // Chantiers du client choisi (le seul est choisi d'office).
+    var fillSites = function () {
+      var list = sites[clientSelect.value] || [];
+      siteSelect.textContent = '';
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'Sans chantier';
+      siteSelect.appendChild(none);
+      list.forEach(function (site) {
+        var option = document.createElement('option');
+        option.value = site.id;
+        option.textContent = site.label;
+        siteSelect.appendChild(option);
+      });
+      if (list.length === 1) { siteSelect.value = String(list[0].id); }
+      siteSelect.hidden = !list.length;
+    };
+    clientSelect.addEventListener('change', function () { fillSites(); showError(''); });
+    newToggle.addEventListener('change', function () {
+      var on = newToggle.checked;
+      newBox.hidden = !on;
+      existing.hidden = on;
+      clientSelect.disabled = on;
+      siteSelect.disabled = on;
+      showError('');
+      if (on) { newBox.querySelector('[name=last_name]').focus(); }
+    });
+
+    // Recherche : chaque mot doit se retrouver dans le nom, le téléphone, l'email ou la ville.
+    var search = clientBox.querySelector('[data-client-search]');
+    var results = clientBox.querySelector('[data-client-results]');
+    var normalize = function (text) { return String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+    search.addEventListener('input', function () {
+      var terms = normalize(search.value.replace(/[\s.]/g, function (c) { return c === '.' ? '' : ' '; })).split(/\s+/).filter(Boolean);
+      results.textContent = '';
+      if (!terms.length) { results.hidden = true; return; }
+      var matches = Array.prototype.filter.call(clientSelect.options, function (option) {
+        var haystack = option.getAttribute('data-search') || '';
+        return option.value && terms.every(function (t) { return haystack.indexOf(t) !== -1; });
+      }).slice(0, 8);
+      if (!matches.length) {
+        var nothing = document.createElement('p');
+        nothing.className = 'small muted';
+        nothing.textContent = 'Aucun client trouvé : cochez « Nouveau client » ci-dessous.';
+        results.appendChild(nothing);
+      }
+      matches.forEach(function (option) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'client-search-item';
+        button.textContent = option.textContent;
+        button.addEventListener('click', function () {
+          clientSelect.value = option.value;
+          clientSelect.dispatchEvent(new Event('change'));
+          search.value = '';
+          results.hidden = true;
+        });
+        results.appendChild(button);
+      });
+      results.hidden = false;
+    });
+  }
 
   window.addEventListener('beforeunload', function (e) {
     if (dirty && !saving) { e.preventDefault(); e.returnValue = ''; }
@@ -807,30 +963,60 @@
 
   // ---------- Chargement de la photo ----------
 
-  var img = new Image();
-  img.onload = function () {
-    var ratio = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
-    W = Math.max(1, Math.round(img.naturalWidth * ratio));
-    H = Math.max(1, Math.round(img.naturalHeight * ratio));
-    N = W * H;
-    canvas.width = W;
-    canvas.height = H;
-    ctx.drawImage(img, 0, 0, W, H);
-    orig = ctx.getImageData(0, 0, W, H);
-    out = ctx.createImageData(W, H);
-    out.data.set(orig.data);
-    analyse();
-    owner = new Uint8Array(N);
-    alpha = new Uint8Array(N);
-    for (var z = 0; z < ZONES; z++) { colors[z] = null; means[z] = null; luts[z] = null; counts[z] = 0; }
-    ready = true;
-    loading.hidden = true;
-    applyZoom();
-    refresh();
-    guide();
-    root.setAttribute('data-sim-ready', '1');
-  };
-  img.onerror = function () { loading.textContent = 'La photo n\'a pas pu être chargée. Rechargez la page.'; };
-  img.src = root.getAttribute('data-src');
+  var fileInput = root.querySelector('[data-sim-file]');
+
+  function load(src, from, done) {
+    var img = new Image();
+    img.onload = function () {
+      var ratio = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      W = Math.max(1, Math.round(img.naturalWidth * ratio));
+      H = Math.max(1, Math.round(img.naturalHeight * ratio));
+      N = W * H;
+      canvas.width = W;
+      canvas.height = H;
+      ctx.drawImage(img, 0, 0, W, H);
+      orig = ctx.getImageData(0, 0, W, H);
+      out = ctx.createImageData(W, H);
+      out.data.set(orig.data);
+      analyse();
+      owner = new Uint8Array(N);
+      alpha = new Uint8Array(N);
+      scratch = null; stack = null; undo = []; pending = null;
+      // Les couleurs choisies restent (même maison prise sous un autre angle) ; les zones repartent de zéro.
+      for (var z = 0; z < ZONES; z++) { means[z] = null; counts[z] = 0; buildLut(z); }
+      source = from;
+      dirty = false;
+      ready = true;
+      canvas.hidden = false;
+      loading.hidden = true;
+      // « Voir l'avant », zoom et « Autre photo » : seulement avec une photo.
+      root.querySelectorAll('[data-sim-with-photo]').forEach(function (el) { el.hidden = false; });
+      if (state.before) { setBefore(false); }
+      applyZoom();
+      render(0, 0, W, H);
+      refresh();
+      guide();
+      root.setAttribute('data-sim-ready', '1');
+      if (done) { done(); }
+    };
+    img.onerror = function () {
+      say('La photo n\'a pas pu être ouverte : choisissez-en une autre (format JPEG).');
+      if (done) { done(); }
+    };
+    img.src = src;
+  }
+
+  fileInput.addEventListener('change', function () {
+    var file = fileInput.files && fileInput.files[0];
+    fileInput.value = ''; // permet de reprendre la même photo
+    if (!file) { return; }
+    if (ready && dirty && !window.confirm('Changer de photo ? Les couleurs posées sur celle-ci seront perdues.')) { return; }
+    var url = URL.createObjectURL(file);
+    say('Chargement de la photo…');
+    load(url, 'file', function () { URL.revokeObjectURL(url); });
+  });
+  if (root.getAttribute('data-src')) {
+    load(root.getAttribute('data-src'), 'server', null);
+  }
   refresh();
 })();

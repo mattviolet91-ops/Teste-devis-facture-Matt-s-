@@ -303,6 +303,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::resource('metres', MeasurementController::class)->parameters(['metres' => 'measurement'])->names('measurements')->whereNumber('measurement');
 
     Route::get('/photos', [PhotoController::class, 'index'])->name('photos.index');
+    // Simulation de couleur directe : la photo est prise ou choisie sur la page.
+    Route::get('/photos/simulation', [PhotoController::class, 'simulator'])->name('photos.simulator');
+    Route::post('/photos/simulation', [PhotoController::class, 'storeSimulator'])->middleware('throttle:30,1')->name('photos.simulator.store');
     // Simulation de couleur : « Mes couleurs » partagées par l'équipe.
     Route::post('/photos/couleurs', [PhotoController::class, 'storeColor'])->middleware('throttle:30,1')->name('photos.colors.store');
     Route::delete('/photos/couleurs/{index}', [PhotoController::class, 'destroyColor'])->whereNumber('index')->name('photos.colors.destroy');

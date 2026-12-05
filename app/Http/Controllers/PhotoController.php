@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Client;
 use App\Models\Invoice;
 use App\Models\Measurement;
 use App\Models\Photo;
@@ -16,8 +17,10 @@ use App\Support\ColorPalette;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
@@ -109,15 +112,34 @@ class PhotoController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Simulation de couleur sur une photo : toiture, façade… recolorées dans le navigateur. */
-    public function simulate(Photo $photo, Settings $settings): View
+    /** Simulation de couleur sur une photo du client : toiture, façade… recolorées dans le navigateur. */
+    public function simulate(Request $request, Photo $photo, Settings $settings): View
     {
         abort_unless($photo->client, 404);
+        // Ouverte depuis un devis : la simulation rejoint son PDF.
+        $quote = $this->quoteFrom($request, $request->query('devis'), $photo->client);
 
-        return view('photos.simulate', [
-            'photo' => $photo,
-            'groups' => ColorPalette::groups(),
-            'myColors' => array_values((array) $settings->get('simulation.colors', [])),
+        return view('photos.simulate', $this->simulatorView($settings) + [
+            'photo' => $photo, 'client' => $photo->client, 'worksite' => $photo->worksite, 'quote' => $quote, 'clients' => collect(),
+        ]);
+    }
+
+    /**
+     * Simulation directe : la photo est prise ou choisie sur la page, sans la ranger avant.
+     * Depuis une fiche client (?client=) ou un devis (?devis=), le client est déjà connu.
+     */
+    public function simulator(Request $request, Settings $settings): View
+    {
+        $quote = $request->filled('devis') ? Quote::query()->with(['client', 'worksite'])->findOrFail($request->integer('devis')) : null;
+        abort_if($quote && (! $quote->client || ! $request->user()->canSee($quote)), 403);
+        $client = $quote?->client ?? ($request->filled('client') ? Client::query()->findOrFail($request->integer('client')) : null);
+        $client?->load('worksites');
+        // Chantier proposé : celui du devis, sinon le seul chantier du client.
+        $worksite = $quote?->worksite ?? ($client && $client->worksites->count() === 1 ? $client->worksites->first() : null);
+
+        return view('photos.simulate', $this->simulatorView($settings) + [
+            'photo' => null, 'client' => $client, 'worksite' => $worksite, 'quote' => $quote,
+            'clients' => $client ? collect() : Client::query()->alphabetical()->with('worksites')->get(),
         ]);
     }
 
@@ -128,17 +150,142 @@ class PhotoController extends Controller
         $data = $request->validate([
             'image' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
             'caption' => ['nullable', 'string', 'max:255'],
+            'quote_id' => ['nullable', 'integer'],
         ]);
+        $quote = $this->quoteFrom($request, $data['quote_id'] ?? null, $photo->client);
         try {
             $copy = $this->photos->store($data['image'], $photo->client, $photo->worksite, 'simulation', $data['caption'] ?? 'Simulation de couleur');
         } catch (RuntimeException $e) {
             return $this->fail($request, $e->getMessage());
         }
         ActivityLogger::log('photo.simulation', 'Simulation de couleur enregistrée'.($copy->caption ? ' : '.$copy->caption : ''), $photo->worksite ?? $photo->client);
-        $url = $photo->worksite ? route('photos.worksite', $photo->worksite).'#photo-'.$copy->id : route('photos.index', ['categorie' => 'simulation']);
-        $request->session()->flash('status', 'Simulation enregistrée dans les photos du client (l\'originale ne change pas).');
+
+        return $this->simulationSaved($request, $copy, $photo, $quote, false);
+    }
+
+    /**
+     * Simulation directe enregistrée : la photo d'origine (« Avant ») et la simulation chez le
+     * client choisi — ou créé sur place (nom, téléphone) —, et dans le PDF du devis s'il y en a un.
+     */
+    public function storeSimulator(Request $request): JsonResponse|RedirectResponse
+    {
+        $new = $request->boolean('new_client');
+        $data = $request->validate([
+            'image' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
+            'original' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
+            'caption' => ['nullable', 'string', 'max:255'],
+            'client_id' => [$new ? 'nullable' : 'required', 'integer', Rule::exists('clients', 'id')->whereNull('deleted_at')],
+            'civility' => ['nullable', Rule::in(Client::CIVILITIES)],
+            'last_name' => [$new ? 'required' : 'nullable', 'string', 'max:80'],
+            'phone' => ['nullable', 'string', 'max:30', 'regex:/^[\d\s.+()\-]+$/'],
+            'worksite_id' => ['nullable', 'integer'],
+            'quote_id' => ['nullable', 'integer'],
+        ], [
+            'client_id.required' => 'Choisissez le client, ou cochez « Nouveau client ».',
+            'client_id.exists' => 'Ce client n\'existe plus : choisissez-en un autre.',
+            'last_name.required' => 'Le nom du nouveau client est obligatoire.',
+            'phone.regex' => 'Le numéro de téléphone ne doit contenir que des chiffres.',
+        ], ['last_name' => 'nom', 'phone' => 'téléphone']);
+
+        if ($new) {
+            // Déjà dans l'application avec ce numéro : on ne crée pas de doublon.
+            $twin = Client::findDuplicates($data['phone'] ?? null, null)->first();
+            if ($twin) {
+                throw ValidationException::withMessages(['phone' => 'Ce numéro est déjà celui de '.$twin->displayName().' : décochez « Nouveau client » et choisissez-le dans la liste.']);
+            }
+            $client = null;
+        } else {
+            $client = Client::query()->findOrFail($data['client_id']);
+        }
+        $worksite = null;
+        if (! empty($data['worksite_id'])) {
+            $worksite = $client?->worksites()->find($data['worksite_id']);
+            if (! $worksite) {
+                throw ValidationException::withMessages(['worksite_id' => 'Ce chantier n\'est pas celui du client choisi.']);
+            }
+        }
+        $quote = $client ? $this->quoteFrom($request, $data['quote_id'] ?? null, $client) : null;
+
+        try {
+            [$original, $copy] = DB::transaction(function () use ($data, &$client, $worksite) {
+                if (! $client) {
+                    $client = Client::query()->create(['type' => 'particulier', 'status' => 'prospect', 'civility' => $data['civility'] ?? null,
+                        'last_name' => trim($data['last_name']), 'phone' => $data['phone'] ?? null]);
+                    ActivityLogger::log('client.created', "Client créé : {$client->displayName()}", $client);
+                }
+
+                return [
+                    $this->photos->store($data['original'], $client, $worksite, 'avant', 'Photo d\'origine de la simulation'),
+                    $this->photos->store($data['image'], $client, $worksite, 'simulation', $data['caption'] ?? 'Simulation de couleur'),
+                ];
+            });
+        } catch (RuntimeException $e) {
+            return $this->fail($request, $e->getMessage());
+        }
+        ActivityLogger::log('photo.simulation', 'Simulation de couleur enregistrée'.($copy->caption ? ' : '.$copy->caption : ''), $worksite ?? $client);
+
+        return $this->simulationSaved($request, $copy, $original, $quote, true);
+    }
+
+    /** Devis indiqué pour la simulation : celui du même client, visible par la personne connectée. */
+    private function quoteFrom(Request $request, mixed $id, Client $client): ?Quote
+    {
+        if (! $id) {
+            return null;
+        }
+        $quote = Quote::query()->find((int) $id);
+        if (! $quote || (int) $quote->client_id !== (int) $client->id) {
+            throw ValidationException::withMessages(['quote_id' => 'Ce devis n\'est pas celui du client.']);
+        }
+        abort_unless($request->user()->canSee($quote), 403);
+
+        return $quote;
+    }
+
+    /** Réponse après l'enregistrement : la simulation rejoint le PDF du devis (à côté de l'originale) s'il le permet. */
+    private function simulationSaved(Request $request, Photo $copy, Photo $original, ?Quote $quote, bool $newOriginal): JsonResponse|RedirectResponse
+    {
+        $status = $newOriginal
+            ? 'Simulation et photo d\'origine enregistrées dans les photos de '.$copy->client->displayName().'.'
+            : 'Simulation enregistrée dans les photos de '.$copy->client->displayName().' (la photo d\'origine ne change pas).';
+        if ($quote && $quote->photosEditable()) {
+            $this->addToQuote($quote, $original, $copy);
+            $url = route('quotes.show', $quote).'#photos';
+            $status = 'Simulation ajoutée au PDF du devis, à côté de la photo d\'origine.';
+        } elseif ($quote) {
+            $url = route('quotes.show', $quote).'#photos';
+            $status = 'Le devis est signé : son PDF ne change plus. La simulation est rangée dans les photos du client.';
+        } else {
+            $url = $copy->worksite_id ? route('photos.worksite', $copy->worksite_id).'#photo-'.$copy->id : route('photos.index', ['categorie' => 'simulation']);
+        }
+        $request->session()->flash('status', $status);
 
         return $request->expectsJson() ? response()->json(['id' => $copy->id, 'url' => $url], 201) : redirect()->to($url);
+    }
+
+    /** Ajoute la simulation au PDF du devis juste après sa photo d'origine : présentées côte à côte. */
+    private function addToQuote(Quote $quote, Photo $original, Photo $copy): void
+    {
+        $position = $quote->photos()->where('photos.id', $original->id)->first()?->pivot->position;
+        if ($position !== null) {
+            DB::table('document_photo')->where('document_type', $quote->getMorphClass())->where('document_id', $quote->id)
+                ->where('position', '>', $position)->increment('position');
+            $quote->photos()->attach($copy->id, ['position' => (int) $position + 1]);
+        } else {
+            $max = (int) $quote->photos()->max('position');
+            $quote->photos()->attach([$original->id => ['position' => $max + 1], $copy->id => ['position' => $max + 2]]);
+        }
+        $this->refreeze($quote);
+        ActivityLogger::log('photo.added', 'Simulation de couleur ajoutée au PDF', $quote);
+    }
+
+    /** @return array<string, mixed> */
+    private function simulatorView(Settings $settings): array
+    {
+        return [
+            'groups' => ColorPalette::groups(),
+            'myColors' => array_values((array) $settings->get('simulation.colors', [])),
+        ];
     }
 
     /** « Mes couleurs » : ajout d'une couleur au nuancier de l'équipe. */

@@ -38,7 +38,12 @@ final class BackLink
             $name === 'clients.edit' => route('clients.show', $id($param('client'))),
             $name === 'worksites.create' => route('clients.show', $id($param('client'))),
             $name === 'worksites.edit', $name === 'photos.worksite' => self::worksiteClient($param('worksite')),
-            $name === 'photos.simulate' => self::photoPage($param('photo')),
+            $name === 'photos.simulate' => $request->query('devis') ? route('quotes.show', (int) $request->query('devis')) : self::photoPage($param('photo')),
+            $name === 'photos.simulator' => match (true) {
+                (bool) $request->query('devis') => route('quotes.show', (int) $request->query('devis')),
+                (bool) $request->query('client') => route('clients.show', (int) $request->query('client')),
+                default => route('photos.index'),
+            },
             in_array($name, ['quotes.show', 'quotes.create', 'quotes.express', 'quotes.express.preview', 'quotes.express.store'], true) => route('quotes.index'),
             in_array($name, ['quotes.edit', 'quotes.signature'], true) => route('quotes.show', $id($param('quote'))),
             in_array($name, ['invoices.show', 'invoices.create'], true) => route('invoices.index'),

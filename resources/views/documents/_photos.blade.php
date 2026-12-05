@@ -7,6 +7,8 @@
         ->when($document->worksite_id, fn ($q) => $q->where(fn ($w) => $w->where('worksite_id', $document->worksite_id)->orWhereNull('worksite_id')))
         ->latest('id')->get();
     $chosen = $document->photos->pluck('id')->all();
+    // Simulation de couleur sur une photo : depuis un devis modifiable, elle rejoint son PDF.
+    $simulate = fn ($photo) => route('photos.simulate', $isQuote && $document->photosEditable() ? ['photo' => $photo, 'devis' => $document->id] : ['photo' => $photo]);
 @endphp
 @if ($document->photosEditable())
     <details class="card fold" id="photos" data-fold open @if ($inEditor ?? false) data-editor-photos @endif>
@@ -39,6 +41,10 @@
                 <div class="field span-2">
                     <label class="btn photo-pick" for="doc-photo-files"><x-icon name="camera" /> Prendre ou ajouter des photos</label>
                     <input id="doc-photo-files" class="visually-hidden" type="file" name="photos[]" accept="image/*" multiple data-photo-input>
+                    @if ($isQuote)
+                        {{-- Photo prise et colorée tout de suite : la photo et sa simulation vont dans le PDF, côte à côte. --}}
+                        <a class="btn btn-secondary photo-pick" href="{{ route('photos.simulator', ['devis' => $document->id]) }}"><x-icon name="palette" /> Simulation couleur</a>
+                    @endif
                 </div>
             </div>
             <p class="small" data-photo-status role="status" aria-live="polite"></p>
@@ -51,10 +57,15 @@
                 <p class="small muted" style="margin:0 0 .5rem">Cochez les photos à imprimer en fin de PDF :</p>
                 <div class="photo-pick-list">
                     @foreach ($available as $photo)
-                        <label title="{{ $photo->caption ?: $photo->categoryLabel() }}">
-                            <input type="checkbox" name="photos[]" value="{{ $photo->id }}" @checked(in_array($photo->id, $chosen, true))>
-                            <img src="{{ route('photos.file', [$photo, 'mini']) }}" alt="{{ $photo->caption ?: $photo->categoryLabel() }}" loading="lazy">
-                        </label>
+                        <div class="photo-pick-item">
+                            <label title="{{ $photo->caption ?: $photo->categoryLabel() }}">
+                                <input type="checkbox" name="photos[]" value="{{ $photo->id }}" @checked(in_array($photo->id, $chosen, true))>
+                                <img src="{{ route('photos.file', [$photo, 'mini']) }}" alt="{{ $photo->caption ?: $photo->categoryLabel() }}" loading="lazy">
+                            </label>
+                            @if ($photo->category !== 'simulation')
+                                <a class="photo-sim photo-sim-sm" href="{{ $simulate($photo) }}" title="Simuler une couleur sur cette photo"><x-icon name="palette" /><span class="visually-hidden">Simuler une couleur</span></a>
+                            @endif
+                        </div>
                     @endforeach
                 </div>
                 <div class="form-actions"><button class="btn btn-secondary" type="submit">Enregistrer la sélection</button></div>
@@ -70,7 +81,12 @@
         <h2>Photos dans le PDF</h2>
         <div class="photo-strip">
             @foreach ($document->photos as $photo)
-                <img src="{{ route('photos.file', [$photo, 'mini']) }}" alt="{{ $photo->caption ?: $photo->categoryLabel() }}" loading="lazy">
+                <span class="photo-strip-item">
+                    <img src="{{ route('photos.file', [$photo, 'mini']) }}" alt="{{ $photo->caption ?: $photo->categoryLabel() }}" loading="lazy">
+                    @if ($photo->category !== 'simulation')
+                        <a class="photo-sim photo-sim-sm" href="{{ $simulate($photo) }}" title="Simuler une couleur sur cette photo"><x-icon name="palette" /><span class="visually-hidden">Simuler une couleur</span></a>
+                    @endif
+                </span>
             @endforeach
         </div>
     </div>

@@ -284,6 +284,7 @@
                     <a class="shortcut" href="{{ route('quotes.create') }}"><x-icon name="quote" /> <span>Devis</span></a>
                     <a class="shortcut" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> <span>Métré</span></a>
                     <a class="shortcut" href="{{ route('photos.index') }}"><x-icon name="camera" /> <span>Photo</span></a>
+                    <a class="shortcut" href="{{ route('photos.simulator') }}"><x-icon name="palette" /> <span>Couleur</span></a>
                     <a class="shortcut" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> <span>Rendez-vous</span></a>
                     <a class="shortcut" href="{{ route('clients.create') }}"><x-icon name="user-plus" /> <span>Client</span></a>
                     @if (auth()->user()->canOpen('invoices.create'))<a class="shortcut" href="{{ route('invoices.create') }}"><x-icon name="receipt" /> <span>Facture</span></a>@endif

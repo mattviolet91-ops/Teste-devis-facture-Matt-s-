@@ -256,7 +256,9 @@ final class Guide
                     '« + Nouveau » → Photo, ou « Prendre ou choisir des photos » sur un chantier.',
                     'Touchez une photo puis « Annoter la photo » pour entourer ou fléchir un défaut.',
                     'Les photos peuvent être ajoutées dans le PDF du devis ou du rapport.',
-                    'Bouton « Couleur » sur une photo : simulez une nouvelle couleur de toiture, de façade, de menuiseries / volets ou de zinguerie, devant le client.',
+                    '« Simulation couleur » (« + Nouveau », Accueil, Photos, fiche client ou devis) : prenez ou choisissez la photo de la maison sur place et colorez-la tout de suite, devant le client. Sur une photo déjà enregistrée : bouton « Couleur ».',
+                    'À la fin : « Enregistrer » chez le client (choisi dans la liste, ou nouveau client avec son nom et son téléphone) ; « Partager » par WhatsApp, SMS ou email depuis le téléphone ; « Télécharger » sur ordinateur.',
+                    'Depuis un devis : la photo d\'origine et la simulation vont directement dans son PDF, côte à côte.',
                 ],
                 'tips' => [
                     'Simulation : choisissez la zone, sa couleur (nuancier RAL ou « Mes couleurs »), puis touchez la zone sur la photo. La baguette prend toute la surface de même teinte, sans déborder sur une zone déjà faite ; « Tolérance » règle jusqu\'où elle va. Affinez au pinceau ; la gomme retire d\'un toucher une partie en trop (ou frottez), zoomez pour les détails.',

@@ -6,6 +6,7 @@
             <h1>Photos</h1>
             <p>Les photos sont rangées par chantier.</p>
         </div>
+        <a class="btn" href="{{ route('photos.simulator') }}"><x-icon name="palette" /> Simulation couleur</a>
     </div>
 
     <form method="GET" class="card" data-go-worksite>
