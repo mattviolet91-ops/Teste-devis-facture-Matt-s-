@@ -233,6 +233,10 @@
                 <label class="check"><input type="checkbox" name="with_services" value="1" @checked($hasServices) @disabled(! $hasServices)> <span><strong>Prestations (main d'œuvre)</strong><br><span class="small muted">{{ $hasServices ? 'Quantités du métré, prix de votre bibliothèque.' : 'Aucune prestation choisie dans le métré.' }}</span></span></label>
                 <input type="hidden" name="with_materials" value="0">
                 <label class="check"><input type="checkbox" name="with_materials" value="1" @checked($hasMaterials) @disabled(! $hasMaterials)> <span><strong>Fournitures (matériaux)</strong><br><span class="small muted">{{ $hasMaterials ? 'Une ligne par matériau ; prix repris de la bibliothèque quand le matériau y est relié.' : 'Aucun matériau choisi dans le métré.' }}</span></span></label>
+                @if (($result['time']['extra'] ?? 0) > 0 && $hasServices)
+                    <input type="hidden" name="with_difficulty" value="0">
+                    <label class="check"><input type="checkbox" name="with_difficulty" value="1" checked> <span><strong>Plus-value pour difficulté (+{{ Calc::format($result['time']['extra'], 1) }} %)</strong><br><span class="small muted">{{ ucfirst(implode(', ', $result['time']['extra_labels'])) }} : une ligne « forfait » sur la main d'œuvre, modifiable dans le devis.</span></span></label>
+                @endif
                 <input type="hidden" name="with_annex" value="0">
                 <label class="check"><input type="checkbox" name="with_annex" value="1" @checked($hasSurfaces) @disabled(! $hasSurfaces)> <span><strong>Surfaces en annexe du PDF</strong><br><span class="small muted">Tableau des surfaces et des longueurs mesurées, sans prix, en fin de devis.</span></span></label>
             </fieldset>

@@ -65,7 +65,7 @@
 
   var KEYS = {
     surfaces: ['type', 'shape', 'label', 'a', 'b', 'h', 'h2', 'slope', 'slope_unit', 'count'],
-    openings: ['label', 'w', 'h', 'count', 'surface'],
+    openings: ['kind', 'label', 'w', 'h', 'count', 'surface'],
     lengths: ['type', 'label', 'length', 'count'],
     scaffolds: ['label', 'length', 'height', 'count'],
     services: ['catalog_item_id', 'basis', 'qty', 'hours', 'option']
@@ -88,16 +88,18 @@
 
   function collect() {
     var data = {
-      margin: value('margin'), team: value('team'), day_hours: value('day_hours'), materials: [],
-      counts: { downpipes: value('counts[downpipes]'), ends: value('counts[ends]'), corners: value('counts[corners]') },
+      margin: value('margin'), team: value('team'), day_hours: value('day_hours'), materials: [], counts: {}, difficulty: {},
       removal: { kind: value('removal[kind]'), kg: value('removal[kg]') }
     };
+    form.querySelectorAll('[data-count]').forEach(function (input) { data.counts[input.getAttribute('data-count')] = input.value; });
+    form.querySelectorAll('[data-difficulty]').forEach(function (box) { data.difficulty[box.getAttribute('data-difficulty')] = box.checked ? '1' : ''; });
     Object.keys(KEYS).forEach(function (kind) { data[kind] = rows(kind).map(function (r) { return pick(r, KEYS[kind]); }); });
     form.querySelectorAll('[data-material]').forEach(function (box) {
       if (box.querySelector('[name$="[on]"]').checked) {
         data.materials.push({
           key: box.getAttribute('data-material'),
           coats: read(box.querySelector('[name$="[coats]"]')),
+          fixing: read(box.querySelector('[name$="[fixing]"]')),
           option: read(box.querySelector('[name$="[option]"]'))
         });
       }
@@ -156,6 +158,7 @@
   function render(result) {
     var box = document.createDocumentFragment();
     result.problems.forEach(function (p) { var n = el('p', 'alert alert-error small', p); n.setAttribute('role', 'alert'); box.appendChild(n); });
+    (result.warnings || []).forEach(function (w) { box.appendChild(el('p', 'alert alert-warning small measure-warning', w)); });
 
     var totals = el('ul', 'stat-list measure-totals');
     var hasMeasures = false;
@@ -171,6 +174,11 @@
       });
       if (result.scaffold.area > 0) {
         statItem(totals, 'Échafaudage', Core.format(result.scaffold.area) + ' m²', Core.format(result.scaffold.length) + ' ml de façade');
+      }
+      var dp = result.downpipe;
+      if (dp) {
+        statItem(totals, 'Diamètre des descentes conseillé', dp.diameter ? 'Ø ' + dp.diameter + ' mm' : 'ajoutez une descente',
+          Core.format(dp.per) + ' m² de toit en plan par descente (1 cm² de section par m²)');
       }
     }
     box.appendChild(hasMeasures ? totals : el('p', 'muted small', 'Saisissez des mesures : les surfaces et les quantités s\'affichent ici.'));
@@ -216,6 +224,12 @@
           s.basis_label + ' : ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + (s.hours > 0 ? ' · ' + Core.format(s.hours) + ' h' : ''),
           null, s.option ? badge('option', 'badge-info') : null);
       });
+      // Chantier difficile : plus-value sur la main d'œuvre, au même pourcentage que le temps.
+      if (result.time.extra > 0 && sum > 0) {
+        var plus = Math.round(sum * result.time.extra / 100);
+        statItem(slist, 'Plus-value pour difficulté (+' + Core.format(result.time.extra, 1) + ' %)', money(plus) + ' HT', result.time.extra_labels.join(', '));
+        sum += plus;
+      }
       statItem(slist, 'Total des prestations' + (anyOption ? ' (hors options)' : ''), money(sum) + ' HT');
       box.appendChild(slist);
     }
@@ -224,7 +238,8 @@
     if (t.hours > 0) {
       box.appendChild(el('h3', 'measure-subtitle', 'Temps de travail'));
       var tlist = el('ul', 'stat-list');
-      statItem(tlist, 'Heures estimées (hors options)', Core.format(t.hours) + ' h');
+      statItem(tlist, 'Heures estimées (hors options)', Core.format(t.hours) + ' h',
+        t.extra > 0 ? Core.format(t.base_hours) + ' h + ' + Core.format(t.extra, 1) + ' % (' + t.extra_labels.join(', ') + ')' : '');
       statItem(tlist, 'Durée pour ' + t.team + ' ' + plural(t.team, 'personne') + ' (' + Core.format(t.day_hours) + ' h par jour)', 'environ ' + Core.format(t.days, 1) + ' ' + plural(t.days, 'jour'));
       box.appendChild(tlist);
     }
@@ -326,6 +341,19 @@
       var label = row.querySelector(sel);
       if (label && label.getAttribute('data-' + shape)) { label.textContent = label.getAttribute('data-' + shape); }
     });
+  }
+  // Ouverture : « Profondeur » pour une cheminée, et ce qui est compté pour ce type.
+  var OPENING_INFO = {
+    roof_window: 'Compte un raccord d\'étanchéité par fenêtre de toit.',
+    chimney: 'Compte un abergement par cheminée, et le tour de la cheminée (largeur et profondeur) en solin.',
+    vent: 'Compte une tuile à douille par sortie de toit (dimensions facultatives).'
+  };
+  function refreshOpening(row) {
+    var kind = row.querySelector('[data-opening-kind]').value;
+    var hLabel = row.querySelector('[data-opening-h-label]');
+    if (hLabel) { hLabel.textContent = kind === 'chimney' ? hLabel.getAttribute('data-chimney') : hLabel.getAttribute('data-default'); }
+    var info = row.querySelector('[data-opening-info]');
+    if (info) { info.textContent = OPENING_INFO[kind] || ''; info.hidden = !OPENING_INFO[kind]; }
   }
   function refreshService(row) {
     var basis = row.querySelector('[data-service-basis]').value;
@@ -470,6 +498,7 @@
     if (event.target.matches('[data-surface-shape], [data-surface-type]')) { refreshSurface(row); }
     if (event.target.matches('[data-service-item]')) { defaultBasis(row); }
     if (event.target.matches('[data-service-basis]')) { refreshService(row); }
+    if (event.target.matches('[data-opening-kind]')) { refreshOpening(row); }
     if (event.target.matches('[data-removal-kind]')) {
       var option = event.target.selectedOptions[0];
       var kg = form.querySelector('[data-removal-kg]');
@@ -549,6 +578,100 @@
       } catch (e) {
         say('Dictée indisponible sur ce téléphone.');
       }
+    });
+  }
+
+  // ---------- Télémètre laser Bluetooth (Leica DISTO, Bosch GLM / PLR) : la mesure remplit la case touchée ----------
+  // Chrome sur Android ou ordinateur (l'iPhone ne permet pas le Bluetooth dans le navigateur).
+  var laserButton = form.querySelector('[data-laser]');
+  var LASERS = [
+    {
+      name: 'Leica DISTO', service: '3ab10100-f831-4395-b29d-570977d5bf94', characteristic: '3ab10101-f831-4395-b29d-570977d5bf94',
+      parse: function (view) { return view.byteLength >= 4 ? view.getFloat32(0, true) : null; }
+    },
+    {
+      // Bosch : envoi automatique des mesures activé à la connexion ; distance (m) dans la réponse « C0 55 10 ».
+      name: 'Bosch', service: '02a6c0d0-0451-4000-b000-fb3210111989', characteristic: '02a6c0d1-0451-4000-b000-fb3210111989',
+      start: [0xC0, 0x55, 0x02, 0x01, 0x00, 0x1A],
+      parse: function (view) {
+        return view.byteLength >= 11 && view.getUint8(0) === 0xC0 && view.getUint8(1) === 0x55 && view.getUint8(2) === 0x10 ? view.getFloat32(7, true) : null;
+      }
+    }
+  ];
+  if (laserButton && navigator.bluetooth && window.isSecureContext) {
+    laserButton.hidden = false;
+    var laser = null;
+    var laserField = null;
+    var laserLabel = laserButton.querySelector('[data-laser-label]');
+    var laserScopes = '[data-measure-form], [data-roof-template], [data-aerial]';
+    // Case à remplir : la dernière case de mesure touchée, dans le métré ou ses fenêtres (modèle de toiture…).
+    document.addEventListener('focusin', function (event) {
+      if (isNumberField(event.target) && event.target.closest(laserScopes)) { laserField = event.target; }
+    });
+    var nextField = function (field) {
+      var scope = field.closest('[data-row], [data-roof-template], [data-aerial]') || form;
+      var fields = Array.prototype.filter.call(scope.querySelectorAll('input'), function (f) { return isNumberField(f) && f.offsetParent !== null && !f.disabled; });
+      return fields[fields.indexOf(field) + 1] || null;
+    };
+    var laserState = function (model) {
+      laser = model;
+      laserButton.classList.toggle('is-listening', !!model);
+      if (laserLabel) { laserLabel.textContent = model ? model.name + ' connecté' : 'Télémètre'; }
+    };
+    var onMeasure = function (model, event) {
+      var value = model.parse(event.target.value);
+      if (value === null || !isFinite(value) || value < 0.02 || value > 300) { return; }
+      var target = laserField && document.contains(laserField) ? laserField : null;
+      if (!target) { say('Mesure reçue : ' + Core.format(value) + ' m. Touchez d\'abord la case à remplir.'); return; }
+      target.value = Core.input(value);
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      say(labelOf(target) + ' : ' + target.value + ' m (télémètre).');
+      var next = nextField(target);
+      if (next) { next.focus(); laserField = next; }
+    };
+    var connectModel = function (server, i) {
+      if (i >= LASERS.length) { return Promise.reject(new Error('unknown')); }
+      var model = LASERS[i];
+      return server.getPrimaryService(model.service)
+        .then(function (service) { return service.getCharacteristic(model.characteristic); })
+        .then(function (characteristic) { return characteristic; }, function () { return null; })
+        .then(function (characteristic) {
+          if (!characteristic) { return connectModel(server, i + 1); }
+          characteristic.addEventListener('characteristicvaluechanged', function (event) { onMeasure(model, event); });
+          return characteristic.startNotifications()
+            .then(function () { return model.start ? characteristic.writeValue(new Uint8Array(model.start)) : null; })
+            .then(function () { return model; });
+        });
+    };
+    laserButton.addEventListener('click', function () {
+      if (laser) {
+        if (laser.device && laser.device.gatt && laser.device.gatt.connected) { laser.device.gatt.disconnect(); }
+        laserState(null);
+        say('Télémètre déconnecté.');
+        return;
+      }
+      var device = null;
+      navigator.bluetooth.requestDevice({
+        filters: LASERS.map(function (m) { return { services: [m.service] }; }).concat([{ namePrefix: 'DISTO' }, { namePrefix: 'GLM' }, { namePrefix: 'PLR' }]),
+        optionalServices: LASERS.map(function (m) { return m.service; })
+      }).then(function (chosen) {
+        device = chosen;
+        say('Connexion au télémètre…', true);
+        device.addEventListener('gattserverdisconnected', function () { if (laser) { laserState(null); say('Télémètre déconnecté.'); } });
+        return device.gatt.connect();
+      }).then(function (server) {
+        return connectModel(server, 0);
+      }).then(function (model) {
+        laserState({ name: model.name, device: device });
+        say('Télémètre ' + model.name + ' connecté : touchez une case, puis mesurez (la case suivante est choisie ensuite).', true);
+      }).catch(function (error) {
+        if (device && device.gatt && device.gatt.connected) { device.gatt.disconnect(); }
+        laserState(null);
+        say(error && error.name === 'NotFoundError' ? 'Aucun télémètre choisi.'
+          : error && error.message === 'unknown' ? 'Télémètre non reconnu : Leica DISTO et Bosch GLM / PLR (Bluetooth) sont pris en charge.'
+            : 'Connexion au télémètre impossible : allumez son Bluetooth et réessayez.');
+      });
     });
   }
 

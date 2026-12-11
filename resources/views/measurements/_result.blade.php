@@ -12,7 +12,11 @@
     $scaffold = $result['scaffold'] ?? ['area' => 0, 'length' => 0];
     $services = collect($result['services'])->map(fn ($s) => $s + ['item' => $catalog[$s['catalog_item_id']] ?? null])->filter(fn ($s) => $s['item']);
     $amount = fn ($s) => (int) round($s['quantity'] * $s['item']->unit_price);
-    $time = $result['time'] ?? ['hours' => 0];
+    $time = ($result['time'] ?? []) + ['hours' => 0, 'extra' => 0, 'extra_labels' => [], 'base_hours' => 0];
+    $downpipe = $result['downpipe'] ?? null;
+    // Chantier difficile : plus-value sur la main d'œuvre (hors options), au même pourcentage que le temps.
+    $servicesFirm = (int) $services->reject(fn ($s) => $s['option'])->sum($amount);
+    $plusValue = $time['extra'] > 0 && $servicesFirm > 0 ? (int) round($servicesFirm * $time['extra'] / 100) : 0;
     $removal = $result['removal'] ?? null;
     // Prix de vente des fournitures reliées à la bibliothèque (hors options), pour la marge.
     $materials = collect($result['materials'])->map(fn ($m) => $m + ['selling' => MeasurementQuote::selling($m, ($m['catalog_item_id'] ?? null) ? ($catalog[$m['catalog_item_id']] ?? null) : null)]);
@@ -25,6 +29,9 @@
 @endphp
 @foreach ($result['problems'] as $problem)
     <p class="alert alert-error small" role="alert">{{ $problem }}</p>
+@endforeach
+@foreach ($result['warnings'] ?? [] as $warning)
+    <p class="alert alert-warning small measure-warning">{{ $warning }}</p>
 @endforeach
 
 @if ($surfaceTotals || $lengthTotals)
@@ -40,6 +47,9 @@
         @endforeach
         @if ($scaffold['area'] > 0)
             <li><span>Échafaudage<br><span class="muted small">{{ Calc::format($scaffold['length']) }} ml de façade</span></span><strong>{{ Calc::format($scaffold['area']) }} m²</strong></li>
+        @endif
+        @if ($downpipe)
+            <li><span>Diamètre des descentes conseillé<br><span class="muted small">{{ Calc::format($downpipe['per']) }} m² de toit en plan par descente (1 cm² de section par m²)</span></span><strong>{{ $downpipe['diameter'] ? 'Ø '.$downpipe['diameter'].' mm' : 'ajoutez une descente' }}</strong></li>
         @endif
     </ul>
 @else
@@ -82,14 +92,17 @@
                 <strong>{{ Money::format($amount($s)) }} HT</strong>
             </li>
         @endforeach
-        <li><span>Total des prestations{{ $services->contains('option', true) ? ' (hors options)' : '' }}</span><strong>{{ Money::format((int) $services->reject(fn ($s) => $s['option'])->sum($amount)) }} HT</strong></li>
+        @if ($plusValue > 0)
+            <li><span>Plus-value pour difficulté (+{{ Calc::format($time['extra'], 1) }} %)<br><span class="muted small">{{ implode(', ', $time['extra_labels']) }}</span></span><strong>{{ Money::format($plusValue) }} HT</strong></li>
+        @endif
+        <li><span>Total des prestations{{ $services->contains('option', true) ? ' (hors options)' : '' }}</span><strong>{{ Money::format($servicesFirm + $plusValue) }} HT</strong></li>
     </ul>
 @endif
 
 @if ($time['hours'] > 0)
     <h3 class="measure-subtitle">Temps de travail</h3>
     <ul class="stat-list">
-        <li><span>Heures estimées (hors options)</span><strong>{{ Calc::format($time['hours']) }} h</strong></li>
+        <li><span>Heures estimées (hors options)@if ($time['extra'] > 0)<br><span class="muted small">{{ Calc::format($time['base_hours']) }} h + {{ Calc::format($time['extra'], 1) }} % ({{ implode(', ', $time['extra_labels']) }})</span>@endif</span><strong>{{ Calc::format($time['hours']) }} h</strong></li>
         <li><span>Durée pour {{ $time['team'] }} personne{{ $time['team'] > 1 ? 's' : '' }} ({{ Calc::format($time['day_hours']) }} h par jour)</span><strong>environ {{ Calc::format($time['days'], 1) }} jour{{ $time['days'] > 1 ? 's' : '' }}</strong></li>
     </ul>
 @endif

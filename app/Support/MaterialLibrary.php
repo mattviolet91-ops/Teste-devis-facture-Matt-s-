@@ -27,6 +27,7 @@ final class MaterialLibrary
         'verge' => 'Rive',
         'hip' => 'Arêtier',
         'valley' => 'Noue',
+        'flashing' => 'Solin',
         'downpipe' => 'Descente',
         'other' => 'Autre longueur',
     ];
@@ -72,11 +73,58 @@ final class MaterialLibrary
         'fixations' => 'Fixations et consommables',
     ];
 
-    /** Comptages de zinguerie (saisis, ou déduits des longueurs). */
+    /** Pièces comptées : saisies, ou déduites des longueurs et des ouvertures. */
     public const COUNT_TYPES = [
         'downpipes' => 'Descentes',
         'ends' => 'Fonds de gouttière',
         'corners' => 'Angles de gouttière',
+        'ridge_ends' => 'Abouts de faîtage',
+        'hip_meets' => 'Rencontres d\'arêtiers',
+        'hip_ends' => 'Abouts d\'arêtier',
+        'roof_windows' => 'Fenêtres de toit',
+        'chimneys' => 'Cheminées',
+        'vents' => 'Sorties de toit',
+    ];
+
+    /** Pièces comptées modifiables dans le métré (les autres viennent des ouvertures). */
+    public const COUNT_INPUTS = ['downpipes', 'ends', 'corners', 'ridge_ends', 'hip_meets', 'hip_ends'];
+
+    /** Pièces liées à la forme du toit ou aux ouvertures : 0 est normal (ce toit n'en a pas). */
+    public const SHAPE_COUNTS = ['ridge_ends', 'hip_meets', 'hip_ends', 'roof_windows', 'chimneys', 'vents'];
+
+    /** Ouvertures : type, et pièce comptée pour leurs raccords. */
+    public const OPENING_KINDS = [
+        '' => 'Fenêtre, porte… (déduite)',
+        'roof_window' => 'Fenêtre de toit',
+        'chimney' => 'Cheminée',
+        'vent' => 'Sortie de toit (ventilation)',
+    ];
+
+    /** @var array<string, string> */
+    public const OPENING_COUNTS = ['roof_window' => 'roof_windows', 'chimney' => 'chimneys', 'vent' => 'vents'];
+
+    /**
+     * Fixation des tuiles en partie courante (rives, égout, faîtage, arêtiers et noues toujours fixés) :
+     * libellé du choix, part des autres tuiles fixées, texte du détail.
+     *
+     * @var array<string, array{0: string, 1: float, 2: string}>
+     */
+    public const FIXING = [
+        '' => ['Rives, égout et faîtage seulement', 0.0, 'partie courante non fixée'],
+        'third' => ['Et 1 tuile sur 3 ailleurs', 1 / 3, '1 tuile sur 3 ailleurs'],
+        'half' => ['Et 1 tuile sur 2 ailleurs', 0.5, '1 tuile sur 2 ailleurs'],
+        'all' => ['Toutes les tuiles', 1.0, 'toutes les autres'],
+    ];
+
+    /**
+     * Difficulté du chantier : majoration du temps de main d'œuvre (en %), modifiable dans les réglages.
+     *
+     * @var array<string, array{0: string, 1: string, 2: float}>
+     */
+    public const DIFFICULTY = [
+        'steep' => ['Pente forte (plus de 45°)', 'pente forte', 15],
+        'high' => ['Hauteur : R+2 et plus', 'R+2 et plus', 10],
+        'access' => ['Accès difficile (rue étroite, cour, toiture fragile…)', 'accès difficile', 20],
     ];
 
     /**
@@ -89,6 +137,7 @@ final class MaterialLibrary
         'tuile_plate' => ['Tuiles plates', 70, 1100],
         'ardoise' => ['Ardoises', 30, 1300],
         'bac_acier' => ['Bac acier', 10, 150],
+        'fibrociment' => ['Plaques fibrociment (amiante possible)', 17, 1100],
         'autre' => ['Autre couverture', 40, 1000],
     ];
 
@@ -111,19 +160,29 @@ final class MaterialLibrary
         // Liteaux, tuiles de rive, crochets d'ardoise : comptés d'après la tuile ou l'ardoise choisie (follow) ; sinon « per ».
         'liteaux' => ['name' => 'Liteaux', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 3, 'follow' => 'battens', 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
         'contre_liteaux' => ['name' => 'Contre-liteaux', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 1.7, 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
-        // Couverture (longueurs)
+        // Couverture (longueurs et pièces comptées)
         'faitieres' => ['name' => 'Faîtières', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['ridge'], 'mode' => 'per', 'per' => 2.5, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'aretieres' => ['name' => 'Arêtières', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['hip'], 'mode' => 'per', 'per' => 2.5, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'abouts_faitage' => ['name' => 'Abouts de faîtage', 'category' => 'couverture', 'basis' => 'count', 'applies' => ['ridge_ends'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'rencontres' => ['name' => 'Rencontres (faîtage et arêtiers)', 'category' => 'couverture', 'basis' => 'count', 'applies' => ['hip_meets'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'abouts_aretier' => ['name' => 'Abouts d\'arêtier', 'category' => 'couverture', 'basis' => 'count', 'applies' => ['hip_ends'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'closoir' => ['name' => 'Closoir ventilé', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['ridge', 'hip'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 5, 'pack_label' => 'rouleau de 5 m'],
         'tuiles_rive' => ['name' => 'Tuiles de rive', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['verge'], 'mode' => 'per', 'per' => 3, 'follow' => 'verge', 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'bande_egout' => ['name' => 'Bande d\'égout (sous l\'écran)', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['eaves'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
+        'peigne_egout' => ['name' => 'Peigne d\'égout (grille anti-oiseaux)', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['eaves'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 1, 'pack_label' => 'longueur de 1 m'],
         'chatieres' => ['name' => 'Chatières (ventilation de la toiture)', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 0.07, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'raccords_fenetre' => ['name' => 'Raccords de fenêtre de toit', 'category' => 'couverture', 'basis' => 'count', 'applies' => ['roof_windows'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'tuiles_douille' => ['name' => 'Tuiles à douille (sorties de toit)', 'category' => 'couverture', 'basis' => 'count', 'applies' => ['vents'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         // Zinguerie
         'noue_zinc' => ['name' => 'Noue en zinc', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['valley'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
         'gouttiere' => ['name' => 'Gouttière', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['eaves'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
         'crochets' => ['name' => 'Crochets de gouttière (tous les 50 cm)', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['eaves'], 'mode' => 'per', 'per' => 2, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'descente' => ['name' => 'Tuyau de descente', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['downpipe'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
         'bande_rive' => ['name' => 'Bande de rive', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['verge'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
+        'bande_solin' => ['name' => 'Bande de solin (zinc ou plomb)', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['flashing'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
+        'abergements' => ['name' => 'Abergements de cheminée', 'category' => 'zinguerie', 'basis' => 'count', 'applies' => ['chimneys'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'naissances' => ['name' => 'Naissances (une par descente)', 'category' => 'zinguerie', 'basis' => 'count', 'applies' => ['downpipes'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'crapaudines' => ['name' => 'Crapaudines (une par descente)', 'category' => 'zinguerie', 'basis' => 'count', 'applies' => ['downpipes'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'coudes' => ['name' => 'Coudes de descente', 'category' => 'zinguerie', 'basis' => 'count', 'applies' => ['downpipes'], 'mode' => 'per', 'per' => 2, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'colliers' => ['name' => 'Colliers de descente (tous les 2 m)', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['downpipe'], 'mode' => 'per', 'per' => 0.5, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'fonds' => ['name' => 'Fonds de gouttière', 'category' => 'zinguerie', 'basis' => 'count', 'applies' => ['ends'], 'mode' => 'per', 'per' => 1, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
@@ -144,9 +203,11 @@ final class MaterialLibrary
         // Fixations et consommables
         'vis_bac' => ['name' => 'Vis de fixation bac acier', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 6, 'unit' => 'u', 'pack' => 250, 'pack_label' => 'boîte de 250'],
         'crochets_ardoise' => ['name' => 'Crochets d\'ardoise (un par ardoise)', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 38, 'follow' => 'ardoise', 'unit' => 'u', 'pack' => 1000, 'pack_label' => 'boîte de 1000'],
+        // Fixation des tuiles : rives, égout, faîtage, arêtiers et noues, plus la partie courante choisie (1 sur 3, 1 sur 2, toutes).
+        'fixations_tuiles' => ['name' => 'Crochets ou clous de fixation des tuiles', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 3, 'follow' => 'fixing', 'unit' => 'u', 'pack' => 250, 'pack_label' => 'boîte de 250'],
         'pointes_liteaux' => ['name' => 'Pointes pour liteaux et contre-liteaux', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 9, 'unit' => 'u', 'pack' => 500, 'pack_label' => 'boîte de 500'],
         'mastic' => ['name' => 'Mastic d\'étanchéité (cartouches)', 'category' => 'fixations', 'basis' => 'length', 'applies' => ['valley', 'other'], 'mode' => 'per', 'per' => 0.17, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
-        'bande_alu' => ['name' => 'Bande d\'étanchéité alu (solins)', 'category' => 'fixations', 'basis' => 'length', 'applies' => ['other'], 'mode' => 'per', 'per' => 1.1, 'unit' => 'ml', 'pack' => 10, 'pack_label' => 'rouleau de 10 m'],
+        'bande_alu' => ['name' => 'Bande d\'étanchéité alu (solins)', 'category' => 'fixations', 'basis' => 'length', 'applies' => ['flashing', 'other'], 'mode' => 'per', 'per' => 1.1, 'unit' => 'ml', 'pack' => 10, 'pack_label' => 'rouleau de 10 m'],
     ];
 
     /** Matériaux de couverture : un ensemble de couverture remplace celle déjà cochée. */
@@ -154,17 +215,17 @@ final class MaterialLibrary
 
     /** Ensembles de matériaux cochés d'un geste dans le métré (on décoche ensuite ce qui ne sert pas). */
     public const PACKS = [
-        'tuiles' => ['label' => 'Tuiles mécaniques', 'keys' => ['tuile_meca_gm', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'tuiles_rive', 'chatieres', 'pointes_liteaux']],
-        'tuiles_plates' => ['label' => 'Tuiles plates', 'keys' => ['tuile_plate', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'tuiles_rive', 'chatieres', 'pointes_liteaux']],
-        'ardoises' => ['label' => 'Ardoises', 'keys' => ['ardoise', 'crochets_ardoise', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'chatieres', 'pointes_liteaux']],
+        'tuiles' => ['label' => 'Tuiles mécaniques', 'keys' => ['tuile_meca_gm', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'abouts_faitage', 'closoir', 'tuiles_rive', 'bande_egout', 'peigne_egout', 'chatieres', 'fixations_tuiles', 'pointes_liteaux']],
+        'tuiles_plates' => ['label' => 'Tuiles plates', 'keys' => ['tuile_plate', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'abouts_faitage', 'closoir', 'tuiles_rive', 'bande_egout', 'chatieres', 'fixations_tuiles', 'pointes_liteaux']],
+        'ardoises' => ['label' => 'Ardoises', 'keys' => ['ardoise', 'crochets_ardoise', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'abouts_faitage', 'closoir', 'bande_egout', 'chatieres', 'pointes_liteaux']],
         'bac_acier' => ['label' => 'Bac acier', 'keys' => ['bac_acier', 'vis_bac', 'closoir', 'bande_rive']],
-        'zinguerie' => ['label' => 'Gouttières et descentes', 'keys' => ['gouttiere', 'crochets', 'descente', 'naissances', 'coudes', 'colliers', 'fonds']],
+        'zinguerie' => ['label' => 'Gouttières et descentes', 'keys' => ['gouttiere', 'crochets', 'descente', 'naissances', 'crapaudines', 'coudes', 'colliers', 'fonds']],
         'traitement' => ['label' => 'Démoussage et hydrofuge', 'keys' => ['demoussant', 'hydrofuge']],
         'facade' => ['label' => 'Peinture de façade', 'keys' => ['fixateur', 'peinture_facade']],
     ];
 
     /** Champs modifiables dans les réglages. */
-    public const EDITABLE = ['name', 'per', 'coverage', 'coats', 'pureau', 'width', 'pack', 'pack_label', 'cost', 'catalog_item_id', 'enabled'];
+    public const EDITABLE = ['name', 'per', 'coverage', 'coats', 'pureau', 'width', 'min_slope', 'pack', 'pack_label', 'cost', 'catalog_item_id', 'enabled'];
 
     public function __construct(private Settings $settings) {}
 
@@ -178,7 +239,7 @@ final class MaterialLibrary
         $custom = (array) $this->settings->get('metre.materials', []);
         $materials = [];
         foreach (self::DEFAULTS as $key => $default) {
-            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'follow' => null, 'cost' => null, 'catalog_item_id' => null, 'enabled' => true];
+            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'min_slope' => null, 'follow' => null, 'cost' => null, 'catalog_item_id' => null, 'enabled' => true];
             foreach (self::EDITABLE as $field) {
                 if (array_key_exists($field, (array) ($custom[$key] ?? []))) {
                     $material[$field] = $custom[$key][$field];
@@ -205,6 +266,45 @@ final class MaterialLibrary
         }
 
         return $out;
+    }
+
+    /**
+     * Difficulté du chantier : libellé, mot court et majoration du temps (%), avec les réglages de l'entreprise.
+     *
+     * @return array<string, array{label: string, short: string, percent: float}>
+     */
+    public function difficulty(): array
+    {
+        $custom = (array) $this->settings->get('metre.difficulty', []);
+        $out = [];
+        foreach (self::DIFFICULTY as $key => [$label, $short, $percent]) {
+            $value = $custom[$key] ?? null;
+            $out[$key] = ['label' => $label, 'short' => $short, 'percent' => is_numeric($value) && $value >= 0 ? (float) $value : (float) $percent];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Données du calcul pour le téléphone (public/js/measure-core.js) : les mêmes que le serveur.
+     *
+     * @return array<string, mixed>
+     */
+    public function calcConfig(): array
+    {
+        return [
+            'library' => $this->all(),
+            'surfaceTypes' => self::SURFACE_TYPES,
+            'lengthTypes' => self::LENGTH_TYPES,
+            'countTypes' => self::COUNT_TYPES,
+            'serviceBases' => self::serviceBases(),
+            'removal' => $this->removal(),
+            'coverings' => self::COVERINGS,
+            'shapeCounts' => self::SHAPE_COUNTS,
+            'openingCounts' => self::OPENING_COUNTS,
+            'fixing' => self::FIXING,
+            'difficulty' => $this->difficulty(),
+        ];
     }
 
     /** @return array<string, array<string, mixed>> */

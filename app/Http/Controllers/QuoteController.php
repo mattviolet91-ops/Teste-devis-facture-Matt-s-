@@ -15,6 +15,7 @@ use App\Services\ClientLinkService;
 use App\Services\ProposalService;
 use App\Services\QuoteService;
 use App\Services\Settings;
+use App\Services\UrbanismService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -315,6 +316,30 @@ class QuoteController extends Controller
     }
 
     /** Image de la signature de confirmation d'urgence (espace de gestion uniquement). */
+    /** Secteur protégé autour du chantier (abords de monument historique, site classé, SPR) : vérifié à la demande. */
+    public function urbanism(Quote $quote, UrbanismService $urbanism): RedirectResponse
+    {
+        $address = self::worksiteAddress($quote);
+        if ($address === '') {
+            return redirect()->to(route('quotes.show', $quote).'#urbanisme')->withErrors(['urbanism' => 'Indiquez d\'abord l\'adresse du chantier (ou du client).']);
+        }
+        $result = $urbanism->check($address);
+        $back = redirect()->to(route('quotes.show', $quote).'#urbanisme');
+        if (! $result['ok']) {
+            return $back->with('status', 'Secteur protégé : vérification impossible.')->withErrors(['urbanism' => $result['error']]);
+        }
+
+        return $back->with('status', ($result['zones'] ?? []) ? 'Chantier en secteur protégé : voir « Urbanisme ».' : 'Aucun secteur protégé trouvé à cette adresse.');
+    }
+
+    /** Adresse du chantier du devis, sinon celle du client. */
+    public static function worksiteAddress(Quote $quote): string
+    {
+        $worksite = trim((string) $quote->worksite?->fullAddress(), ' ,');
+
+        return $worksite !== '' ? $worksite : trim((string) $quote->client?->fullAddress(), ' ,');
+    }
+
     public function urgentSignature(Quote $quote): Response
     {
         abort_unless($quote->urgent_signature_path && Storage::disk('local')->exists($quote->urgent_signature_path), 404);

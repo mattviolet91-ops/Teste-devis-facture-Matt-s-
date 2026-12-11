@@ -50,6 +50,9 @@
                     <button class="btn btn-secondary" type="submit"><x-icon name="check" /> Fait</button>
                 </form>
             @endif
+            @unless ($intervention->isAbsence())
+                <a class="btn btn-secondary" href="{{ route('planning.sheet', $intervention) }}"><x-icon name="note" /> Fiche chantier</a>
+            @endunless
             <a class="btn btn-secondary" href="{{ route('planning.ics', $intervention) }}"><x-icon name="calendar" /> Ajouter à mon agenda</a>
             <a class="btn btn-secondary" href="{{ route('planning.index', ['date' => $intervention->starts_on->toDateString()]) }}">Voir la semaine</a>
             @if ($editable)
@@ -61,6 +64,26 @@
             @endif
         </div>
     </div>
+
+    @if ($roadPermit && $roadPermit['reasons'])
+        {{-- Benne ou échafaudage du métré : autorisation de voirie à demander à la mairie. --}}
+        <div class="card" id="voirie">
+            <div class="card-head"><h2><x-icon name="truck" class="card-title-icon" /> Autorisation de voirie</h2>
+                <span class="badge {{ $roadPermit['state'] ? 'badge-success' : 'badge-warning' }}">{{ \App\Services\RoadPermits::STATES[$roadPermit['state']] ?? 'À demander' }}</span></div>
+            <p class="small" style="margin-top:0">Prévu au métré du devis : {{ implode(', ', $roadPermit['reasons']) }}. Sur la rue ou le trottoir, il faut l'autorisation de la mairie (arrêté de voirie), souvent 2 à 3 semaines avant.</p>
+            @if (auth()->user()->canEdit($intervention))
+                <div class="form-actions">
+                    @foreach ($roadPermit['state'] ? ['' => 'Remettre le rappel'] : \App\Services\RoadPermits::STATES as $state => $label)
+                        <form method="POST" action="{{ route('planning.road-permit', $intervention) }}">
+                            @csrf
+                            <input type="hidden" name="state" value="{{ $state }}">
+                            <button class="btn btn-secondary btn-sm" type="submit">{{ $label }}</button>
+                        </form>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+    @endif
 
     @if ($weather)
     <div class="card">

@@ -182,8 +182,20 @@
             <div class="card">
                 <div class="card-head"><h2>À faire</h2></div>
                 @php if (! auth()->user()->isAdmin()) { $overdue = collect(); } @endphp
-                @if ($overdue->isEmpty() && $toFollowUp->isEmpty() && $toSign->isEmpty() && $toCollect->isEmpty() && $toAttach->isEmpty())
+                @if ($overdue->isEmpty() && $toFollowUp->isEmpty() && $toSign->isEmpty() && $toCollect->isEmpty() && $toAttach->isEmpty() && $toPermit->isEmpty())
                     <p class="muted" style="margin:0">Rien d'urgent. 👍</p>
+                @endif
+                @if ($toPermit->isNotEmpty())
+                    <h3 class="small muted">Autorisations de voirie à demander (benne, échafaudage)</h3>
+                    <ul class="stat-list">
+                        @foreach ($toPermit as $row)
+                            @php $permitFor = $row['intervention']; @endphp
+                            <li>
+                                <a href="{{ route('planning.show', $permitFor) }}#voirie">{{ $permitFor->title }}{{ $permitFor->client ? ' · '.$permitFor->client->displayName() : '' }}</a>
+                                <span class="small">chantier le {{ $permitFor->starts_on->format('d/m') }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
                 @endif
                 @if ($overdue->isNotEmpty())
                     <h3 class="small muted">Factures en retard</h3>

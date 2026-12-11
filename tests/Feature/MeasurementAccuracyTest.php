@@ -97,8 +97,8 @@ class MeasurementAccuracyTest extends TestCase
     {
         $this->actingAs($this->admin());
         $this->get(route('measurements.create'))->assertOk()
-            ->assertSee('data-material-pack="tuile_meca_gm ecran liteaux contre_liteaux faitieres closoir tuiles_rive chatieres pointes_liteaux"', false)
-            ->assertSee('data-material-pack="gouttiere crochets descente naissances coudes colliers fonds"', false)
+            ->assertSee('data-material-pack="tuile_meca_gm ecran liteaux contre_liteaux faitieres abouts_faitage closoir tuiles_rive bande_egout peigne_egout chatieres fixations_tuiles pointes_liteaux"', false)
+            ->assertSee('data-material-pack="gouttiere crochets descente naissances crapaudines coudes colliers fonds"', false)
             ->assertSee('"coverings":["tuile_meca_gm","tuile_meca_pm","tuile_plate","tuile_canal","ardoise","bac_acier","shingle"]', false)
             ->assertSee('un liteau par rang de la tuile cochée (sinon 3 ml par m²)')
             ->assertSee('une par rang de la tuile cochée (sinon 3 par ml)')
@@ -116,7 +116,7 @@ class MeasurementAccuracyTest extends TestCase
         $measurement = Measurement::query()->latest('id')->firstOrFail();
         $this->get(route('measurements.edit', $measurement))->assertOk()
             ->assertSee('material-group material-fold only-picked', false)
-            ->assertSee('2 choisis')->assertSee('Voir les 13 autres')
+            ->assertSee('2 choisis')->assertSee('Voir les 20 autres')
             ->assertSee('material-choice is-on', false);
 
         $this->get(route('settings.materials'))->assertOk()->assertSee('sans tuile comptée rang par rang')->assertSee('sans ardoise cochée');

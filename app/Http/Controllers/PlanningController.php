@@ -11,8 +11,11 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\AgendaService;
 use App\Services\JobCostService;
+use App\Services\PdfService;
 use App\Services\PlanningMessages;
+use App\Services\RoadPermits;
 use App\Services\Settings;
+use App\Services\SiteSheet;
 use App\Services\WeatherService;
 use App\Support\Ics;
 use Illuminate\Http\RedirectResponse;
@@ -174,10 +177,16 @@ class PlanningController extends Controller
         abort_if($intervention->client_id && ! $intervention->client, 404);
         $intervention->load(['client', 'worksite', 'quote', 'project', 'invoice', 'user', 'participants']);
 
+        $permits = app(RoadPermits::class);
+
         return view('planning.show', [
             'intervention' => $intervention,
             'message' => $intervention->client ? $this->message($intervention) : null,
             'weather' => $intervention->status === 'planned' ? app(WeatherService::class)->forIntervention($intervention) : [],
+            // Benne ou échafaudage prévus au métré du devis : autorisation de voirie à demander.
+            'roadPermit' => $intervention->status === 'planned' && $intervention->ends_on->gte(today())
+                ? ['reasons' => $permits->reasons($intervention), 'state' => $permits->state($intervention)]
+                : null,
         ]);
     }
 
@@ -218,6 +227,40 @@ class PlanningController extends Controller
         ActivityLogger::log('planning.done', 'Fait : '.$intervention->title, $intervention->client);
 
         return back()->with('status', (Intervention::KINDS[$intervention->kind] ?? 'Chantier').' marqué comme fait.');
+    }
+
+    /** Fiche chantier pour l'équipe (téléphone) : adresse, accès, travaux sans prix, matériel, sécurité, météo. */
+    public function sheet(Intervention $intervention, SiteSheet $sheet): View
+    {
+        abort_if($intervention->isAbsence(), 404);
+
+        return view('planning.sheet', $sheet->data($intervention));
+    }
+
+    /** Même fiche en PDF (à imprimer ou à envoyer). */
+    public function sheetPdf(Intervention $intervention, SiteSheet $sheet, PdfService $pdf): Response
+    {
+        abort_if($intervention->isAbsence(), 404);
+        $data = $sheet->data($intervention);
+
+        return response($pdf->renderSiteSheet($data), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$pdf->siteSheetFilename($intervention).'"',
+        ]);
+    }
+
+    /** Autorisation de voirie (benne, échafaudage) : « Demandée », « Pas besoin », ou rappel remis. */
+    public function roadPermit(Request $request, Intervention $intervention, RoadPermits $permits): RedirectResponse
+    {
+        abort_unless($request->user()->canEdit($intervention), 403);
+        $state = (string) $request->input('state', '');
+        $permits->mark($intervention, isset(RoadPermits::STATES[$state]) ? $state : null);
+
+        return back()->with('status', match ($state) {
+            'done' => 'Autorisation de voirie notée comme demandée.',
+            'skip' => 'Pas d\'autorisation de voirie pour ce chantier : rappel retiré.',
+            default => 'Rappel de l\'autorisation de voirie remis.',
+        });
     }
 
     /** « Comment nous a-t-il connus ? » : modifiable depuis le rendez-vous, enregistré sur la fiche client. */

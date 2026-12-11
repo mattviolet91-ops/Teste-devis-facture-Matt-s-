@@ -988,6 +988,12 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .dim { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .25em; border-radius: .375rem; background: var(--brand-accent); color: var(--on-accent); font-size: .75rem; font-weight: 700; }
 .row-info { margin: .375rem 0 0; font-weight: 600; font-size: .875rem; }
 .row-info:empty { display: none; }
+.row-hint { margin: .375rem 0 0; }
+/* Fiche chantier : listes simples et photos du métré. */
+.sheet-list { margin: .5rem 0 0; padding-left: 1.25rem; }
+.sheet-list li { margin: .25rem 0; }
+.sheet-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .5rem; }
+.sheet-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius, 10px); display: block; }
 .roof-saved { border-bottom: 1px solid var(--border); margin-bottom: .5rem; padding-bottom: .5rem; }
 .roof-saved .measure-subtitle { margin-top: .25rem; }
 .roof-saved .chips { margin: .5rem 0; }

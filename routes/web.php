@@ -189,6 +189,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/urgence', [QuoteController::class, 'urgent'])->name('urgent');
         Route::post('/urgence', [QuoteController::class, 'confirmUrgent'])->middleware('throttle:10,1')->name('urgent.confirm');
         Route::get('/urgence/signature', [QuoteController::class, 'urgentSignature'])->name('urgent-signature');
+        // Secteur protégé (Bâtiments de France) autour du chantier : service public de l'IGN, à la demande.
+        Route::post('/secteur-protege', [QuoteController::class, 'urbanism'])->middleware('throttle:10,1')->name('urbanism');
     });
 
     Route::resource('factures', InvoiceController::class)
@@ -226,6 +228,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     Route::get('/planning/{intervention}/agenda.ics', [PlanningController::class, 'ics'])->whereNumber('intervention')->name('planning.ics');
     Route::put('/planning/{intervention}/provenance', [PlanningController::class, 'source'])->whereNumber('intervention')->name('planning.source');
     Route::post('/planning/{intervention}/fait', [PlanningController::class, 'done'])->whereNumber('intervention')->name('planning.done');
+    Route::post('/planning/{intervention}/voirie', [PlanningController::class, 'roadPermit'])->whereNumber('intervention')->name('planning.road-permit');
+    Route::get('/planning/{intervention}/fiche', [PlanningController::class, 'sheet'])->whereNumber('intervention')->name('planning.sheet');
+    Route::get('/planning/{intervention}/fiche.pdf', [PlanningController::class, 'sheetPdf'])->whereNumber('intervention')->name('planning.sheet.pdf');
 
     Route::resource('rapports', ReportController::class)->except('index')
         ->parameters(['rapports' => 'report'])->names('reports')->whereNumber('report');

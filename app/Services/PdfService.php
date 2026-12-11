@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Intervention;
 use App\Models\Invoice;
 use App\Models\Measurement;
 use App\Models\Photo;
@@ -231,6 +232,34 @@ class PdfService
         $mpdf->WriteHTML($html);
 
         return $mpdf->Output('', 'S');
+    }
+
+    /**
+     * Fiche chantier pour l'équipe (sans prix).
+     *
+     * @param  array<string, mixed>  $data  App\Services\SiteSheet::data()
+     */
+    public function renderSiteSheet(array $data): string
+    {
+        $html = view('pdf.site-sheet', $data + [
+            'company' => $this->settings->group('company'),
+            'colors' => $this->settings->group('branding'),
+            'logo' => $this->logoPath(),
+        ])->render();
+
+        $mpdf = $this->mpdf();
+        $mpdf->SetTitle(Str::beforeLast($this->siteSheetFilename($data['intervention']), '.pdf'));
+        $mpdf->SetAuthor((string) $this->settings->get('company.trade_name'));
+        $mpdf->WriteHTML($html);
+
+        return $mpdf->Output('', 'S');
+    }
+
+    /** « Fiche chantier 2027-01-12 - Réfection Massy.pdf » */
+    public function siteSheetFilename(Intervention $intervention): string
+    {
+        return Str::of('Fiche chantier '.$intervention->starts_on->format('Y-m-d').' - '.$intervention->title)
+            ->ascii()->replaceMatches('/[^A-Za-z0-9 ._\'-]/', '')->squish()->limit(120, '').'.pdf';
     }
 
     /** « Matériaux - Maison Dupont.pdf » */

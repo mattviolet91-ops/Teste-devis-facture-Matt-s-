@@ -187,7 +187,11 @@
     return [list, area];
   }
 
-  function material(m, choice, surfaces, bySurface, byLength, counts, margin, countTypes, tile) {
+  // Tuiles dont les tuiles de rive existent en gauche et en droite.
+  var SIDED_TILES = ['tuile_meca_gm', 'tuile_meca_pm'];
+
+  function material(m, choice, surfaces, bySurface, byLength, counts, margin, config, tile) {
+    var countTypes = config.countTypes || {};
     var applies = m.applies || [];
     var marginText = margin > 0 ? ' + ' + format(margin) + ' % de marge' : '';
     var coats = null, sheets = null, rows = null, follows = null, base, baseUnit, needed, detail;
@@ -211,8 +215,29 @@
         detail = 'un liteau par rang (' + tileText + ') : ' + format(b[1], 0) + ' lignes, ' + format(round(b[0])) + ' ml' + marginText;
         follows = follow;
       } else if (follow === 'verge' && tile && m.basis === 'length') {
+        // Une tuile de rive par rang, sur chaque rive ; tuiles mécaniques : autant de gauches que de droites.
         needed = Math.ceil(round(base / Number(tile.pureau) * (1 + margin / 100), 6));
-        detail = format(base) + ' ml de rive, une tuile par rang (' + tileText + ')' + marginText;
+        var sides = SIDED_TILES.indexOf(tile.key) !== -1 && needed > 0;
+        if (sides) { needed = 2 * Math.ceil(needed / 2); }
+        detail = format(base) + ' ml de rive, une tuile par rang (' + tileText + ')' + marginText
+          + (sides ? ' ; ' + format(needed / 2, 0) + ' gauches et ' + format(needed / 2, 0) + ' droites' : '');
+        follows = follow;
+      } else if (follow === 'fixing' && tile && tile.key !== 'ardoise' && m.basis === 'surface') {
+        // Tuiles fixées : toujours aux rives, à l'égout, au faîtage, aux arêtiers et aux noues ; ailleurs selon la règle choisie.
+        var all = tilesByRows(surfaces, tile.applies || [], Number(tile.pureau), Number(tile.width));
+        var rules = config.fixing || { '': ['', 0, 'partie courante non fixée'] };
+        var rule = has(rules, String(choice.fixing || '')) ? String(choice.fixing || '') : '';
+        var share = Number(rules[rule][1]), ruleText = rules[rule][2];
+        var vergeTiles = Math.ceil(round(byLength.verge / Number(tile.pureau), 6));
+        var eavesTiles = Math.ceil(round(byLength.eaves / Number(tile.width), 6));
+        var topTiles = Math.ceil(round(2 * (byLength.ridge + byLength.hip + byLength.valley) / Number(tile.width), 6));
+        var current = Math.max(0, Math.ceil(round(all[0], 6)) - eavesTiles - topTiles);
+        var part = Math.ceil(round(current * share, 6));
+        var fixed = vergeTiles + eavesTiles + topTiles + part;
+        needed = Math.ceil(round(fixed * (1 + margin / 100), 6));
+        detail = 'rives ' + format(vergeTiles, 0) + ' + égout ' + format(eavesTiles, 0) + ' + faîtage, arêtiers et noues ' + format(topTiles, 0)
+          + (share > 0 ? ' + ' + ruleText + ' ' + format(part, 0) : '')
+          + ' = ' + format(fixed, 0) + (share > 0 ? '' : ', ' + ruleText) + ' (' + tile.name + ')' + marginText;
         follows = follow;
       } else if (follow === 'ardoise' && tile && tile.key === 'ardoise') {
         var slates = tilesByRows(surfaces, tile.applies || [], Number(tile.pureau), Number(tile.width));
@@ -267,6 +292,49 @@
     return round(Object.keys(obj).reduce(function (sum, k) { return sum + obj[k]; }, 0));
   }
 
+  // Oublis : ce qui couvre une longueur mesurée (conseil affiché quand rien n'est prévu) ;
+  // pièce comptée → matériau qui la couvre (le second groupe seulement pour une couverture en tuiles ou ardoises).
+  var FORGOTTEN_LENGTHS = { ridge: 'faîtières, closoir…', hip: 'arêtières, closoir…', valley: 'noue en zinc…', verge: 'tuiles de rive ou bande de rive…', flashing: 'bande de solin…' };
+  var FORGOTTEN_COUNTS = { roof_windows: 'raccords_fenetre', chimneys: 'abergements', vents: 'tuiles_douille' };
+  var FORGOTTEN_TILE_COUNTS = { ridge_ends: 'abouts_faitage', hip_meets: 'rencontres', hip_ends: 'abouts_aretier' };
+
+  function forgotten(config, choices, services, byLength, counts, tiled, removal) {
+    var library = config.library;
+    var chosen = choices.map(function (c) { return library[c.key]; });
+    var lengthCovered = function (type) {
+      return chosen.some(function (m) { return m.basis === 'length' && (m.applies || []).indexOf(type) !== -1; })
+        || services.some(function (s) { return s.catalog_item_id && (s.basis === 'length:' + type || s.basis === 'length:all'); });
+    };
+    var countCovered = function (type) { return chosen.some(function (m) { return m.basis === 'count' && (m.applies || []).indexOf(type) !== -1; }); };
+    var coverings = config.coverings || [];
+    var reroof = removal || choices.some(function (c) { return coverings.indexOf(c.key) !== -1 && !flag(c.option); });
+    var notes = [];
+    if (reroof) {
+      Object.keys(FORGOTTEN_LENGTHS).forEach(function (type) {
+        if (byLength[type] > 0 && !lengthCovered(type)) {
+          notes.push('Oubli ? ' + config.lengthTypes[type] + ' : ' + format(byLength[type]) + ' ml mesurés, sans matériau ni prestation (' + FORGOTTEN_LENGTHS[type] + ').');
+        }
+      });
+      var toCheck = Object.assign({}, FORGOTTEN_COUNTS, tiled ? FORGOTTEN_TILE_COUNTS : {});
+      Object.keys(toCheck).forEach(function (type) {
+        var key = toCheck[type];
+        if (counts[type] > 0 && !countCovered(type) && library[key] && library[key].enabled) {
+          notes.push('Oubli ? ' + config.countTypes[type] + ' : ' + counts[type] + ', « ' + library[key].name + ' » n\'est pas coché.');
+        }
+      });
+    }
+    var gutter = chosen.some(function (m) { return m.category === 'zinguerie' && m.basis === 'length' && (m.applies || []).indexOf('eaves') !== -1; });
+    if (gutter && !lengthCovered('downpipe')) {
+      if (counts.downpipes <= 0 && byLength.downpipe <= 0) {
+        notes.push('Oubli ? Gouttière sans descente : ajoutez une longueur « Descente » (ou le nombre de descentes).');
+      } else if (library.descente && library.descente.enabled) {
+        notes.push('Oubli ? Descentes : ' + (counts.downpipes > 0 ? counts.downpipes + ' à poser' : format(byLength.downpipe) + ' ml mesurés')
+          + ', « ' + library.descente.name + ' » n\'est pas coché.');
+      }
+    }
+    return notes;
+  }
+
   /**
    * Même calcul que le serveur. config : { library, surfaceTypes, lengthTypes, countTypes, serviceBases, removal }.
    */
@@ -276,9 +344,20 @@
     var margin = Math.min(100, number(data.margin));
     var surfaces = (data.surfaces || []).map(function (s, i) { return surface(s || {}, i + 1, problems, config.surfaceTypes); });
 
+    // Fenêtres de toit, cheminées et sorties de toit : comptées pour leurs raccords ; tour des cheminées en solin.
+    var openingKinds = config.openingCounts || {};
+    var openingCounts = {};
+    Object.keys(openingKinds).forEach(function (k) { openingCounts[openingKinds[k]] = 0; });
+    var chimneyFlashing = 0;
     (data.openings || []).forEach(function (o) {
       o = o || {};
-      var area = number(o.w) * number(o.h) * countOf(o.count);
+      var times = countOf(o.count);
+      var kind = String(o.kind || '');
+      if (has(openingKinds, kind)) {
+        openingCounts[openingKinds[kind]] += times;
+        if (kind === 'chimney') { chimneyFlashing += 2 * (number(o.w) + number(o.h)) * times; }
+      }
+      var area = number(o.w) * number(o.h) * times;
       if (area <= 0) { return; }
       var target = parseInt(o.surface, 10) - 1;
       if (!(target >= 0 && target < surfaces.length)) {
@@ -305,13 +384,27 @@
       return { type: type, type_label: config.lengthTypes[type], label: String(l.label || '').trim(), total: total };
     });
 
+    if (chimneyFlashing > 0) {
+      var flashTotal = round(chimneyFlashing);
+      lengths.push({ type: 'flashing', type_label: config.lengthTypes.flashing, label: 'Tour des cheminées', total: flashTotal });
+      byLength.flashing = round(byLength.flashing + flashTotal);
+    }
+
+    // Pièces comptées (saisies, sinon déduites) : comme le serveur.
     var given = data.counts || {};
-    var countValue = function (key, auto) { return String(given[key] === undefined || given[key] === null ? '' : given[key]).trim() !== '' ? trunc(number(given[key])) : auto; };
+    var explicit = function (key) { return String(given[key] === undefined || given[key] === null ? '' : given[key]).trim() !== ''; };
+    var countValue = function (key, auto) { return explicit(key) ? trunc(number(given[key])) : auto; };
+    var hipRows = lengthCounts.hip || 0, ridgeRows = lengthCounts.ridge || 0;
+    var hipMeets = countValue('hip_meets', hipRows > 0 ? (ridgeRows > 0 ? Math.min(2 * ridgeRows, Math.ceil(hipRows / 2)) : 1) : 0);
     var counts = {
       downpipes: countValue('downpipes', lengthCounts.downpipe || 0),
       ends: countValue('ends', 2 * (lengthCounts.eaves || 0)),
-      corners: countValue('corners', 0)
+      corners: countValue('corners', 0),
+      ridge_ends: countValue('ridge_ends', Math.max(0, 2 * ridgeRows - hipMeets)),
+      hip_meets: hipMeets,
+      hip_ends: countValue('hip_ends', hipRows)
     };
+    Object.keys(openingCounts).forEach(function (k) { counts[k] = openingCounts[k]; });
 
     var scaffold = { area: 0, length: 0 };
     (data.scaffolds || []).forEach(function (row) {
@@ -350,14 +443,18 @@
       }
     });
     var materials = choices.map(function (choice) {
-      return material(config.library[choice.key], choice, surfaces, bySurface, byLength, counts, margin, config.countTypes || {}, tile);
+      return material(config.library[choice.key], choice, surfaces, bySurface, byLength, counts, margin, config, tile);
     });
 
-    // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter.
+    // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter (pas pour une pièce que ce toit n'a pas).
     var notes = [];
+    var shapeCounts = config.shapeCounts || [];
     if (sumValues(bySurface) + sumValues(byLength) > 0) {
       materials.forEach(function (m) {
-        if (m.base <= 0) { notes.push('« ' + m.name + ' » : quantité 0, ' + missing(config.library[m.key], config) + '.'); }
+        var lib = config.library[m.key];
+        var applies = lib.applies || [];
+        var zeroIsFine = lib.basis === 'count' && applies.filter(function (t) { return shapeCounts.indexOf(t) !== -1 || explicit(t); }).length === applies.length;
+        if (m.base <= 0 && !zeroIsFine) { notes.push('« ' + m.name + ' » : quantité 0, ' + missing(lib, config) + '.'); }
       });
     }
 
@@ -379,16 +476,63 @@
       };
     });
 
+    // Oublis : ce qui est mesuré sans rien de prévu pour le couvrir.
+    notes = notes.concat(forgotten(config, choices, services, byLength, counts, tile !== null, removal !== null));
+
+    // Temps : majoré si le chantier est difficile (pente forte, hauteur, accès).
     var team = Math.max(1, trunc(number(data.team) || 2));
     var dayHours = number(data.day_hours) || 7;
-    var hours = round(services.reduce(function (sum, s) { return sum + (s.option ? 0 : s.hours); }, 0));
-    var time = { hours: hours, team: team, day_hours: dayHours, days: hours > 0 ? Math.ceil(round(hours / (team * dayHours) * 2, 6)) / 2 : 0 };
+    var baseHours = round(services.reduce(function (sum, s) { return sum + (s.option ? 0 : s.hours); }, 0));
+    var chosenDifficulty = data.difficulty || {};
+    var difficulty = config.difficulty || {};
+    var extra = 0, extraLabels = [];
+    Object.keys(difficulty).forEach(function (key) {
+      if (flag(chosenDifficulty[key]) && Number(difficulty[key].percent) > 0) { extra += Number(difficulty[key].percent); extraLabels.push(difficulty[key].short); }
+    });
+    var hours = round(baseHours * (1 + extra / 100));
+    var time = {
+      hours: hours, base_hours: baseHours, extra: extra, extra_labels: extraLabels, team: team, day_hours: dayHours,
+      days: hours > 0 ? Math.ceil(round(hours / (team * dayHours) * 2, 6)) / 2 : 0
+    };
+
+    // Descentes : diamètre conseillé, 1 cm² de section par m² de toit en plan.
+    var plan = 0;
+    surfaces.forEach(function (s) { if (s.type === 'roof' && s.area > 0) { plan += s.area / s.factor; } });
+    plan = round(plan);
+    var downpipe = null;
+    if (plan > 0 && counts.downpipes > 0) {
+      var per = round(plan / counts.downpipes);
+      var diameter = null;
+      [80, 100, 120].some(function (size) {
+        if (Math.PI * Math.pow(size / 20, 2) >= per) { diameter = size; return true; }
+        return false;
+      });
+      downpipe = { plan: plan, per: per, diameter: diameter };
+    }
+
+    // Alertes : couverture sous sa pente minimale (réglages), dépose de fibrociment (amiante).
+    var warnings = [];
+    var coverings = config.coverings || [];
+    choices.forEach(function (choice) {
+      var m = config.library[choice.key];
+      var min = Number(m.min_slope || 0);
+      if (!(min > 0) || coverings.indexOf(m.key) === -1) { return; }
+      var low = surfaces.filter(function (s) { return s.type === 'roof' && s.gross > 0 && s.slope_pct !== null && s.slope_pct < min; });
+      if (low.length) {
+        warnings.push('« ' + m.name + ' » : pente minimale ' + format(min, 1) + ' % (réglages) ; en dessous : '
+          + low.map(function (s) { return '« ' + (s.label !== '' ? s.label : 'Surface ' + s.number) + ' » (' + format(s.slope_pct, 0) + ' %)'; }).join(', ')
+          + '. Vérifiez la notice du fabricant (écran, recouvrement) ou choisissez une autre couverture.');
+      }
+    });
+    if (removal && removal.kind === 'fibrociment') {
+      warnings.push('Fibrociment : les plaques posées avant juillet 1997 peuvent contenir de l\'amiante. Repérage amiante avant travaux obligatoire (à demander au client), retrait par une entreprise certifiée amiante, déchets en filière agréée avec bordereau de suivi (BSDA).');
+    }
 
     return {
       surfaces: surfaces, lengths: lengths, by_surface: bySurface, by_length: byLength, counts: counts,
       scaffold: scaffold, removal: removal, materials: materials, services: services, time: time,
       cost: materials.reduce(function (sum, m) { return sum + (m.option ? 0 : (m.cost || 0)); }, 0),
-      margin: margin, problems: problems, notes: notes
+      margin: margin, problems: problems, notes: notes, warnings: warnings, downpipe: downpipe
     };
   }
 
@@ -473,7 +617,7 @@
         surfaces.push(wall('trapeze', 'wall', 'Murs de côté', hw + W * tan, hw, W, null, 2));
       }
       lengths.push(length('eaves', 'Égout', L2, 1));
-      lengths.push(length('other', 'Haut de pente (solin)', L2, 1));
+      lengths.push(length('flashing', 'Haut de pente (contre le mur)', L2, 1));
       lengths.push(length('verge', 'Rives', W2 / cos, 2));
       downpipes(perEave(L2));
     } else if (kind === 'lshape') {
@@ -493,7 +637,8 @@
       lengths.push(length('verge', 'Rives du corps principal', W2 / 2 / cos, 4));
       lengths.push(length('verge', 'Rives de l\'aile', wingW / 2 / cos, 2));
       lengths.push(length('valley', 'Noues', hipLength(wingW / 2), 2));
-      counts = { ends: '6', corners: '2' };
+      // Abouts : les deux bouts du faîtage principal et le bout du faîtage de l'aile.
+      counts = { ends: '6', corners: '2', ridge_ends: '3' };
       // Façade avant, et de chaque côté de l'aile : égout du corps principal puis de l'aile.
       downpipes(perEave(L2) + 2 * perEave(L2w + (L2 - wingW) / 2));
     } else if (kind === 'mansard') {

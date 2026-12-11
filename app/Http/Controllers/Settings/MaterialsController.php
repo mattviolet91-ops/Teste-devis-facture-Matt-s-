@@ -25,6 +25,7 @@ class MaterialsController extends Controller
         return view('settings.materials', [
             'materials' => $library->all(),
             'removal' => $library->removal(),
+            'difficulty' => $library->difficulty(),
             'suppliers' => array_values((array) $settings->get('metre.suppliers', [])),
             'catalog' => CatalogItem::query()->active()->orderBy('name')->get(['id', 'name', 'unit', 'unit_price']),
         ]);
@@ -56,6 +57,8 @@ class MaterialsController extends Controller
                     'sheets' => $number('width', (float) $default['width']),
                     default => null,
                 },
+                // Pente minimale de la couverture (notice du fabricant), en % : alerte dans le métré en dessous.
+                'min_slope' => in_array($key, MaterialLibrary::COVERINGS, true) && ($slope = MeasurementCalculator::number($row['min_slope'] ?? '')) > 0 ? min(500.0, $slope) : null,
                 'pack' => ($pack = MeasurementCalculator::number($row['pack'] ?? '')) > 0 ? $pack : null,
                 'pack_label' => ($pack ?? 0) > 0 ? (Str::limit(trim((string) ($row['pack_label'] ?? '')), 40, '') ?: null) : null,
                 'cost' => $cost && $cost > 0 ? $cost : null,
@@ -69,13 +72,20 @@ class MaterialsController extends Controller
             $removal[$kind] = MeasurementCalculator::number($request->input("removal.$kind", '')) ?: (float) $kg;
         }
 
+        // Difficulté du chantier : majoration du temps en % (0 accepté : pas de majoration).
+        $difficulty = [];
+        foreach (MaterialLibrary::DIFFICULTY as $key => [, , $percent]) {
+            $raw = trim((string) $request->input("difficulty.$key", ''));
+            $difficulty[$key] = $raw === '' ? (float) $percent : min(200.0, MeasurementCalculator::number($raw));
+        }
+
         $suppliers = collect((array) $request->input('suppliers', []))
             ->map(fn ($s) => ['name' => Str::limit(trim((string) ($s['name'] ?? '')), 120, ''), 'email' => mb_strtolower(trim((string) ($s['email'] ?? '')))])
             ->filter(fn ($s) => $s['email'] !== '')
             ->map(fn ($s) => ['name' => $s['name'] ?: $s['email'], 'email' => $s['email']])
             ->take(10)->values()->all();
 
-        $settings->set(['metre.materials' => $values, 'metre.removal' => $removal, 'metre.suppliers' => $suppliers]);
+        $settings->set(['metre.materials' => $values, 'metre.removal' => $removal, 'metre.difficulty' => $difficulty, 'metre.suppliers' => $suppliers]);
         ActivityLogger::log('settings.materials', 'Matériaux du métré modifiés');
 
         return back()->with('status', 'Matériaux enregistrés.');
@@ -105,7 +115,7 @@ class MaterialsController extends Controller
 
     public function reset(Settings $settings): RedirectResponse
     {
-        $settings->set(['metre.materials' => [], 'metre.removal' => []]);
+        $settings->set(['metre.materials' => [], 'metre.removal' => [], 'metre.difficulty' => []]);
 
         return back()->with('status', 'Valeurs par défaut rétablies (les fournisseurs sont gardés).');
     }

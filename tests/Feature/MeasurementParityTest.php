@@ -25,15 +25,7 @@ class MeasurementParityTest extends TestCase
         if (! $node) {
             $this->markTestSkipped('Node.js absent : le calcul du téléphone ne peut pas être comparé ici.');
         }
-        $library = app(MaterialLibrary::class);
-        $config = [
-            'library' => $library->all(),
-            'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
-            'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
-            'countTypes' => MaterialLibrary::COUNT_TYPES,
-            'serviceBases' => MaterialLibrary::serviceBases(),
-            'removal' => $library->removal(),
-        ];
+        $config = app(MaterialLibrary::class)->calcConfig();
         $process = new Process([$node, base_path('tests/js/measure-cli.js')]);
         $process->setInput(json_encode(['cases' => $cases, 'config' => $config, 'templates' => $templates, 'spoken' => $spoken, 'polygons' => $polygons]));
         $process->mustRun();
@@ -58,6 +50,8 @@ class MeasurementParityTest extends TestCase
             'cost' => $r['cost'],
             'problems' => count($r['problems']),
             'notes' => $r['notes'],
+            'warnings' => $r['warnings'],
+            'downpipe' => $r['downpipe'],
         ];
     }
 
@@ -70,8 +64,9 @@ class MeasurementParityTest extends TestCase
     public function test_phone_and_server_compute_the_same_results(): void
     {
         app(Settings::class)->set(['metre.materials' => [
-            'tuile_meca_gm' => ['cost' => 95], 'gouttiere' => ['cost' => 2450], 'peinture_facade' => ['cost' => 8990], 'bac_acier' => ['cost' => 1490],
-        ], 'metre.removal' => ['ardoise' => 32]]);
+            'tuile_meca_gm' => ['cost' => 95, 'min_slope' => 40], 'gouttiere' => ['cost' => 2450], 'peinture_facade' => ['cost' => 8990], 'bac_acier' => ['cost' => 1490],
+            'ardoise' => ['min_slope' => 60], 'tuiles_douille' => ['enabled' => false],
+        ], 'metre.removal' => ['ardoise' => 32], 'metre.difficulty' => ['steep' => 12.5, 'access' => 0]]);
         $allMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], array_keys(MaterialLibrary::DEFAULTS));
         $cases = [
             [
@@ -87,16 +82,21 @@ class MeasurementParityTest extends TestCase
                     ['type' => 'roof', 'shape' => 'rect', 'a' => '5', 'h' => '5', 'slope' => '89'],
                 ],
                 'openings' => [
-                    ['label' => 'Velux', 'w' => '0,78', 'h' => '1,18', 'count' => '3', 'surface' => '1'],
+                    ['kind' => 'roof_window', 'label' => 'Velux', 'w' => '0,78', 'h' => '1,18', 'count' => '3', 'surface' => '1'],
                     ['label' => 'Fenêtres', 'w' => '1,2', 'h' => '1,35', 'count' => '2', 'surface' => '4'],
                     ['label' => 'Perdue', 'w' => '1', 'h' => '1', 'surface' => '42'],
+                    ['kind' => 'chimney', 'label' => 'Cheminée', 'w' => '0,6', 'h' => '0,45', 'count' => '2', 'surface' => '2'],
+                    ['kind' => 'vent', 'label' => 'VMC', 'count' => '3'],
+                    ['kind' => 'inconnu', 'label' => 'Autre', 'w' => '0,5', 'h' => '0,5', 'surface' => '1'],
                 ],
                 'lengths' => [
                     ['type' => 'ridge', 'length' => '12,35'], ['type' => 'eaves', 'length' => '13,1', 'count' => '2'],
                     ['type' => 'verge', 'length' => '6,07', 'count' => '4'], ['type' => 'hip', 'length' => '6,2', 'count' => '4'],
                     ['type' => 'valley', 'length' => '3,3'], ['type' => 'downpipe', 'length' => '5,5', 'count' => '3'], ['type' => 'nope', 'length' => '1'],
+                    ['type' => 'flashing', 'length' => '4,1'],
                 ],
-                'materials' => $allMaterials,
+                'materials' => array_map(fn ($m) => $m + ['fixing' => 'half'], $allMaterials),
+                'difficulty' => ['steep' => '1', 'high' => '1', 'access' => '1'],
                 'services' => [
                     ['catalog_item_id' => '3', 'basis' => 'surface:roof', 'qty' => ''],
                     ['catalog_item_id' => '4', 'basis' => 'surface:all', 'qty' => ''],
@@ -129,7 +129,30 @@ class MeasurementParityTest extends TestCase
                     ['catalog_item_id' => '6', 'basis' => 'fixed', 'qty' => '3×2', 'hours' => '1,5'],
                 ],
                 'team' => '3', 'day_hours' => '7,5',
+                'difficulty' => ['high' => 'on'],
             ],
+            // Couverture refaite : oublis (faîtage, arêtiers, noues, rives, solin, raccords…), gouttière sans tuyau de descente,
+            // pente minimale, fibrociment ; tuiles fixées 1 sur 3.
+            [
+                'margin' => '10',
+                'surfaces' => [
+                    ['type' => 'roof', 'shape' => 'trapeze', 'label' => 'Long pans', 'a' => '13', 'b' => '4', 'h' => '4,5', 'slope' => '35', 'slope_unit' => 'pct', 'count' => '2'],
+                    ['type' => 'roof', 'shape' => 'triangle', 'a' => '9', 'h' => '4,5', 'slope' => '50', 'slope_unit' => 'pct', 'count' => '2'],
+                ],
+                'openings' => [['kind' => 'roof_window', 'w' => '0,78', 'h' => '0,98', 'surface' => '1'], ['kind' => 'chimney', 'w' => '0,5', 'h' => '0,5', 'surface' => '1'], ['kind' => 'vent', 'count' => '2']],
+                'lengths' => [
+                    ['type' => 'ridge', 'length' => '4'], ['type' => 'hip', 'length' => '6,87', 'count' => '4'], ['type' => 'valley', 'length' => '2'],
+                    ['type' => 'verge', 'length' => '3'], ['type' => 'eaves', 'length' => '13', 'count' => '2'], ['type' => 'downpipe', 'length' => '3', 'count' => '2'],
+                ],
+                'removal' => ['kind' => 'fibrociment', 'kg' => ''],
+                'materials' => [['key' => 'tuile_meca_gm'], ['key' => 'gouttiere'], ['key' => 'fixations_tuiles', 'fixing' => 'third'], ['key' => 'tuiles_rive'], ['key' => 'ardoise', 'option' => '1']],
+                'services' => [['catalog_item_id' => '9', 'basis' => 'length:verge', 'hours' => '0,2']],
+            ],
+            // Toit à croupes saisi à la main, croupe d'un seul côté, pyramide ; nombres saisis.
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '4', 'slope' => '30']], 'lengths' => [['type' => 'ridge', 'length' => '6'], ['type' => 'hip', 'length' => '5', 'count' => '2']], 'materials' => [['key' => 'tuile_plate'], ['key' => 'abouts_faitage'], ['key' => 'rencontres'], ['key' => 'abouts_aretier'], ['key' => 'fixations_tuiles', 'fixing' => 'all'], ['key' => 'tuiles_rive']]],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'triangle', 'a' => '8', 'h' => '4', 'slope' => '40', 'count' => '4']], 'lengths' => [['type' => 'hip', 'length' => '6', 'count' => '4'], ['type' => 'eaves', 'length' => '8', 'count' => '4']], 'materials' => [['key' => 'ardoise'], ['key' => 'rencontres'], ['key' => 'abouts_faitage'], ['key' => 'fixations_tuiles'], ['key' => 'gouttiere'], ['key' => 'descente'], ['key' => 'fonds']], 'counts' => ['ends' => '0', 'downpipes' => '2', 'hip_meets' => '1', 'ridge_ends' => '']],
+            ['lengths' => [['type' => 'eaves', 'length' => '12']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets']]],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '6', 'h' => '3', 'slope' => '25']], 'lengths' => [['type' => 'eaves', 'length' => '6']], 'counts' => ['downpipes' => '1'], 'materials' => [['key' => 'gouttiere'], ['key' => 'bac_acier']], 'services' => [['catalog_item_id' => '2', 'basis' => 'length:all']]],
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'removal' => ['kind' => 'autre', 'kg' => '55'], 'counts' => ['downpipes' => '4', 'ends' => '0'], 'materials' => [['key' => 'naissances'], ['key' => 'fonds'], ['key' => 'angles']]],
             ['margin' => '7,5', 'surfaces' => [], 'lengths' => [['type' => 'eaves', 'length' => '33,33', 'count' => '3']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets'], ['key' => 'peinture_zinguerie']]],
             [],
@@ -145,13 +168,17 @@ class MeasurementParityTest extends TestCase
                     ['type' => 'gable', 'shape' => 'gable', 'a' => $n(), 'h' => $n(), 'h2' => $n(), 'count' => (string) mt_rand(1, 2)],
                     ['type' => 'wall', 'shape' => 'rect', 'a' => $n(), 'h' => $n()],
                 ],
-                'openings' => [['w' => $n(), 'h' => $n(), 'count' => '1', 'surface' => (string) mt_rand(1, 3)]],
-                'lengths' => [['type' => 'eaves', 'length' => $n(), 'count' => (string) mt_rand(1, 3)], ['type' => 'ridge', 'length' => $n()]],
-                'materials' => $allMaterials,
+                'openings' => [['kind' => ['', 'roof_window', 'chimney', 'vent'][mt_rand(0, 3)], 'w' => $n(), 'h' => $n(), 'count' => '1', 'surface' => (string) mt_rand(1, 3)]],
+                'lengths' => [
+                    ['type' => 'eaves', 'length' => $n(), 'count' => (string) mt_rand(1, 3)], ['type' => 'ridge', 'length' => $n()],
+                    ['type' => ['hip', 'valley', 'verge', 'flashing', 'downpipe'][mt_rand(0, 4)], 'length' => $n(), 'count' => (string) mt_rand(1, 4)],
+                ],
+                'materials' => array_map(fn ($m) => $m + ['fixing' => ['', 'third', 'half', 'all', 'x'][mt_rand(0, 4)]], array_slice($allMaterials, mt_rand(0, 6))),
+                'difficulty' => ['steep' => (string) mt_rand(0, 1), 'high' => (string) mt_rand(0, 1), 'access' => (string) mt_rand(0, 1)],
                 'services' => [['catalog_item_id' => '1', 'basis' => 'surface:all', 'hours' => $n()], ['catalog_item_id' => '2', 'basis' => 'length:eaves', 'option' => (string) mt_rand(0, 1)]],
-                'counts' => ['downpipes' => (string) mt_rand(0, 4), 'ends' => '', 'corners' => (string) mt_rand(0, 4)],
+                'counts' => ['downpipes' => (string) mt_rand(0, 4), 'ends' => '', 'corners' => (string) mt_rand(0, 4), 'hip_meets' => mt_rand(0, 1) ? '' : (string) mt_rand(0, 3), 'ridge_ends' => mt_rand(0, 1) ? '' : (string) mt_rand(0, 3)],
                 'scaffolds' => [['length' => $n(), 'height' => $n(), 'count' => (string) mt_rand(1, 3)]],
-                'removal' => ['kind' => ['', 'tuile_meca', 'tuile_plate', 'ardoise', 'bac_acier', 'autre'][mt_rand(0, 5)], 'kg' => mt_rand(0, 1) ? $n() : ''],
+                'removal' => ['kind' => ['', 'tuile_meca', 'tuile_plate', 'ardoise', 'bac_acier', 'fibrociment', 'autre'][mt_rand(0, 6)], 'kg' => mt_rand(0, 1) ? $n() : ''],
                 'team' => (string) mt_rand(0, 4),
             ];
         }
@@ -186,6 +213,8 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(113.14, $r['by_surface']['roof']);   // 2 × 10 × 4 ÷ cos 45°
         $this->assertSame(5.0, $r['by_length']['downpipe']);   // une descente par égout, à la hauteur des murs
         $this->assertSame(2, $r['counts']['downpipes']);
+        $this->assertSame(2, $r['counts']['ridge_ends'], 'Deux abouts de faîtage sur un toit à 2 pans.');
+        $this->assertSame(0, $r['counts']['hip_meets']);
         $this->assertSame(72.0, $r['by_surface']['gable']);    // 2 × (8 × 2,5 + 8 × 4 ÷ 2)
         $this->assertSame(50.0, $r['by_surface']['wall']);     // 2 × 10 × 2,5
         $this->assertSame(10.0, $r['by_length']['ridge']);
@@ -199,13 +228,17 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(27.48, $r['by_length']['hip']);      // 4 × 6,87
         $this->assertSame(0.0, $r['by_surface']['wall']);
         $this->assertSame(2, $r['counts']['downpipes']);       // une descente sur chaque long pan (13 m)
+        $this->assertSame(2, $r['counts']['hip_meets'], 'Une rencontre à chaque bout du faîtage.');
+        $this->assertSame(0, $r['counts']['ridge_ends'], 'Pas d\'about de faîtage sur un toit à 4 pans.');
+        $this->assertSame(4, $r['counts']['hip_ends']);
         $this->assertSame(0.0, $r['by_length']['downpipe'], 'Sans hauteur de murs, pas de longueur de descente.');
 
         $r = $calc($generated[2]);
         $this->assertSame('18,43', $generated[2]['surfaces'][0]['slope']);  // hauteur 1 m sur 3 m → 18,43°
         $this->assertSame(18.97, $r['by_surface']['roof']);
         $this->assertSame(6.32, $r['by_length']['verge']);
-        $this->assertSame(6.0, $r['by_length']['other']);      // haut de pente
+        $this->assertSame(6.0, $r['by_length']['flashing']);   // haut de pente, contre le mur : solin
+        $this->assertSame(0, $r['counts']['ridge_ends']);
         $this->assertSame(27.0, $r['by_surface']['wall']);     // façade basse 6 × 2 + 2 murs de côté (3 + 2) ÷ 2 × 3
         $this->assertSame(2.0, $r['by_length']['downpipe']);
         $this->assertNotEmpty($generated[3]['problems']);
@@ -230,7 +263,7 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(28.0, $r['by_length']['eaves']);     // 2 × 12 − 6 + 2 × 5
         $this->assertSame(31.12, $r['by_length']['verge']);    // 4 × 5,66 + 2 × 4,24
         $this->assertSame(10.4, $r['by_length']['valley']);    // 2 noues de 5,2
-        $this->assertSame(['downpipes' => 3, 'ends' => 6, 'corners' => 2], $r['counts'], 'Sans hauteur de murs : le nombre de descentes seulement.');
+        $this->assertSame(['downpipes' => 3, 'ends' => 6, 'corners' => 2, 'ridge_ends' => 3, 'hip_meets' => 0, 'hip_ends' => 0, 'roof_windows' => 0, 'chimneys' => 0, 'vents' => 0], $r['counts'], 'Sans hauteur de murs : le nombre de descentes seulement ; trois abouts de faîtage.');
 
         // Mansarde : brisis à 70° sur 2,5 m de haut, terrasson à 30°.
         $r = $calc($generated[1]);

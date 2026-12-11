@@ -15,18 +15,14 @@
     $clientId = old('client_id', $measurement->client_id);
     // Prix d'achat et marge : réservés aux administrateurs (retirés de la page des autres comptes).
     $showCosts = (bool) auth()->user()->isAdmin();
-    $config = [
-        'library' => $showCosts ? $library : array_map(fn ($m) => array_merge($m, ['cost' => null]), $library),
-        'surfaceTypes' => MaterialLibrary::SURFACE_TYPES,
+    // Données du calcul (les mêmes que le serveur) et de l'affichage.
+    $config = array_merge($calcConfig, [
+        'library' => $showCosts ? $calcConfig['library'] : array_map(fn ($m) => array_merge($m, ['cost' => null]), $calcConfig['library']),
         'surfaceTotals' => MaterialLibrary::SURFACE_TOTALS,
-        'lengthTypes' => MaterialLibrary::LENGTH_TYPES,
-        'countTypes' => MaterialLibrary::COUNT_TYPES,
-        'serviceBases' => MaterialLibrary::serviceBases(),
-        'removal' => $removal,
         'showCosts' => $showCosts,
-        'coverings' => MaterialLibrary::COVERINGS,
         'catalog' => (object) $catalog->mapWithKeys(fn ($item) => [$item->id => ['name' => $item->name, 'unit' => $item->unit, 'price' => $item->unit_price]])->all(),
-    ];
+    ]);
+    $chosenDifficulty = (array) ($data['difficulty'] ?? []);
     // « 3 u par m² · Pan de toiture », « pureau 40 cm, largeur utile 25 cm · Pan de toiture »…
     $describe = function (array $m): string {
         $f = fn ($v, int $d = 2) => Calc::format((float) $v, $d);
@@ -35,6 +31,7 @@
             ($m['follow'] ?? null) === 'battens' => 'un liteau par rang de la tuile cochée (sinon '.$f($m['per']).' ml par m²)',
             ($m['follow'] ?? null) === 'verge' => 'une par rang de la tuile cochée (sinon '.$f($m['per']).' par ml)',
             ($m['follow'] ?? null) === 'ardoise' => 'un par ardoise cochée (sinon '.$f($m['per']).' par m²)',
+            ($m['follow'] ?? null) === 'fixing' => 'rives, égout, faîtage, et la partie courante choisie, d\'après la tuile cochée (sinon '.$f($m['per']).' par m²)',
             $m['basis'] === 'count' => $f($m['per']).' par pièce comptée',
             $m['mode'] === 'coverage' => $f($m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre',
             $m['mode'] === 'rows' => 'pureau '.$f($m['pureau'] * 100, 1).' cm, largeur utile '.$f($m['width'] * 100, 1).' cm',
@@ -120,8 +117,8 @@
         </div>
 
         <div class="card">
-            <div class="card-head"><h2>Ouvertures à déduire</h2></div>
-            <p class="small muted" style="margin-top:0">Fenêtres, portes, fenêtres de toit, cheminée… déduites de la surface choisie.</p>
+            <div class="card-head"><h2>Ouvertures</h2></div>
+            <p class="small muted" style="margin-top:0">Fenêtres, portes, fenêtres de toit, cheminée… déduites de la surface choisie. Fenêtre de toit, cheminée et sortie de toit : leurs raccords sont comptés (raccord d'étanchéité, abergement et solin, tuile à douille).</p>
             <div data-rows="openings">
                 @foreach ($openings as $i => $o)
                     @include('measurements._opening', ['i' => $i, 'o' => $o, 'surfaces' => $surfaces])
@@ -140,11 +137,11 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" data-add-row="lengths"><x-icon name="plus" /> Ajouter une longueur</button>
             <fieldset class="material-group counts-group">
-                <legend>Pièces de zinguerie</legend>
-                <p class="small muted" style="margin-top:0">Laissez vide pour le calcul automatique : une descente par longueur « Descente », deux fonds par gouttière, pas d'angle. Corrigez si la maison est différente.</p>
+                <legend>Pièces comptées</legend>
+                <p class="small muted" style="margin-top:0">Laissez vide pour le calcul automatique : une descente par longueur « Descente », deux fonds par gouttière, pas d'angle ; deux abouts par faîtage (aucun sur un toit à 4 pans), une rencontre à chaque bout du faîtage qui rejoint des arêtiers, un about par arêtier. Corrigez si la maison est différente.</p>
                 <div class="line-grid">
-                    @foreach (MaterialLibrary::COUNT_TYPES as $key => $label)
-                        <div class="field"><label for="counts-{{ $key }}">{{ $label }}</label><input id="counts-{{ $key }}" type="text" inputmode="numeric" name="counts[{{ $key }}]" value="{{ $counts[$key] ?? '' }}" data-count="{{ $key }}" placeholder="auto : {{ $result['counts'][$key] ?? 0 }}"></div>
+                    @foreach (MaterialLibrary::COUNT_INPUTS as $key)
+                        <div class="field"><label for="counts-{{ $key }}">{{ MaterialLibrary::COUNT_TYPES[$key] }}</label><input id="counts-{{ $key }}" type="text" inputmode="numeric" name="counts[{{ $key }}]" value="{{ $counts[$key] ?? '' }}" data-count="{{ $key }}" placeholder="auto : {{ $result['counts'][$key] ?? 0 }}"></div>
                     @endforeach
                 </div>
             </fieldset>
@@ -218,6 +215,16 @@
                                     @if ($m['mode'] === 'coverage')
                                         <label class="coats small">Couches <input type="text" inputmode="numeric" name="materials[{{ $key }}][coats]" value="{{ $chosen[$key]['coats'] ?? '' }}" placeholder="{{ $m['coats'] }}" aria-label="Nombre de couches : {{ $m['name'] }}"></label>
                                     @endif
+                                    @if (($m['follow'] ?? null) === 'fixing')
+                                        {{-- Selon la pente, la zone de vent et la notice du fabricant (DTU). --}}
+                                        <label class="coats small">Tuiles fixées
+                                            <select name="materials[{{ $key }}][fixing]" aria-label="Tuiles fixées : {{ $m['name'] }}">
+                                                @foreach (MaterialLibrary::FIXING as $rule => [$ruleLabel])
+                                                    <option value="{{ $rule }}" @selected(($chosen[$key]['fixing'] ?? '') === $rule)>{{ $ruleLabel }}</option>
+                                                @endforeach
+                                            </select>
+                                        </label>
+                                    @endif
                                     <label class="check small option-check"><input type="checkbox" name="materials[{{ $key }}][option]" value="1" @checked(! empty($chosen[$key]['option'])) aria-label="En option : {{ $m['name'] }}"> <span>En option</span></label>
                                 </span>
                             </div>
@@ -247,6 +254,14 @@
                     <div class="field"><label for="team">Équipe (personnes)</label><input id="team" type="text" inputmode="numeric" name="team" value="{{ $data['team'] ?? '' }}" placeholder="2"></div>
                     <div class="field"><label for="day_hours">Heures par jour</label><input id="day_hours" type="text" inputmode="decimal" name="day_hours" value="{{ $data['day_hours'] ?? '' }}" placeholder="7"></div>
                 </div>
+                {{-- Chantier difficile : temps de main d'œuvre majoré (pourcentages dans Réglages → Matériaux). --}}
+                <fieldset class="material-group difficulty-group">
+                    <legend>Difficulté du chantier</legend>
+                    <p class="small muted" style="margin-top:0">Le temps de main d'œuvre est majoré, et le devis peut ajouter la plus-value correspondante.</p>
+                    @foreach ($difficulty as $key => $d)
+                        <label class="check small"><input type="checkbox" name="difficulty[{{ $key }}]" value="1" data-difficulty="{{ $key }}" @checked(! empty($chosenDifficulty[$key]))> <span>{{ $d['label'] }} <span class="muted">(+{{ Calc::format($d['percent'], 1) }} %)</span></span></label>
+                    @endforeach
+                </fieldset>
             @endif
         </div>
 
@@ -259,6 +274,7 @@
             <button class="btn" type="submit"><x-icon name="check" /> Enregistrer</button>
             <a class="btn btn-secondary" href="#resultat" data-goto-result><x-icon name="calculator" /> Résultat</a>
             <button class="btn btn-secondary" type="button" data-dictate hidden><x-icon name="microphone" /> <span data-dictate-label>Dicter</span></button>
+            <button class="btn btn-secondary" type="button" data-laser hidden><x-icon name="ruler" /> <span data-laser-label>Télémètre</span></button>
             <a class="btn btn-secondary" href="{{ $measurement->exists ? route('measurements.show', $measurement) : route('measurements.index') }}">Annuler</a>
             {{-- Résumé toujours visible pendant la saisie : surfaces et nombre de matériaux. --}}
             <p class="small measure-summary" data-measure-summary aria-live="off"></p>
@@ -271,7 +287,7 @@
     @include('measurements._slope-meter')
 
     <template id="tpl-surfaces">@include('measurements._surface', ['i' => '__i__', 's' => ['type' => 'roof', 'shape' => 'rect', 'count' => '1', 'slope_unit' => 'deg']])</template>
-    <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1'], 'surfaces' => $surfaces])</template>
+    <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1', 'kind' => ''], 'surfaces' => $surfaces])</template>
     <template id="tpl-lengths">@include('measurements._length', ['i' => '__i__', 'l' => ['type' => 'eaves', 'count' => '1']])</template>
     <template id="tpl-scaffolds">@include('measurements._scaffold', ['i' => '__i__', 'f' => ['count' => '1']])</template>
     @if ($catalog->isNotEmpty())

@@ -42,9 +42,12 @@
                             @else
                                 @php
                                     // Liteaux, tuiles de rive, crochets d'ardoise : comptés d'après la tuile cochée dans le métré.
-                                    $follows = ['battens' => 'sans tuile comptée rang par rang', 'verge' => 'sans tuile comptée rang par rang', 'ardoise' => 'sans ardoise cochée'][$m['follow'] ?? ''] ?? null;
+                                    $follows = ['battens' => 'sans tuile comptée rang par rang', 'verge' => 'sans tuile comptée rang par rang', 'ardoise' => 'sans ardoise cochée', 'fixing' => 'sans tuile comptée rang par rang'][$m['follow'] ?? ''] ?? null;
                                 @endphp
                                 <div class="field"><label for="m-{{ $key }}-per">Quantité ({{ $m['unit'] }} par {{ $base }}){{ $follows ? ' — '.$follows : '' }}</label><input id="m-{{ $key }}-per" type="text" inputmode="decimal" name="{{ $p }}[per]" value="{{ $dec($m['per']) }}"></div>
+                            @endif
+                            @if (in_array($key, MaterialLibrary::COVERINGS, true))
+                                <div class="field"><label for="m-{{ $key }}-min-slope">Pente minimale (%) — notice du fabricant</label><input id="m-{{ $key }}-min-slope" type="text" inputmode="decimal" name="{{ $p }}[min_slope]" value="{{ $dec($m['min_slope']) }}" placeholder="facultatif"></div>
                             @endif
                             @if ($m['mode'] !== 'sheets')
                                 <div class="field"><label for="m-{{ $key }}-pack">Conditionnement ({{ $m['unit'] }}, vide = à l'unité)</label><input id="m-{{ $key }}-pack" type="text" inputmode="decimal" name="{{ $p }}[pack]" value="{{ $dec($m['pack']) }}"></div>
@@ -72,6 +75,16 @@
         <div class="line-grid">
             @foreach ($removal as $kind => $r)
                 <div class="field"><label for="removal-{{ $kind }}">{{ $r['label'] }} (kg/m²)</label><input id="removal-{{ $kind }}" type="text" inputmode="decimal" name="removal[{{ $kind }}]" value="{{ $dec($r['kg']) }}"></div>
+            @endforeach
+        </div>
+    </div>
+
+    <div class="card" id="difficulte">
+        <div class="card-head"><h2><x-icon name="warning" class="card-title-icon" /> Difficulté du chantier</h2></div>
+        <p class="muted small" style="margin-top:0">Cochée dans un métré, chaque difficulté majore le temps de main d'œuvre de ce pourcentage (les majorations s'additionnent) ; le devis peut ajouter la plus-value correspondante. Pente minimale des couvertures : dans « Couverture » ci-dessus.</p>
+        <div class="line-grid">
+            @foreach ($difficulty as $key => $d)
+                <div class="field"><label for="difficulty-{{ $key }}">{{ $d['label'] }} (+ %)</label><input id="difficulty-{{ $key }}" type="text" inputmode="decimal" name="difficulty[{{ $key }}]" value="{{ $dec($d['percent']) }}"></div>
             @endforeach
         </div>
     </div>

@@ -193,6 +193,8 @@
         </div>
     @endif
 
+    @include('quotes._insights', ['quote' => $quote])
+
     {{-- Aperçu du devis (la mise en page PDF arrive à la phase 8) --}}
     <article class="doc">
         @include('documents._preview', ['document' => $quote, 'docTitle' => 'Devis '.($quote->number ?? '(brouillon)'), 'meta' => $meta])

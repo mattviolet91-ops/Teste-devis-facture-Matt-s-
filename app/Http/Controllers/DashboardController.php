@@ -14,6 +14,7 @@ use App\Models\Quote;
 use App\Models\QuoteRequest;
 use App\Services\InsuranceService;
 use App\Services\ProposalService;
+use App\Services\RoadPermits;
 use App\Services\Settings;
 use App\Services\WeatherService;
 use Illuminate\Http\Request;
@@ -86,6 +87,8 @@ class DashboardController extends Controller
             'toCollect' => $request->user()->isAdmin()
                 ? PaymentRequest::query()->where('status', 'pending')->whereHas('client', fn ($q) => $q->whereNull('deleted_at'))->with('client')->oldest('id')->limit(5)->get()
                 : collect(),
+            // Chantiers des 3 prochaines semaines avec benne ou échafaudage : autorisation de voirie à demander.
+            'toPermit' => app(RoadPermits::class)->upcoming($request->user()),
             'newRequests' => QuoteRequest::query()->where('status', 'new')->whereHas('client')->count(),
             'latestRequests' => QuoteRequest::query()->where('status', 'new')->whereHas('client')->with(['client', 'worksite'])->latest('id')->limit(5)->get(),
             'nextInterventions' => Intervention::query()->active()->where('status', 'planned')

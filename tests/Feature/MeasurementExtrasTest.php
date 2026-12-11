@@ -68,7 +68,7 @@ class MeasurementExtrasTest extends TestCase
     {
         $this->actingAs($this->admin());
         $page = $this->get(route('measurements.create'))->assertOk()
-            ->assertSee('Pièces de zinguerie')->assertSee('Échafaudage')->assertSee('Dépose et déchets')
+            ->assertSee('Pièces comptées')->assertSee('Échafaudage')->assertSee('Dépose et déchets')
             ->assertSee('Vue aérienne')->assertSee('data-aerial', false)->assertSee('data-dictate', false)
             ->assertSee('vendor/leaflet/leaflet.js', false)->assertSee('js/aerial.js', false)
             ->assertSee('Clavier avec + − × ÷', false)->assertSee('En option')
@@ -126,7 +126,7 @@ class MeasurementExtrasTest extends TestCase
         ]);
 
         $data = $measurement->data;
-        $this->assertSame(['downpipes' => '', 'ends' => '3', 'corners' => 'x'], $data['counts']);
+        $this->assertSame(['downpipes' => '', 'ends' => '3', 'corners' => 'x', 'ridge_ends' => '', 'hip_meets' => '', 'hip_ends' => ''], $data['counts']);
         $this->assertSame([['label' => 'Façade rue', 'length' => '10', 'height' => '6', 'count' => '2']], $data['scaffolds']);
         $this->assertSame(['kind' => 'tuile_meca', 'kg' => ''], $data['removal']);
         $this->assertSame('3', $data['team']);
@@ -134,7 +134,7 @@ class MeasurementExtrasTest extends TestCase
 
         $result = app(MeasurementCalculator::class)->calculate($data);
         $this->assertSame(100.0, $result['by_surface']['roof']);
-        $this->assertSame(['downpipes' => 2, 'ends' => 3, 'corners' => 0], $result['counts'], 'Descentes comptées, fonds saisis, texte incompris = 0.');
+        $this->assertSame(['downpipes' => 2, 'ends' => 3, 'corners' => 0, 'ridge_ends' => 0, 'hip_meets' => 0, 'hip_ends' => 0, 'roof_windows' => 0, 'chimneys' => 0, 'vents' => 0], $result['counts'], 'Descentes comptées, fonds saisis, texte incompris = 0.');
         $this->assertSame(['area' => 120.0, 'length' => 20.0], $result['scaffold']);
         $this->assertSame(4500.0, $result['removal']['weight']);
         $this->assertSame(15.0, $result['time']['hours']);

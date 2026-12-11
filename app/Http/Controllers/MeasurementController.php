@@ -258,7 +258,7 @@ class MeasurementController extends Controller
         }
         $result = $this->calculator->calculate($measurement->data);
         $catalog = $this->catalog()->keyBy('id');
-        $parts = $this->quoteParts($result, $catalog, $request->boolean('with_services', true), $request->boolean('with_materials', true));
+        $parts = $this->quoteParts($result, $catalog, $request->boolean('with_services', true), $request->boolean('with_materials', true), false, $request->boolean('with_difficulty', true));
         if (! $parts['services'] && ! $parts['materials']) {
             return back()->withErrors(['materials' => 'Rien à mettre dans le devis : ajoutez des prestations ou cochez des matériaux, et saisissez les mesures.']);
         }
@@ -372,8 +372,8 @@ class MeasurementController extends Controller
     private function variant(Measurement $measurement, Collection $catalog): array
     {
         $result = $this->calculator->calculate($measurement->data);
-        $services = collect($result['services'])->filter(fn ($s) => ! $s['option'] && $s['quantity'] > 0 && $catalog->has($s['catalog_item_id']))
-            ->sum(fn ($s) => (int) round($s['quantity'] * $catalog[$s['catalog_item_id']]->unit_price));
+        $services = $this->firmServices($result, $catalog);
+        $services += $this->plusValue($result, $services);
         $firm = collect($result['materials'])->reject(fn ($m) => $m['option']);
         $selling = $firm->sum(fn ($m) => (int) MeasurementQuote::selling($m, $m['catalog_item_id'] ? $catalog->get((int) $m['catalog_item_id']) : null));
 
@@ -393,7 +393,7 @@ class MeasurementController extends Controller
      * @param  Collection<int, CatalogItem>  $catalog
      * @return array{services: list<array<string, mixed>>, materials: list<array<string, mixed>>, missing: int}
      */
-    private function quoteParts(array $result, Collection $catalog, bool $withServices, bool $withMaterials, bool $allOptional = false): array
+    private function quoteParts(array $result, Collection $catalog, bool $withServices, bool $withMaterials, bool $allOptional = false, bool $withDifficulty = true): array
     {
         $defaultRate = (int) (VatRate::query()->where('is_default', true)->value('rate') ?? 0);
         $services = [];
@@ -401,12 +401,19 @@ class MeasurementController extends Controller
         $missing = 0;
 
         if ($withServices) {
+            $firstRate = null;
             foreach ($result['services'] as $s) {
                 if ($s['quantity'] <= 0 || ! $catalog->has($s['catalog_item_id'])) {
                     continue;
                 }
                 $item = $catalog[$s['catalog_item_id']];
                 $services[] = $this->line($item->name, $item->description, $s['quantity'], $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $allOptional || $s['option']);
+                $firstRate ??= $s['option'] ? null : ($item->vat_rate ?? $defaultRate);
+            }
+            // Chantier difficile (pente forte, hauteur, accès) : plus-value sur la main d'œuvre, en ligne du devis.
+            $plus = $withDifficulty ? $this->plusValue($result, $this->firmServices($result, $catalog)) : 0;
+            if ($plus > 0) {
+                $services[] = $this->line('Plus-value pour difficulté du chantier', ucfirst(implode(', ', $result['time']['extra_labels'])).' : +'.MeasurementCalculator::format($result['time']['extra'], 1).' % sur la main d\'œuvre', 1, 'forfait', $plus, $firstRate ?? $defaultRate, null, $allOptional);
             }
         }
         if ($withMaterials) {
@@ -427,6 +434,26 @@ class MeasurementController extends Controller
         }
 
         return ['services' => $services, 'materials' => $materials, 'missing' => $missing];
+    }
+
+    /**
+     * Montant HT des prestations du métré, hors options (prix de la bibliothèque).
+     *
+     * @param  array<string, mixed>  $result
+     * @param  Collection<int, CatalogItem>  $catalog
+     */
+    private function firmServices(array $result, Collection $catalog): int
+    {
+        return (int) collect($result['services'])->filter(fn ($s) => ! $s['option'] && $s['quantity'] > 0 && $catalog->has($s['catalog_item_id']))
+            ->sum(fn ($s) => (int) round($s['quantity'] * $catalog[$s['catalog_item_id']]->unit_price));
+    }
+
+    /** Plus-value pour chantier difficile : même pourcentage que la majoration du temps, sur la main d'œuvre. */
+    private function plusValue(array $result, int $services): int
+    {
+        $extra = (float) ($result['time']['extra'] ?? 0);
+
+        return $extra > 0 && $services > 0 ? (int) round($services * $extra / 100) : 0;
     }
 
     /** @return array<string, mixed> */
@@ -479,9 +506,13 @@ class MeasurementController extends Controller
             return null;
         }
 
-        return 'environ '.MeasurementCalculator::format($removal['weight'] / 1000, 1).' t de '.mb_strtolower($removal['label'])
+        // « Plaques fibrociment (amiante possible) » : la précision entre parenthèses est remplacée par la filière.
+        $label = mb_strtolower((string) preg_replace('/\s*\(.*\)$/u', '', $removal['label']));
+
+        return 'environ '.MeasurementCalculator::format($removal['weight'] / 1000, 1).' t de '.$label
             .' (≈ '.MeasurementCalculator::format($removal['volume'], 1).' m³, '.$removal['big_bags'].' big bag'.($removal['big_bags'] > 1 ? 's' : '')
-            .' ou '.$removal['skips'].' benne'.($removal['skips'] > 1 ? 's' : '').' de 8 m³)';
+            .' ou '.$removal['skips'].' benne'.($removal['skips'] > 1 ? 's' : '').' de 8 m³)'
+            .($removal['kind'] === 'fibrociment' ? ', en filière amiante si les plaques en contiennent (repérage avant travaux)' : '');
     }
 
     /** @return array<string, mixed> */
@@ -578,7 +609,7 @@ class MeasurementController extends Controller
         return CatalogItem::query()->active()->orderBy('name')->get(['id', 'name', 'description', 'unit', 'unit_price', 'vat_rate']);
     }
 
-    /** Formulaire : micro (dictée) et position (vue aérienne) autorisés sur cette page seulement. */
+    /** Formulaire : micro (dictée), position (vue aérienne) et Bluetooth (télémètre) autorisés sur cette page seulement. */
     private function form(Measurement $measurement): Response
     {
         return response()->view('measurements.form', [
@@ -586,10 +617,12 @@ class MeasurementController extends Controller
             'clients' => Client::query()->with('worksites:id,client_id,label,address,postal_code,city')->alphabetical()->get(),
             'materials' => $this->library->enabled(),
             'library' => $this->library->all(),
+            'calcConfig' => $this->library->calcConfig(),
+            'difficulty' => $this->library->difficulty(),
             'removal' => $this->library->removal(),
             'catalog' => $this->catalog(),
             'result' => $this->calculator->calculate($measurement->data ?? []),
-        ])->header('Permissions-Policy', 'geolocation=(self), microphone=(self), payment=()');
+        ])->header('Permissions-Policy', 'geolocation=(self), microphone=(self), bluetooth=(self), payment=()');
     }
 
     private function fill(Measurement $measurement, Request $request): void
@@ -631,23 +664,29 @@ class MeasurementController extends Controller
             ->map(fn ($row) => collect($keys)->mapWithKeys(fn ($k) => [$k => $text(is_array($row) ? ($row[$k] ?? '') : '')])->all())
             ->values()->all();
 
-        $known = array_keys($this->library->all());
+        $library = $this->library->all();
+        $known = array_keys($library);
         $kind = (string) $request->input('removal.kind', '');
 
         return [
             'margin' => $text($request->input('margin', '0'), 12),
             'surfaces' => $clean($request->input('surfaces'), ['type', 'shape', 'label', 'a', 'b', 'h', 'h2', 'slope', 'slope_unit', 'count'], 60),
-            'openings' => $clean($request->input('openings'), ['label', 'w', 'h', 'count', 'surface'], 60),
+            'openings' => collect($clean($request->input('openings'), ['kind', 'label', 'w', 'h', 'count', 'surface'], 60))
+                ->map(fn ($o) => ['kind' => array_key_exists($o['kind'], MaterialLibrary::OPENING_KINDS) ? $o['kind'] : ''] + $o)->all(),
             'lengths' => $clean($request->input('lengths'), ['type', 'label', 'length', 'count'], 60),
-            'counts' => collect(array_keys(MaterialLibrary::COUNT_TYPES))->mapWithKeys(fn ($k) => [$k => $text($request->input("counts.$k", ''), 12)])->all(),
+            'counts' => collect(MaterialLibrary::COUNT_INPUTS)->mapWithKeys(fn ($k) => [$k => $text($request->input("counts.$k", ''), 12)])->all(),
             'scaffolds' => $clean($request->input('scaffolds'), ['label', 'length', 'height', 'count'], 20),
             'removal' => ['kind' => array_key_exists($kind, MaterialLibrary::REMOVAL) ? $kind : '', 'kg' => $text($request->input('removal.kg', ''), 12)],
             'services' => $clean($request->input('services'), ['catalog_item_id', 'basis', 'qty', 'hours', 'option'], 30),
             'team' => $text($request->input('team', ''), 12),
             'day_hours' => $text($request->input('day_hours', ''), 12),
+            // Difficulté du chantier : temps de main d'œuvre majoré (réglages).
+            'difficulty' => collect(array_keys(MaterialLibrary::DIFFICULTY))->mapWithKeys(fn ($k) => [$k => $request->boolean("difficulty.$k") ? '1' : ''])->all(),
             'materials' => collect((array) $request->input('materials', []))
                 ->filter(fn ($m) => is_array($m) && ! empty($m['on']) && in_array($m['key'] ?? '', $known, true))
-                ->map(fn ($m) => ['key' => $m['key'], 'coats' => $text($m['coats'] ?? '', 12), 'option' => ! empty($m['option']) ? '1' : ''])
+                ->map(fn ($m) => ['key' => $m['key'], 'coats' => $text($m['coats'] ?? '', 12), 'option' => ! empty($m['option']) ? '1' : '']
+                    // Fixation des tuiles : règle choisie (partie courante), seulement pour ce matériau.
+                    + (($library[$m['key']]['follow'] ?? null) === 'fixing' && ($m['fixing'] ?? '') !== '' && array_key_exists((string) $m['fixing'], MaterialLibrary::FIXING) ? ['fixing' => (string) $m['fixing']] : []))
                 ->values()->all(),
         ];
     }

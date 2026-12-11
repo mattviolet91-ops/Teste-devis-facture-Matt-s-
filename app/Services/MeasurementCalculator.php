@@ -16,6 +16,9 @@ use App\Support\MaterialLibrary;
  */
 class MeasurementCalculator
 {
+    /** Tuiles dont les tuiles de rive existent en gauche et en droite. */
+    private const SIDED_TILES = ['tuile_meca_gm', 'tuile_meca_pm'];
+
     public function __construct(private MaterialLibrary $library) {}
 
     /**
@@ -139,9 +142,21 @@ class MeasurementCalculator
         }
 
         // Ouvertures déduites de la surface choisie (fenêtres, portes, velux, cheminée…).
+        // Fenêtres de toit, cheminées et sorties de toit : comptées pour leurs raccords ;
+        // tour des cheminées (largeur et profondeur) en solin.
+        $openingCounts = array_fill_keys(array_values(MaterialLibrary::OPENING_COUNTS), 0);
+        $chimneyFlashing = 0.0;
         foreach (array_values((array) ($data['openings'] ?? [])) as $opening) {
             $opening = (array) $opening;
-            $area = self::number($opening['w'] ?? 0) * self::number($opening['h'] ?? 0) * max(1, (int) self::number($opening['count'] ?? 1));
+            $times = max(1, (int) self::number($opening['count'] ?? 1));
+            $kind = (string) ($opening['kind'] ?? '');
+            if (isset(MaterialLibrary::OPENING_COUNTS[$kind])) {
+                $openingCounts[MaterialLibrary::OPENING_COUNTS[$kind]] += $times;
+                if ($kind === 'chimney') {
+                    $chimneyFlashing += 2 * (self::number($opening['w'] ?? 0) + self::number($opening['h'] ?? 0)) * $times;
+                }
+            }
+            $area = self::number($opening['w'] ?? 0) * self::number($opening['h'] ?? 0) * $times;
             if ($area <= 0) {
                 continue;
             }
@@ -175,15 +190,27 @@ class MeasurementCalculator
                 $lengthCounts[$type] += $count;
             }
         }
+        if ($chimneyFlashing > 0) {
+            $total = self::round($chimneyFlashing);
+            $lengths[] = ['type' => 'flashing', 'type_label' => MaterialLibrary::LENGTH_TYPES['flashing'], 'label' => 'Tour des cheminées', 'total' => $total];
+            $byLength['flashing'] = self::round($byLength['flashing'] + $total);
+        }
 
-        // Zinguerie : descentes, fonds et angles (saisis, sinon déduits des longueurs).
+        // Pièces comptées (saisies, sinon déduites des longueurs) : descentes, fonds et angles de gouttière ;
+        // toit à croupes : une rencontre par bout de faîtage (une seule sans faîtage), un about par arêtier ;
+        // abouts de faîtage aux bouts libres du faîtage ; fenêtres de toit, cheminées et sorties de toit des ouvertures.
         $given = (array) ($data['counts'] ?? []);
-        $count = fn (string $key, int $auto) => trim((string) ($given[$key] ?? '')) !== '' ? (int) self::number($given[$key]) : $auto;
+        $explicit = fn (string $key) => trim((string) ($given[$key] ?? '')) !== '';
+        $count = fn (string $key, int $auto) => $explicit($key) ? (int) self::number($given[$key]) : $auto;
+        $hipMeets = $count('hip_meets', $lengthCounts['hip'] > 0 ? ($lengthCounts['ridge'] > 0 ? min(2 * $lengthCounts['ridge'], (int) ceil($lengthCounts['hip'] / 2)) : 1) : 0);
         $counts = [
             'downpipes' => $count('downpipes', $lengthCounts['downpipe']),
             'ends' => $count('ends', 2 * $lengthCounts['eaves']),
             'corners' => $count('corners', 0),
-        ];
+            'ridge_ends' => $count('ridge_ends', max(0, 2 * $lengthCounts['ridge'] - $hipMeets)),
+            'hip_meets' => $hipMeets,
+            'hip_ends' => $count('hip_ends', $lengthCounts['hip']),
+        ] + $openingCounts;
 
         // Échafaudage : longueur × hauteur de façade.
         $scaffold = ['area' => 0.0, 'length' => 0.0];
@@ -239,12 +266,17 @@ class MeasurementCalculator
             $materials[] = $this->material($library[$choice['key']], $choice, $surfaces, $bySurface, $byLength, $counts, $margin, $tile);
         }
 
-        // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter.
+        // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter. Pas pour une pièce
+        // que ce toit n'a pas (about, rencontre, cheminée…) ou dont le nombre est saisi à 0.
         $notes = [];
         if (array_sum($bySurface) + array_sum($byLength) > 0) {
             foreach ($materials as $material) {
-                if ($material['base'] <= 0) {
-                    $notes[] = '« '.$material['name'].' » : quantité 0, '.self::missing($library[$material['key']]).'.';
+                $m = $library[$material['key']];
+                $applies = (array) $m['applies'];
+                $zeroIsFine = $m['basis'] === 'count'
+                    && count(array_filter($applies, fn ($t) => in_array($t, MaterialLibrary::SHAPE_COUNTS, true) || $explicit($t))) === count($applies);
+                if ($material['base'] <= 0 && ! $zeroIsFine) {
+                    $notes[] = '« '.$material['name'].' » : quantité 0, '.self::missing($m).'.';
                 }
             }
         }
@@ -268,16 +300,73 @@ class MeasurementCalculator
             ];
         }
 
-        // Temps de travail : heures des prestations (hors options), en jours pour l'équipe.
+        // Oublis : ce qui est mesuré sans rien de prévu pour le couvrir (relecture avant d'envoyer le devis).
+        $notes = array_merge($notes, $this->forgotten($library, $choices, $services, $byLength, $counts, $tile !== null, $removal !== null));
+
+        // Temps de travail : heures des prestations (hors options), majorées si le chantier est difficile
+        // (pente forte, hauteur, accès), en jours pour l'équipe.
         $team = max(1, (int) (self::number($data['team'] ?? '') ?: 2));
         $dayHours = self::number($data['day_hours'] ?? '') ?: 7.0;
-        $hours = self::round(array_sum(array_map(fn ($s) => $s['option'] ? 0 : $s['hours'], $services)));
+        $baseHours = self::round(array_sum(array_map(fn ($s) => $s['option'] ? 0 : $s['hours'], $services)));
+        $chosenDifficulty = (array) ($data['difficulty'] ?? []);
+        $extra = 0.0;
+        $extraLabels = [];
+        foreach ($this->library->difficulty() as $key => $difficulty) {
+            if (self::flag($chosenDifficulty[$key] ?? '') && $difficulty['percent'] > 0) {
+                $extra += $difficulty['percent'];
+                $extraLabels[] = $difficulty['short'];
+            }
+        }
+        $hours = self::round($baseHours * (1 + $extra / 100));
         $time = [
             'hours' => $hours,
+            'base_hours' => $baseHours,
+            'extra' => $extra,
+            'extra_labels' => $extraLabels,
             'team' => $team,
             'day_hours' => $dayHours,
             'days' => $hours > 0 ? ceil(self::round($hours / ($team * $dayHours) * 2, 6)) / 2 : 0.0,
         ];
+
+        // Descentes : diamètre conseillé, 1 cm² de section par m² de toit en plan (règle courante).
+        $plan = 0.0;
+        foreach ($surfaces as $surface) {
+            if ($surface['type'] === 'roof' && $surface['area'] > 0) {
+                $plan += $surface['area'] / $surface['factor'];
+            }
+        }
+        $plan = self::round($plan);
+        $downpipe = null;
+        if ($plan > 0 && $counts['downpipes'] > 0) {
+            $per = self::round($plan / $counts['downpipes']);
+            $diameter = null;
+            foreach ([80, 100, 120] as $size) {
+                if (M_PI * ($size / 20) ** 2 >= $per) {
+                    $diameter = $size;
+                    break;
+                }
+            }
+            $downpipe = ['plan' => $plan, 'per' => $per, 'diameter' => $diameter];
+        }
+
+        // Alertes : couverture sous sa pente minimale (réglages), dépose de fibrociment (amiante).
+        $warnings = [];
+        foreach ($choices as $choice) {
+            $m = $library[$choice['key']];
+            $min = (float) ($m['min_slope'] ?? 0);
+            if ($min <= 0 || ! in_array($m['key'], MaterialLibrary::COVERINGS, true)) {
+                continue;
+            }
+            $low = array_filter($surfaces, fn ($s) => $s['type'] === 'roof' && $s['gross'] > 0 && $s['slope_pct'] !== null && $s['slope_pct'] < $min);
+            if ($low) {
+                $warnings[] = '« '.$m['name'].' » : pente minimale '.self::format($min, 1).' % (réglages) ; en dessous : '
+                    .implode(', ', array_map(fn ($s) => '« '.($s['label'] !== '' ? $s['label'] : 'Surface '.$s['number']).' » ('.self::format($s['slope_pct'], 0).' %)', $low))
+                    .'. Vérifiez la notice du fabricant (écran, recouvrement) ou choisissez une autre couverture.';
+            }
+        }
+        if ($removal && $removal['kind'] === 'fibrociment') {
+            $warnings[] = 'Fibrociment : les plaques posées avant juillet 1997 peuvent contenir de l\'amiante. Repérage amiante avant travaux obligatoire (à demander au client), retrait par une entreprise certifiée amiante, déchets en filière agréée avec bordereau de suivi (BSDA).';
+        }
 
         return [
             'surfaces' => $surfaces,
@@ -294,7 +383,77 @@ class MeasurementCalculator
             'margin' => $margin,
             'problems' => $problems,
             'notes' => $notes,
+            'warnings' => $warnings,
+            'downpipe' => $downpipe,
         ];
+    }
+
+    /** Ce qui couvre une longueur mesurée : conseil affiché quand rien n'est prévu. */
+    private const FORGOTTEN_LENGTHS = [
+        'ridge' => 'faîtières, closoir…',
+        'hip' => 'arêtières, closoir…',
+        'valley' => 'noue en zinc…',
+        'verge' => 'tuiles de rive ou bande de rive…',
+        'flashing' => 'bande de solin…',
+    ];
+
+    /** Pièce comptée → matériau qui la couvre (le second groupe seulement pour une couverture en tuiles ou ardoises). */
+    private const FORGOTTEN_COUNTS = [
+        'roof_windows' => 'raccords_fenetre',
+        'chimneys' => 'abergements',
+        'vents' => 'tuiles_douille',
+    ];
+
+    private const FORGOTTEN_TILE_COUNTS = [
+        'ridge_ends' => 'abouts_faitage',
+        'hip_meets' => 'rencontres',
+        'hip_ends' => 'abouts_aretier',
+    ];
+
+    /**
+     * Oublis : quand la couverture est refaite (couverture cochée ou dépose), les longueurs et pièces
+     * mesurées sans matériau ni prestation ; quand la gouttière est cochée, les descentes.
+     *
+     * @param  array<string, array<string, mixed>>  $library
+     * @param  list<array<string, mixed>>  $choices
+     * @param  list<array<string, mixed>>  $services
+     * @param  array<string, float>  $byLength
+     * @param  array<string, int>  $counts
+     * @return list<string>
+     */
+    private function forgotten(array $library, array $choices, array $services, array $byLength, array $counts, bool $tiled, bool $removal): array
+    {
+        $chosen = array_map(fn ($c) => $library[$c['key']], $choices);
+        $lengthCovered = fn (string $type) => (bool) array_filter($chosen, fn ($m) => $m['basis'] === 'length' && in_array($type, (array) $m['applies'], true))
+            || (bool) array_filter($services, fn ($s) => $s['catalog_item_id'] && in_array($s['basis'], ['length:'.$type, 'length:all'], true));
+        $countCovered = fn (string $type) => (bool) array_filter($chosen, fn ($m) => $m['basis'] === 'count' && in_array($type, (array) $m['applies'], true));
+        $reroof = $removal || (bool) array_filter($choices, fn ($c) => in_array($c['key'], MaterialLibrary::COVERINGS, true) && ! self::flag($c['option'] ?? ''));
+
+        $notes = [];
+        if ($reroof) {
+            foreach (self::FORGOTTEN_LENGTHS as $type => $hint) {
+                if ($byLength[$type] > 0 && ! $lengthCovered($type)) {
+                    $notes[] = 'Oubli ? '.MaterialLibrary::LENGTH_TYPES[$type].' : '.self::format($byLength[$type]).' ml mesurés, sans matériau ni prestation ('.$hint.').';
+                }
+            }
+            foreach (self::FORGOTTEN_COUNTS + ($tiled ? self::FORGOTTEN_TILE_COUNTS : []) as $type => $key) {
+                if ($counts[$type] > 0 && ! $countCovered($type) && ! empty($library[$key]['enabled'])) {
+                    $notes[] = 'Oubli ? '.MaterialLibrary::COUNT_TYPES[$type].' : '.$counts[$type].', « '.$library[$key]['name'].' » n\'est pas coché.';
+                }
+            }
+        }
+
+        $gutter = (bool) array_filter($chosen, fn ($m) => $m['category'] === 'zinguerie' && $m['basis'] === 'length' && in_array('eaves', (array) $m['applies'], true));
+        if ($gutter && ! $lengthCovered('downpipe')) {
+            if ($counts['downpipes'] <= 0 && $byLength['downpipe'] <= 0) {
+                $notes[] = 'Oubli ? Gouttière sans descente : ajoutez une longueur « Descente » (ou le nombre de descentes).';
+            } elseif (! empty($library['descente']['enabled'])) {
+                $notes[] = 'Oubli ? Descentes : '.($counts['downpipes'] > 0 ? $counts['downpipes'].' à poser' : self::format($byLength['downpipe']).' ml mesurés')
+                    .', « '.$library['descente']['name'].' » n\'est pas coché.';
+            }
+        }
+
+        return $notes;
     }
 
     /**
@@ -451,9 +610,32 @@ class MeasurementCalculator
                 $detail = 'un liteau par rang ('.$tileText.') : '.self::format($lines, 0).' lignes, '.self::format(self::round($length)).' ml'.$marginText;
                 $follows = $follow;
             } elseif ($follow === 'verge' && $tile && $m['basis'] === 'length') {
-                // Une tuile de rive par rang, sur chaque rive.
+                // Une tuile de rive par rang, sur chaque rive ; tuiles mécaniques : autant de gauches que de droites.
                 $needed = ceil(self::round($base / (float) $tile['pureau'] * (1 + $margin / 100), 6));
-                $detail = self::format($base).' ml de rive, une tuile par rang ('.$tileText.')'.$marginText;
+                $sides = in_array($tile['key'], self::SIDED_TILES, true) && $needed > 0;
+                if ($sides) {
+                    $needed = 2 * ceil($needed / 2);
+                }
+                $detail = self::format($base).' ml de rive, une tuile par rang ('.$tileText.')'.$marginText
+                    .($sides ? ' ; '.self::format($needed / 2, 0).' gauches et '.self::format($needed / 2, 0).' droites' : '');
+                $follows = $follow;
+            } elseif ($follow === 'fixing' && $tile && $tile['key'] !== 'ardoise' && $m['basis'] === 'surface') {
+                // Tuiles fixées : toujours aux rives, à l'égout, au faîtage, aux arêtiers et aux noues ;
+                // en partie courante selon la règle choisie (pente, zone de vent, notice du fabricant).
+                [$tiles] = $this->tilesByRows($surfaces, (array) $tile['applies'], (float) $tile['pureau'], (float) $tile['width']);
+                $rule = (string) ($choice['fixing'] ?? '');
+                $rule = array_key_exists($rule, MaterialLibrary::FIXING) ? $rule : '';
+                [, $share, $ruleText] = MaterialLibrary::FIXING[$rule];
+                $verge = (int) ceil(self::round($byLength['verge'] / (float) $tile['pureau'], 6));
+                $eaves = (int) ceil(self::round($byLength['eaves'] / (float) $tile['width'], 6));
+                $top = (int) ceil(self::round(2 * ($byLength['ridge'] + $byLength['hip'] + $byLength['valley']) / (float) $tile['width'], 6));
+                $current = max(0, (int) ceil(self::round($tiles, 6)) - $eaves - $top);
+                $part = (int) ceil(self::round($current * $share, 6));
+                $fixed = $verge + $eaves + $top + $part;
+                $needed = ceil(self::round($fixed * (1 + $margin / 100), 6));
+                $detail = 'rives '.self::format($verge, 0).' + égout '.self::format($eaves, 0).' + faîtage, arêtiers et noues '.self::format($top, 0)
+                    .($share > 0 ? ' + '.$ruleText.' '.self::format($part, 0) : '')
+                    .' = '.self::format($fixed, 0).($share > 0 ? '' : ', '.$ruleText).' ('.$tile['name'].')'.$marginText;
                 $follows = $follow;
             } elseif ($follow === 'ardoise' && $tile && $tile['key'] === 'ardoise') {
                 // Un crochet par ardoise.
