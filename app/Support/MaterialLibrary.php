@@ -108,13 +108,14 @@ final class MaterialLibrary
         'bac_acier' => ['name' => 'Bac acier (plaques sur mesure)', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'sheets', 'per' => 1.1, 'width' => 1.0, 'unit' => 'm²', 'pack' => null, 'pack_label' => null],
         'shingle' => ['name' => 'Bardeaux bitumés (shingle)', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 1, 'unit' => 'm²', 'pack' => 3, 'pack_label' => 'paquet de 3 m²'],
         'ecran' => ['name' => 'Écran sous-toiture', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 1.1, 'unit' => 'm²', 'pack' => 75, 'pack_label' => 'rouleau de 75 m²'],
-        'liteaux' => ['name' => 'Liteaux', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 3, 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
+        // Liteaux, tuiles de rive, crochets d'ardoise : comptés d'après la tuile ou l'ardoise choisie (follow) ; sinon « per ».
+        'liteaux' => ['name' => 'Liteaux', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 3, 'follow' => 'battens', 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
         'contre_liteaux' => ['name' => 'Contre-liteaux', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 1.7, 'unit' => 'ml', 'pack' => 4, 'pack_label' => 'longueur de 4 m'],
         // Couverture (longueurs)
         'faitieres' => ['name' => 'Faîtières', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['ridge'], 'mode' => 'per', 'per' => 2.5, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'aretieres' => ['name' => 'Arêtières', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['hip'], 'mode' => 'per', 'per' => 2.5, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'closoir' => ['name' => 'Closoir ventilé', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['ridge', 'hip'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 5, 'pack_label' => 'rouleau de 5 m'],
-        'tuiles_rive' => ['name' => 'Tuiles de rive', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['verge'], 'mode' => 'per', 'per' => 3, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
+        'tuiles_rive' => ['name' => 'Tuiles de rive', 'category' => 'couverture', 'basis' => 'length', 'applies' => ['verge'], 'mode' => 'per', 'per' => 3, 'follow' => 'verge', 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'chatieres' => ['name' => 'Chatières (ventilation de la toiture)', 'category' => 'couverture', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 0.07, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         // Zinguerie
         'noue_zinc' => ['name' => 'Noue en zinc', 'category' => 'zinguerie', 'basis' => 'length', 'applies' => ['valley'], 'mode' => 'per', 'per' => 1, 'unit' => 'ml', 'pack' => 2, 'pack_label' => 'longueur de 2 m'],
@@ -142,10 +143,24 @@ final class MaterialLibrary
         'isolant' => ['name' => 'Isolant en rouleau', 'category' => 'isolation', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 1, 'unit' => 'm²', 'pack' => 4.5, 'pack_label' => 'rouleau de 4,5 m²'],
         // Fixations et consommables
         'vis_bac' => ['name' => 'Vis de fixation bac acier', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 6, 'unit' => 'u', 'pack' => 250, 'pack_label' => 'boîte de 250'],
-        'crochets_ardoise' => ['name' => 'Crochets d\'ardoise (un par ardoise)', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 38, 'unit' => 'u', 'pack' => 1000, 'pack_label' => 'boîte de 1000'],
+        'crochets_ardoise' => ['name' => 'Crochets d\'ardoise (un par ardoise)', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 38, 'follow' => 'ardoise', 'unit' => 'u', 'pack' => 1000, 'pack_label' => 'boîte de 1000'],
         'pointes_liteaux' => ['name' => 'Pointes pour liteaux et contre-liteaux', 'category' => 'fixations', 'basis' => 'surface', 'applies' => ['roof'], 'mode' => 'per', 'per' => 9, 'unit' => 'u', 'pack' => 500, 'pack_label' => 'boîte de 500'],
         'mastic' => ['name' => 'Mastic d\'étanchéité (cartouches)', 'category' => 'fixations', 'basis' => 'length', 'applies' => ['valley', 'other'], 'mode' => 'per', 'per' => 0.17, 'unit' => 'u', 'pack' => null, 'pack_label' => null],
         'bande_alu' => ['name' => 'Bande d\'étanchéité alu (solins)', 'category' => 'fixations', 'basis' => 'length', 'applies' => ['other'], 'mode' => 'per', 'per' => 1.1, 'unit' => 'ml', 'pack' => 10, 'pack_label' => 'rouleau de 10 m'],
+    ];
+
+    /** Matériaux de couverture : un ensemble de couverture remplace celle déjà cochée. */
+    public const COVERINGS = ['tuile_meca_gm', 'tuile_meca_pm', 'tuile_plate', 'tuile_canal', 'ardoise', 'bac_acier', 'shingle'];
+
+    /** Ensembles de matériaux cochés d'un geste dans le métré (on décoche ensuite ce qui ne sert pas). */
+    public const PACKS = [
+        'tuiles' => ['label' => 'Tuiles mécaniques', 'keys' => ['tuile_meca_gm', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'tuiles_rive', 'chatieres', 'pointes_liteaux']],
+        'tuiles_plates' => ['label' => 'Tuiles plates', 'keys' => ['tuile_plate', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'tuiles_rive', 'chatieres', 'pointes_liteaux']],
+        'ardoises' => ['label' => 'Ardoises', 'keys' => ['ardoise', 'crochets_ardoise', 'ecran', 'liteaux', 'contre_liteaux', 'faitieres', 'closoir', 'chatieres', 'pointes_liteaux']],
+        'bac_acier' => ['label' => 'Bac acier', 'keys' => ['bac_acier', 'vis_bac', 'closoir', 'bande_rive']],
+        'zinguerie' => ['label' => 'Gouttières et descentes', 'keys' => ['gouttiere', 'crochets', 'descente', 'naissances', 'coudes', 'colliers', 'fonds']],
+        'traitement' => ['label' => 'Démoussage et hydrofuge', 'keys' => ['demoussant', 'hydrofuge']],
+        'facade' => ['label' => 'Peinture de façade', 'keys' => ['fixateur', 'peinture_facade']],
     ];
 
     /** Champs modifiables dans les réglages. */
@@ -163,7 +178,7 @@ final class MaterialLibrary
         $custom = (array) $this->settings->get('metre.materials', []);
         $materials = [];
         foreach (self::DEFAULTS as $key => $default) {
-            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'cost' => null, 'catalog_item_id' => null, 'enabled' => true];
+            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'follow' => null, 'cost' => null, 'catalog_item_id' => null, 'enabled' => true];
             foreach (self::EDITABLE as $field) {
                 if (array_key_exists($field, (array) ($custom[$key] ?? []))) {
                     $material[$field] = $custom[$key][$field];

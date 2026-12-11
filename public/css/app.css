@@ -998,7 +998,7 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .material-choice .option-check { flex: none; align-items: center; }
 .option-check input { width: 20px; height: 20px; }
 .counts-group { margin: 1.25rem 0 0; }
-.team-grid { margin-top: .75rem; }
+.measure-crew { margin-top: .75rem; }
 .measure-status { flex-basis: 100%; margin: 0; }
 #roof-template-dialog .line-grid .field, .aerial-sheet .line-grid .field { justify-content: flex-end; }
 .measure-actions { gap: .5rem; }
@@ -1007,6 +1007,38 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .measure-result-card .stat-list li > strong { white-space: nowrap; }
 .measure-result-card .stat-list li > strong .small { white-space: normal; display: inline-block; }
 .measure-status:empty { display: none; }
+/* Métré : ensembles de matériaux, catégories repliables, « En option » sous un matériau coché, résumé en bas. */
+.material-packs { margin: .25rem 0 1rem; }
+.material-packs p { margin: 0 0 .5rem; }
+.material-packs .chip { display: inline-flex; align-items: center; gap: .25rem; }
+.material-packs .chip .icon { width: 16px; height: 16px; }
+.material-fold { border: 1px solid var(--border); border-radius: var(--radius); padding: 0 .75rem; margin: 0 0 .625rem; background: var(--surface); }
+.material-fold > summary { display: flex; align-items: center; gap: .5rem; min-height: 48px; cursor: pointer; font-weight: 700; list-style: none; }
+.material-fold > summary::-webkit-details-marker { display: none; }
+.material-fold > summary .muted { margin-left: auto; font-weight: 500; }
+.material-fold > summary .fold-chevron { width: 18px; height: 18px; transition: transform .15s; }
+.material-fold[open] > summary .fold-chevron { transform: rotate(180deg); }
+.material-fold[open] { padding-bottom: .375rem; }
+.material-fold .material-choice:last-child { border-bottom: 0; }
+.material-choice:not(.is-on) .material-extras { display: none; }
+.material-fold.only-picked .material-choice:not(.is-on) { display: none; }
+.material-more { display: block; margin: .25rem 0 .5rem; }
+.material-more:empty { display: none; }
+.measure-summary { flex-basis: 100%; margin: 0; font-weight: 600; color: var(--text-muted); }
+.measure-summary:empty { display: none; }
+.measure-note { margin: .5rem 0 0; }
+/* Pente mesurée avec le téléphone */
+.slope-measure { display: inline-flex; align-items: center; gap: .25rem; margin-top: .25rem; text-align: left; }
+.slope-measure .icon { width: 16px; height: 16px; }
+.slope-meter { display: grid; justify-items: center; gap: .25rem; margin: .5rem 0; }
+.slope-gauge { width: min(100%, 280px); height: auto; overflow: visible; }
+.slope-ground { stroke: var(--text-muted); stroke-width: 2; stroke-dasharray: 6 4; }
+.slope-arc { fill: none; stroke: var(--border); stroke-width: 2; }
+.slope-roof { stroke: var(--brand-accent); stroke-width: 8; stroke-linecap: round; }
+.slope-pivot { fill: var(--text); }
+.slope-value { margin: 0; font-size: 1.125rem; }
+.slope-value strong { font-size: 2.5rem; font-variant-numeric: tabular-nums; }
+.slope-status { min-height: 2.6em; color: var(--text-muted); text-align: center; }
 .measure-row input[aria-invalid="true"], .card input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 .btn.is-listening { border-color: var(--danger); color: var(--danger); animation: listening 1.2s ease-in-out infinite; }
 @keyframes listening { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 25%, transparent); } }

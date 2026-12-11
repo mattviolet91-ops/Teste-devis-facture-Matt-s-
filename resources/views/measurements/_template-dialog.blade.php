@@ -19,7 +19,8 @@
         <div class="field"><label for="tpl-width" data-tpl-label-width>Largeur de la maison (m)</label><input id="tpl-width" type="text" inputmode="decimal" data-tpl="width" placeholder="ex. 8"></div>
         <div class="field" data-tpl-only="lshape"><label for="tpl-wing-length">Avancée de l'aile depuis le mur (m)</label><input id="tpl-wing-length" type="text" inputmode="decimal" data-tpl="wingLength" placeholder="ex. 5"></div>
         <div class="field" data-tpl-only="lshape"><label for="tpl-wing-width">Largeur de l'aile (m)</label><input id="tpl-wing-width" type="text" inputmode="decimal" data-tpl="wingWidth" placeholder="ex. 6"></div>
-        <div class="field"><label for="tpl-slope" data-tpl-label-slope>Pente ou hauteur</label><input id="tpl-slope" type="text" inputmode="decimal" data-tpl="slope" placeholder="ex. 35"></div>
+        <div class="field"><label for="tpl-slope" data-tpl-label-slope>Pente ou hauteur</label><input id="tpl-slope" type="text" inputmode="decimal" data-tpl="slope" placeholder="ex. 35">
+            <button type="button" class="link-btn small slope-measure" data-slope-measure='[data-tpl="slope"]' data-slope-unit='[data-tpl="slope_unit"]' hidden><x-icon name="crosshair" /> Mesurer avec le téléphone</button></div>
         <div class="field"><label for="tpl-slope-unit">Saisie de la pente</label>
             <select id="tpl-slope-unit" data-tpl="slope_unit">
                 <option value="deg">degrés (°)</option>

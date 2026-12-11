@@ -247,6 +247,7 @@
       });
       box.appendChild(mlist);
     }
+    (result.notes || []).forEach(function (n) { box.appendChild(el('p', 'alert alert-info small measure-note', n)); });
 
     if (config.showCosts && (buy > 0 || sell > 0)) {
       var title = el('h3', 'measure-subtitle', 'Achat et marge des fournitures ');
@@ -292,10 +293,25 @@
     });
   }
 
+  // Résumé dans la barre du bas, toujours visible : surfaces et nombre de matériaux.
+  var summaryBox = form.querySelector('[data-measure-summary]');
+  function summary(result) {
+    if (!summaryBox) { return; }
+    var parts = [];
+    Object.keys(result.by_surface).forEach(function (t) {
+      if (result.by_surface[t] > 0) { parts.push(config.surfaceTotals[t] + ' ' + Core.format(result.by_surface[t]) + ' m²'); }
+    });
+    var count = result.materials.length;
+    if (count) { parts.push(count + ' ' + plural(count, 'matériau').replace('matériaus', 'matériaux')); }
+    if (result.time.days > 0) { parts.push('≈ ' + Core.format(result.time.days, 1) + ' ' + plural(result.time.days, 'jour')); }
+    summaryBox.textContent = parts.join(' · ');
+  }
+
   function recalc() {
     last = Core.calculate(collect(), config);
     render(last);
     rowInfos(last);
+    summary(last);
   }
   var timer = null;
   function schedule() { clearTimeout(timer); timer = setTimeout(recalc, 120); }
@@ -370,6 +386,8 @@
       if (ref && values.surface) { ref.setAttribute('data-selected', values.surface); }
     }
     if (after) { after.after(row); } else { form.querySelector('[data-rows="' + kind + '"]').appendChild(row); }
+    // « Mesurer avec le téléphone » : visible sur un téléphone, comme dans les lignes déjà là.
+    row.querySelectorAll('[data-slope-measure]').forEach(function (b) { b.hidden = !canMeasure; });
     return row;
   }
 
@@ -687,6 +705,148 @@
       remove.closest('[data-aerial-image]').remove();
       if (imagesBox && !imagesBox.querySelector('[data-aerial-image]')) { imagesBox.hidden = true; }
     }
+  });
+
+  // ---------- Pente mesurée avec le téléphone posé à plat (capteur d'inclinaison) ----------
+  var meter = document.querySelector('[data-slope-meter]');
+  // Bouton seulement sur un téléphone ou une tablette (écran tactile, capteur possible).
+  var canMeasure = !!window.DeviceOrientationEvent && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  function showMeasureButtons() {
+    document.querySelectorAll('[data-slope-measure]').forEach(function (b) { b.hidden = !canMeasure; });
+  }
+  if (meter) {
+    var slopeTarget = null, slopeUnit = null, samples = [], held = false, current = null, listening = false, sensorTimer = null;
+    var degBox = meter.querySelector('[data-slope-deg]'), pctBox = meter.querySelector('[data-slope-pct]');
+    var needle = meter.querySelector('[data-slope-needle]'), slopeStatus = meter.querySelector('[data-slope-status]');
+    var holdButton = meter.querySelector('[data-slope-hold]'), useButton = meter.querySelector('[data-slope-use]');
+    var tell = function (text) { slopeStatus.textContent = text; };
+    var showAngle = function (angle) {
+      current = angle;
+      degBox.textContent = Core.format(angle, 1) + '°';
+      pctBox.textContent = '(' + Core.format(Math.tan(angle * Math.PI / 180) * 100, 0) + ' %)';
+      needle.setAttribute('transform', 'rotate(' + (-Math.min(90, angle)).toFixed(1) + ' 20 100)');
+      useButton.disabled = false;
+    };
+    // Angle entre l'écran et l'horizontale : téléphone posé à plat, c'est la pente du support.
+    var onOrientation = function (event) {
+      if (held || event.beta === null || event.gamma === null || event.beta === undefined) { return; }
+      clearTimeout(sensorTimer);
+      var b = event.beta * Math.PI / 180, g = event.gamma * Math.PI / 180;
+      samples.push(Math.acos(Math.min(1, Math.abs(Math.cos(b) * Math.cos(g)))) * 180 / Math.PI);
+      if (samples.length > 12) { samples.shift(); }
+      var average = samples.reduce(function (sum, v) { return sum + v; }, 0) / samples.length;
+      showAngle(average);
+      tell(samples.length >= 8 && Math.max.apply(null, samples) - Math.min.apply(null, samples) < 0.8
+        ? 'Mesure stable : touchez « Utiliser cette pente » (ou « Figer » avant de reprendre le téléphone).'
+        : 'Mesure en cours… gardez le téléphone immobile.');
+    };
+    var stopMeter = function () {
+      window.removeEventListener('deviceorientation', onOrientation);
+      listening = false;
+      clearTimeout(sensorTimer);
+    };
+    var startMeter = function () {
+      samples = []; held = false; current = null;
+      useButton.disabled = true;
+      degBox.textContent = '—';
+      pctBox.textContent = '';
+      holdButton.textContent = 'Figer';
+      tell('Mesure en cours…');
+      var listen = function () {
+        if (!listening) { window.addEventListener('deviceorientation', onOrientation); listening = true; }
+        sensorTimer = setTimeout(function () { tell('Aucun capteur d\'inclinaison ne répond sur cet appareil : saisissez la pente à la main.'); }, 3000);
+      };
+      var Orientation = window.DeviceOrientationEvent;
+      if (!Orientation) { tell('Pas de capteur d\'inclinaison sur cet appareil.'); return; }
+      if (typeof Orientation.requestPermission === 'function') {
+        // iPhone : autorisation demandée au premier usage.
+        Orientation.requestPermission().then(function (state) {
+          if (state === 'granted') { listen(); } else { tell('Capteur refusé : autorisez « Mouvement et orientation » pour ce site (Réglages → Safari).'); }
+        }).catch(function () { tell('Capteur indisponible : saisissez la pente à la main.'); });
+      } else {
+        listen();
+      }
+    };
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-slope-measure]');
+      if (!button) { return; }
+      var scope = button.closest('[data-row], [data-roof-template]') || document;
+      slopeTarget = scope.querySelector(button.getAttribute('data-slope-measure'));
+      slopeUnit = scope.querySelector(button.getAttribute('data-slope-unit'));
+      if (meter.showModal) { meter.showModal(); }
+      startMeter();
+    });
+    meter.addEventListener('close', stopMeter);
+    holdButton.addEventListener('click', function () {
+      held = !held;
+      holdButton.textContent = held ? 'Reprendre' : 'Figer';
+      tell(held ? 'Valeur figée : reprenez le téléphone puis « Utiliser cette pente ».' : 'Mesure en cours…');
+    });
+    useButton.addEventListener('click', function () {
+      if (current === null || !slopeTarget) { return; }
+      slopeTarget.value = Core.input(Core.round(current, 1));
+      if (slopeUnit) {
+        slopeUnit.value = 'deg';
+        slopeUnit.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      slopeTarget.dispatchEvent(new Event('input', { bubbles: true }));
+      slopeTarget.dispatchEvent(new Event('change', { bubbles: true }));
+      meter.close();
+      say('Pente mesurée avec le téléphone : ' + slopeTarget.value + '°.');
+    });
+  }
+  showMeasureButtons();
+
+  // ---------- Matériaux : ensembles cochés d'un geste, catégories repliables, « En option » ----------
+  function groupCount(group) {
+    var n = group.querySelectorAll('[data-material] [name$="[on]"]:checked').length;
+    var all = group.querySelectorAll('[data-material]').length;
+    var label = group.querySelector('[data-group-count]');
+    if (label) { label.textContent = n ? n + ' ' + plural(n, 'choisi') : 'aucun'; }
+    // Rien de coché : toute la liste. Sinon « Voir les autres » / « Seulement les cochés ».
+    if (!n) { group.classList.remove('only-picked'); }
+    var more = group.querySelector('[data-material-more]');
+    if (more) {
+      more.textContent = !n || n === all ? '' : (group.classList.contains('only-picked') ? 'Voir les ' + (all - n) + ' autres' : 'Seulement les matériaux cochés');
+    }
+  }
+  form.addEventListener('click', function (event) {
+    var more = event.target.closest('[data-material-more]');
+    if (!more) { return; }
+    var group = more.closest('[data-material-group]');
+    group.classList.toggle('only-picked');
+    groupCount(group);
+  });
+  function materialState(box) {
+    var on = box.querySelector('[name$="[on]"]');
+    box.classList.toggle('is-on', !!(on && on.checked));
+    var group = box.closest('[data-material-group]');
+    if (group) { groupCount(group); }
+  }
+  form.addEventListener('change', function (event) {
+    if (event.target.matches('[data-material] [name$="[on]"]')) { materialState(event.target.closest('[data-material]')); }
+  });
+  var coverings = config.coverings || [];
+  form.querySelectorAll('[data-material-pack]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var keys = button.getAttribute('data-material-pack').split(' ');
+      // Ensemble de couverture : remplace la couverture déjà cochée (une seule tuile ou ardoise à la fois).
+      var hasCover = keys.some(function (k) { return coverings.indexOf(k) !== -1; });
+      form.querySelectorAll('[data-material]').forEach(function (box) {
+        var key = box.getAttribute('data-material');
+        var on = box.querySelector('[name$="[on]"]');
+        if (keys.indexOf(key) !== -1) { on.checked = true; } else if (hasCover && coverings.indexOf(key) !== -1) { on.checked = false; }
+        if (keys.indexOf(key) !== -1) {
+          // Catégorie ouverte, réduite aux matériaux cochés.
+          var group = box.closest('[data-material-group]');
+          group.open = true;
+          group.classList.add('only-picked');
+        }
+        materialState(box);
+      });
+      recalc();
+      say('Ensemble « ' + button.getAttribute('data-pack-label') + ' » coché (' + keys.length + ' matériaux) : décochez ce qui ne sert pas.');
+    });
   });
 
   renumber();

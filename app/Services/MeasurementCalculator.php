@@ -217,14 +217,36 @@ class MeasurementCalculator
 
         // Matériaux choisis
         $library = $this->library->all();
-        $materials = [];
+        $choices = [];
         foreach (array_values((array) ($data['materials'] ?? [])) as $choice) {
             $choice = is_array($choice) ? $choice : ['key' => $choice];
-            $material = $library[$choice['key'] ?? ''] ?? null;
-            if (! $material) {
-                continue;
+            if (isset($library[$choice['key'] ?? ''])) {
+                $choices[] = $choice;
             }
-            $materials[] = $this->material($material, $choice, $surfaces, $bySurface, $byLength, $counts, $margin);
+        }
+        // Tuile ou ardoise posée rang par rang (la première hors option) : elle donne aussi
+        // les liteaux (un par rang), les tuiles de rive (une par rang) et les crochets d'ardoise.
+        $tile = null;
+        foreach ($choices as $choice) {
+            $m = $library[$choice['key']];
+            $option = self::flag($choice['option'] ?? '');
+            if ($m['mode'] === 'rows' && $m['basis'] === 'surface' && (float) $m['pureau'] > 0 && (float) $m['width'] > 0 && ($tile === null || ($tile['option'] && ! $option))) {
+                $tile = $m + ['option' => $option];
+            }
+        }
+        $materials = [];
+        foreach ($choices as $choice) {
+            $materials[] = $this->material($library[$choice['key']], $choice, $surfaces, $bySurface, $byLength, $counts, $margin, $tile);
+        }
+
+        // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter.
+        $notes = [];
+        if (array_sum($bySurface) + array_sum($byLength) > 0) {
+            foreach ($materials as $material) {
+                if ($material['base'] <= 0) {
+                    $notes[] = '« '.$material['name'].' » : quantité 0, '.self::missing($library[$material['key']]).'.';
+                }
+            }
         }
 
         // Prestations du catalogue (main d'œuvre) : quantité reprise d'un total du métré.
@@ -271,7 +293,24 @@ class MeasurementCalculator
             'cost' => (int) array_sum(array_map(fn ($m) => $m['option'] ? 0 : (int) $m['cost'], $materials)),
             'margin' => $margin,
             'problems' => $problems,
+            'notes' => $notes,
         ];
+    }
+
+    /**
+     * Ce qui manque pour calculer un matériau : « aucune longueur « Descente » saisie ».
+     *
+     * @param  array<string, mixed>  $m
+     */
+    private static function missing(array $m): string
+    {
+        $applies = (array) $m['applies'];
+
+        return match ($m['basis']) {
+            'count' => 'aucune pièce comptée ('.implode(', ', array_map(fn ($t) => mb_strtolower(MaterialLibrary::COUNT_TYPES[$t] ?? $t), $applies)).')',
+            'length' => 'aucune longueur « '.implode(' » ou « ', array_map(fn ($t) => MaterialLibrary::LENGTH_TYPES[$t] ?? $t, $applies)).' » saisie',
+            default => 'aucune surface « '.implode(' » ou « ', array_map(fn ($t) => MaterialLibrary::SURFACE_TYPES[$t] ?? $t, $applies)).' » saisie',
+        };
     }
 
     /**
@@ -375,15 +414,19 @@ class MeasurementCalculator
      * @param  array<string, float>  $bySurface
      * @param  array<string, float>  $byLength
      * @param  array<string, int>  $counts
+     * @param  array<string, mixed>|null  $tile  tuile ou ardoise posée rang par rang, choisie dans ce métré
      * @return array<string, mixed>
      */
-    private function material(array $m, array $choice, array $surfaces, array $bySurface, array $byLength, array $counts, float $margin): array
+    private function material(array $m, array $choice, array $surfaces, array $bySurface, array $byLength, array $counts, float $margin, ?array $tile = null): array
     {
         $applies = (array) $m['applies'];
         $marginText = $margin > 0 ? ' + '.self::format($margin).' % de marge' : '';
         $coats = null;
         $sheets = null;
         $rows = null;
+        $follows = null;
+        $follow = (string) ($m['follow'] ?? '');
+        $tileText = $tile ? $tile['name'].', pureau '.self::format((float) $tile['pureau'] * 100, 1).' cm' : '';
 
         if ($m['basis'] === 'count') {
             $base = (float) array_sum(array_map(fn ($t) => $counts[$t] ?? 0, $applies));
@@ -401,7 +444,24 @@ class MeasurementCalculator
             $width = (float) ($m['width'] ?? 0);
             $mode = $m['mode'];
 
-            if ($mode === 'rows' && $m['basis'] === 'surface' && $pureau > 0 && $width > 0) {
+            if ($follow === 'battens' && $tile && $m['basis'] === 'surface') {
+                // Un liteau par rang de tuiles, plus celui de l'égout, sur chaque pan.
+                [$length, $lines] = $this->battens($surfaces, $applies, (float) $tile['pureau']);
+                $needed = $this->roundUp($length * (1 + $margin / 100), $m['unit']);
+                $detail = 'un liteau par rang ('.$tileText.') : '.self::format($lines, 0).' lignes, '.self::format(self::round($length)).' ml'.$marginText;
+                $follows = $follow;
+            } elseif ($follow === 'verge' && $tile && $m['basis'] === 'length') {
+                // Une tuile de rive par rang, sur chaque rive.
+                $needed = ceil(self::round($base / (float) $tile['pureau'] * (1 + $margin / 100), 6));
+                $detail = self::format($base).' ml de rive, une tuile par rang ('.$tileText.')'.$marginText;
+                $follows = $follow;
+            } elseif ($follow === 'ardoise' && $tile && $tile['key'] === 'ardoise') {
+                // Un crochet par ardoise.
+                [$tiles] = $this->tilesByRows($surfaces, (array) $tile['applies'], (float) $tile['pureau'], (float) $tile['width']);
+                $needed = ceil(self::round($tiles * (1 + $margin / 100), 6));
+                $detail = 'un crochet par ardoise : '.self::format($needed, 0).' u'.($margin > 0 ? ', marge comprise' : '');
+                $follows = $follow;
+            } elseif ($mode === 'rows' && $m['basis'] === 'surface' && $pureau > 0 && $width > 0) {
                 // Tuiles comptées rang par rang : longueur de chaque rang ÷ largeur utile.
                 [$tiles, $rows] = $this->tilesByRows($surfaces, $applies, $pureau, $width);
                 $needed = ceil(self::round($tiles * (1 + $margin / 100), 6));
@@ -450,7 +510,38 @@ class MeasurementCalculator
             'cost' => $cost > 0 ? (int) self::round(($packs ?? $needed) * $cost, 0) : null,
             'option' => self::flag($choice['option'] ?? ''),
             'catalog_item_id' => $m['catalog_item_id'] ?? null,
+            // Calculé d'après la tuile choisie (liteaux, tuiles de rive, crochets d'ardoise).
+            'follows' => $follows,
         ];
+    }
+
+    /**
+     * Liteaux : une ligne par rang de tuiles et une à l'égout, à la largeur du pan à cette hauteur ;
+     * ouvertures déduites au prorata.
+     *
+     * @param  list<array<string, mixed>>  $surfaces
+     * @param  list<string>  $applies
+     * @return array{0: float, 1: int}
+     */
+    private function battens(array $surfaces, array $applies, float $pureau): array
+    {
+        $length = 0.0;
+        $lines = 0;
+        foreach ($surfaces as $s) {
+            if (! in_array($s['type'], $applies, true) || $s['gross'] <= 0 || $s['run'] <= 0 || $s['a'] <= 0) {
+                continue;
+            }
+            $rows = (int) ceil(self::round($s['run'] / $pureau, 6));
+            $perSurface = $s['a'];
+            for ($k = 0; $k < $rows; $k++) {
+                $y = min($s['run'], ($k + 0.5) * $pureau);
+                $perSurface += $s['a'] - ($s['a'] - $s['top']) * $y / $s['run'];
+            }
+            $length += $perSurface * $s['count'] * $s['area'] / $s['gross'];
+            $lines += ($rows + 1) * $s['count'];
+        }
+
+        return [$length, $lines];
     }
 
     /** Pièces : nombre entier ; mètres, m² et litres : au centième supérieur. */

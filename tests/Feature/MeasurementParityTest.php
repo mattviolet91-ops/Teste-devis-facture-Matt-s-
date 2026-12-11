@@ -52,11 +52,12 @@ class MeasurementParityTest extends TestCase
             'counts' => $r['counts'],
             'scaffold' => $r['scaffold'],
             'removal' => $r['removal'] ? [$r['removal']['kind'], $r['removal']['weight'], $r['removal']['volume'], $r['removal']['big_bags'], $r['removal']['skips']] : null,
-            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats'], $m['rows'], $m['sheets'], $m['cost'], $m['option']], $r['materials']),
+            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats'], $m['rows'], $m['sheets'], $m['cost'], $m['option'], $m['follows']], $r['materials']),
             'services' => array_map(fn ($s) => [$s['catalog_item_id'], $s['basis'], $s['quantity'], $s['hours'], $s['option']], $r['services']),
             'time' => $r['time'],
             'cost' => $r['cost'],
             'problems' => count($r['problems']),
+            'notes' => $r['notes'],
         ];
     }
 
@@ -179,10 +180,12 @@ class MeasurementParityTest extends TestCase
             ['kind' => 'gable2', 'length' => '10', 'width' => '8', 'slope' => '', 'slopeUnit' => 'deg'],
         ];
         $generated = $this->node([], $templates)['templates'];
-        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths']]);
+        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths'], 'counts' => $t['counts']]);
 
         $r = $calc($generated[0]);
         $this->assertSame(113.14, $r['by_surface']['roof']);   // 2 × 10 × 4 ÷ cos 45°
+        $this->assertSame(5.0, $r['by_length']['downpipe']);   // une descente par égout, à la hauteur des murs
+        $this->assertSame(2, $r['counts']['downpipes']);
         $this->assertSame(72.0, $r['by_surface']['gable']);    // 2 × (8 × 2,5 + 8 × 4 ÷ 2)
         $this->assertSame(50.0, $r['by_surface']['wall']);     // 2 × 10 × 2,5
         $this->assertSame(10.0, $r['by_length']['ridge']);
@@ -195,6 +198,8 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(44.0, $r['by_length']['eaves']);     // 2 × 13 + 2 × 9
         $this->assertSame(27.48, $r['by_length']['hip']);      // 4 × 6,87
         $this->assertSame(0.0, $r['by_surface']['wall']);
+        $this->assertSame(2, $r['counts']['downpipes']);       // une descente sur chaque long pan (13 m)
+        $this->assertSame(0.0, $r['by_length']['downpipe'], 'Sans hauteur de murs, pas de longueur de descente.');
 
         $r = $calc($generated[2]);
         $this->assertSame('18,43', $generated[2]['surfaces'][0]['slope']);  // hauteur 1 m sur 3 m → 18,43°
@@ -202,6 +207,7 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(6.32, $r['by_length']['verge']);
         $this->assertSame(6.0, $r['by_length']['other']);      // haut de pente
         $this->assertSame(27.0, $r['by_surface']['wall']);     // façade basse 6 × 2 + 2 murs de côté (3 + 2) ÷ 2 × 3
+        $this->assertSame(2.0, $r['by_length']['downpipe']);
         $this->assertNotEmpty($generated[3]['problems']);
         $this->assertSame([], $generated[3]['surfaces']);
     }
@@ -224,7 +230,7 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(28.0, $r['by_length']['eaves']);     // 2 × 12 − 6 + 2 × 5
         $this->assertSame(31.12, $r['by_length']['verge']);    // 4 × 5,66 + 2 × 4,24
         $this->assertSame(10.4, $r['by_length']['valley']);    // 2 noues de 5,2
-        $this->assertSame(['downpipes' => 0, 'ends' => 6, 'corners' => 2], $r['counts']);
+        $this->assertSame(['downpipes' => 3, 'ends' => 6, 'corners' => 2], $r['counts'], 'Sans hauteur de murs : le nombre de descentes seulement.');
 
         // Mansarde : brisis à 70° sur 2,5 m de haut, terrasson à 30°.
         $r = $calc($generated[1]);

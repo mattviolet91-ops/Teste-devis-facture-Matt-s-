@@ -109,6 +109,9 @@
         @endforeach
     </ul>
 @endif
+@foreach ($result['notes'] ?? [] as $note)
+    <p class="alert alert-info small measure-note">{{ $note }}</p>
+@endforeach
 
 @if ($showCosts && ($buy > 0 || $sell > 0))
     <h3 class="measure-subtitle">Achat et marge des fournitures <span class="badge">vous seul</span></h3>

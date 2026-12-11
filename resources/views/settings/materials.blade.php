@@ -40,7 +40,11 @@
                             @elseif ($m['mode'] === 'sheets')
                                 <div class="field"><label for="m-{{ $key }}-width">Largeur utile d'une plaque (m)</label><input id="m-{{ $key }}-width" type="text" inputmode="decimal" name="{{ $p }}[width]" value="{{ $dec($m['width']) }}"></div>
                             @else
-                                <div class="field"><label for="m-{{ $key }}-per">Quantité ({{ $m['unit'] }} par {{ $base }})</label><input id="m-{{ $key }}-per" type="text" inputmode="decimal" name="{{ $p }}[per]" value="{{ $dec($m['per']) }}"></div>
+                                @php
+                                    // Liteaux, tuiles de rive, crochets d'ardoise : comptés d'après la tuile cochée dans le métré.
+                                    $follows = ['battens' => 'sans tuile comptée rang par rang', 'verge' => 'sans tuile comptée rang par rang', 'ardoise' => 'sans ardoise cochée'][$m['follow'] ?? ''] ?? null;
+                                @endphp
+                                <div class="field"><label for="m-{{ $key }}-per">Quantité ({{ $m['unit'] }} par {{ $base }}){{ $follows ? ' — '.$follows : '' }}</label><input id="m-{{ $key }}-per" type="text" inputmode="decimal" name="{{ $p }}[per]" value="{{ $dec($m['per']) }}"></div>
                             @endif
                             @if ($m['mode'] !== 'sheets')
                                 <div class="field"><label for="m-{{ $key }}-pack">Conditionnement ({{ $m['unit'] }}, vide = à l'unité)</label><input id="m-{{ $key }}-pack" type="text" inputmode="decimal" name="{{ $p }}[pack]" value="{{ $dec($m['pack']) }}"></div>

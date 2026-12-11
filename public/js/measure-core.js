@@ -154,6 +154,23 @@
     return [tiles, rowsTotal];
   }
 
+  // Liteaux : une ligne par rang de tuiles et une à l'égout, à la largeur du pan à cette hauteur.
+  function battens(surfaces, applies, pureau) {
+    var length = 0, lines = 0;
+    surfaces.forEach(function (s) {
+      if (applies.indexOf(s.type) === -1 || s.gross <= 0 || s.run <= 0 || s.a <= 0) { return; }
+      var rows = Math.ceil(round(s.run / pureau, 6));
+      var perSurface = s.a;
+      for (var k = 0; k < rows; k++) {
+        var y = Math.min(s.run, (k + 0.5) * pureau);
+        perSurface += s.a - (s.a - s.top) * y / s.run;
+      }
+      length += perSurface * s.count * s.area / s.gross;
+      lines += (rows + 1) * s.count;
+    });
+    return [length, lines];
+  }
+
   function sheetsFor(surfaces, applies, width) {
     var byLength = {}, order = [], area = 0;
     surfaces.forEach(function (s) {
@@ -170,10 +187,12 @@
     return [list, area];
   }
 
-  function material(m, choice, surfaces, bySurface, byLength, counts, margin, countTypes) {
+  function material(m, choice, surfaces, bySurface, byLength, counts, margin, countTypes, tile) {
     var applies = m.applies || [];
     var marginText = margin > 0 ? ' + ' + format(margin) + ' % de marge' : '';
-    var coats = null, sheets = null, rows = null, base, baseUnit, needed, detail;
+    var coats = null, sheets = null, rows = null, follows = null, base, baseUnit, needed, detail;
+    var follow = String(m.follow || '');
+    var tileText = tile ? tile.name + ', pureau ' + format(Number(tile.pureau) * 100, 1) + ' cm' : '';
 
     if (m.basis === 'count') {
       base = applies.reduce(function (sum, t) { return sum + (counts[t] || 0); }, 0);
@@ -186,7 +205,21 @@
       base = round(applies.reduce(function (sum, t) { return sum + (totals[t] || 0); }, 0));
       baseUnit = m.basis === 'length' ? 'ml' : 'm²';
       var pureau = Number(m.pureau || 0), width = Number(m.width || 0);
-      if (m.mode === 'rows' && m.basis === 'surface' && pureau > 0 && width > 0) {
+      if (follow === 'battens' && tile && m.basis === 'surface') {
+        var b = battens(surfaces, applies, Number(tile.pureau));
+        needed = roundUp(b[0] * (1 + margin / 100), m.unit);
+        detail = 'un liteau par rang (' + tileText + ') : ' + format(b[1], 0) + ' lignes, ' + format(round(b[0])) + ' ml' + marginText;
+        follows = follow;
+      } else if (follow === 'verge' && tile && m.basis === 'length') {
+        needed = Math.ceil(round(base / Number(tile.pureau) * (1 + margin / 100), 6));
+        detail = format(base) + ' ml de rive, une tuile par rang (' + tileText + ')' + marginText;
+        follows = follow;
+      } else if (follow === 'ardoise' && tile && tile.key === 'ardoise') {
+        var slates = tilesByRows(surfaces, tile.applies || [], Number(tile.pureau), Number(tile.width));
+        needed = Math.ceil(round(slates[0] * (1 + margin / 100), 6));
+        detail = 'un crochet par ardoise : ' + format(needed, 0) + ' u' + (margin > 0 ? ', marge comprise' : '');
+        follows = follow;
+      } else if (m.mode === 'rows' && m.basis === 'surface' && pureau > 0 && width > 0) {
         var t = tilesByRows(surfaces, applies, pureau, width);
         rows = t[1];
         needed = Math.ceil(round(t[0] * (1 + margin / 100), 6));
@@ -216,8 +249,18 @@
       detail: detail, quantity: needed, unit: m.unit, pack: pack > 0 ? pack : null, pack_label: m.pack_label || null,
       packs: packs, rows: rows, sheets: sheets,
       unit_cost: cost > 0 ? cost : null, cost: cost > 0 ? round((packs !== null ? packs : needed) * cost, 0) : null,
-      option: flag(choice.option), catalog_item_id: m.catalog_item_id || null
+      option: flag(choice.option), catalog_item_id: m.catalog_item_id || null, follows: follows
     };
+  }
+
+  // Ce qui manque pour calculer un matériau : « aucune longueur « Descente » saisie ».
+  function missing(m, config) {
+    var applies = m.applies || [];
+    if (m.basis === 'count') {
+      return 'aucune pièce comptée (' + applies.map(function (t) { return String((config.countTypes || {})[t] || t).toLowerCase(); }).join(', ') + ')';
+    }
+    var types = m.basis === 'length' ? config.lengthTypes : config.surfaceTypes;
+    return (m.basis === 'length' ? 'aucune longueur « ' : 'aucune surface « ') + applies.map(function (t) { return types[t] || t; }).join(' » ou « ') + ' » saisie';
   }
 
   function sumValues(obj) {
@@ -293,12 +336,30 @@
       };
     }
 
-    var materials = [];
+    var choices = [];
     (data.materials || []).forEach(function (choice) {
       choice = typeof choice === 'object' && choice ? choice : { key: choice };
-      var m = config.library[choice.key];
-      if (m) { materials.push(material(m, choice, surfaces, bySurface, byLength, counts, margin, config.countTypes || {})); }
+      if (has(config.library, choice.key)) { choices.push(choice); }
     });
+    // Tuile ou ardoise posée rang par rang (la première hors option) : liteaux, tuiles de rive, crochets d'ardoise.
+    var tile = null;
+    choices.forEach(function (choice) {
+      var m = config.library[choice.key], option = flag(choice.option);
+      if (m.mode === 'rows' && m.basis === 'surface' && Number(m.pureau || 0) > 0 && Number(m.width || 0) > 0 && (tile === null || (tile.option && !option))) {
+        tile = Object.assign({}, m, { option: option });
+      }
+    });
+    var materials = choices.map(function (choice) {
+      return material(config.library[choice.key], choice, surfaces, bySurface, byLength, counts, margin, config.countTypes || {}, tile);
+    });
+
+    // Matériau coché sans rien de mesuré pour lui : quantité 0, à compléter.
+    var notes = [];
+    if (sumValues(bySurface) + sumValues(byLength) > 0) {
+      materials.forEach(function (m) {
+        if (m.base <= 0) { notes.push('« ' + m.name + ' » : quantité 0, ' + missing(config.library[m.key], config) + '.'); }
+      });
+    }
 
     var services = (data.services || []).map(function (s) {
       s = s || {};
@@ -327,7 +388,7 @@
       surfaces: surfaces, lengths: lengths, by_surface: bySurface, by_length: byLength, counts: counts,
       scaffold: scaffold, removal: removal, materials: materials, services: services, time: time,
       cost: materials.reduce(function (sum, m) { return sum + (m.option ? 0 : (m.cost || 0)); }, 0),
-      margin: margin, problems: problems
+      margin: margin, problems: problems, notes: notes
     };
   }
 
@@ -383,6 +444,12 @@
     };
     var length = function (type, label, value, count) { return { type: type, label: label, length: input(value), count: String(count) }; };
     var hipLength = function (halfWidth) { return halfWidth * Math.sqrt(2 + tan * tan); };
+    // Descentes : une par égout (au milieu, elle sert 10 m de chaque côté), une de plus tous les 20 m.
+    // Avec la hauteur des murs, une longueur « Descente » ; sans, seulement leur nombre (naissances, coudes…).
+    var perEave = function (eave) { return Math.max(1, Math.ceil(round(eave / 20, 6))); };
+    var downpipes = function (n) {
+      if (hw > 0) { lengths.push(length('downpipe', 'Descentes', hw, n)); } else { counts.downpipes = String(n); }
+    };
 
     var surfaces = [], lengths = [], counts = {};
     if (kind === 'hip4') {
@@ -397,6 +464,8 @@
       lengths.push(length('eaves', 'Égouts (croupes)', W2, 2));
       lengths.push(length('hip', 'Arêtiers', hipLength(W2 / 2), 4));
       counts = { ends: '0', corners: '4' };
+      // Gouttière tout autour : les descentes sur les long pans.
+      downpipes(2 * perEave(L2));
     } else if (kind === 'shed') {
       surfaces.push(pan('rect', 'Pan de toiture', L2, null, W2, 1));
       if (hw > 0) {
@@ -406,6 +475,7 @@
       lengths.push(length('eaves', 'Égout', L2, 1));
       lengths.push(length('other', 'Haut de pente (solin)', L2, 1));
       lengths.push(length('verge', 'Rives', W2 / cos, 2));
+      downpipes(perEave(L2));
     } else if (kind === 'lshape') {
       var wingW = W2w + 2 * d;
       surfaces.push(pan('rect', 'Pans du corps principal', L2, null, W2 / 2, 2));
@@ -424,6 +494,8 @@
       lengths.push(length('verge', 'Rives de l\'aile', wingW / 2 / cos, 2));
       lengths.push(length('valley', 'Noues', hipLength(wingW / 2), 2));
       counts = { ends: '6', corners: '2' };
+      // Façade avant, et de chaque côté de l'aile : égout du corps principal puis de l'aile.
+      downpipes(perEave(L2) + 2 * perEave(L2w + (L2 - wingW) / 2));
     } else if (kind === 'mansard') {
       var brisisSlope = input(number(p.brisisSlope));
       var terrassonRun = W2 / 2 - brisisRun;
@@ -434,6 +506,7 @@
       lengths.push(length('other', 'Lignes de bris', L2, 2));
       lengths.push(length('verge', 'Rives', brisisHeight / Math.sin(brisisAngle) + terrassonRun / cos, 4));
       if (hw > 0) { surfaces.push(wall('rect', 'wall', 'Façades', L, null, hw, null, 2)); }
+      downpipes(2 * perEave(L2));
     } else if (kind === 'dormer') {
       // Lucarne (chien-assis, jacobine) : L = largeur de la façade, W = profondeur dans le toit.
       surfaces.push(pan('rect', 'Toit de lucarne', W, null, L / 2, 2 * times));
@@ -452,6 +525,7 @@
       lengths.push(length('ridge', 'Faîtage', L2, 1));
       lengths.push(length('eaves', 'Égouts', L2, 2));
       lengths.push(length('verge', 'Rives', W2 / 2 / cos, 4));
+      downpipes(2 * perEave(L2));
     }
     return { surfaces: surfaces, lengths: lengths, counts: counts, problems: [] };
   }

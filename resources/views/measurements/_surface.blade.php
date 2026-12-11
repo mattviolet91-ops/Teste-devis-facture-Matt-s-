@@ -22,7 +22,8 @@
             <div class="field" data-only="trapeze"><label for="{{ $id }}-b"><span class="dim" aria-hidden="true">B</span> Petite base (m)</label><input id="{{ $id }}-b" type="text" inputmode="decimal" name="{{ $p }}[b]" value="{{ $s['b'] ?? '' }}"></div>
             <div class="field"><label for="{{ $id }}-h"><span class="dim" aria-hidden="true">H</span> <span data-label-h data-rect="Largeur (m)" data-trapeze="Hauteur (m)" data-triangle="Hauteur (m)" data-gable="Hauteur à l'égout (m)">Largeur (m)</span></label><input id="{{ $id }}-h" type="text" inputmode="decimal" name="{{ $p }}[h]" value="{{ $s['h'] ?? '' }}" placeholder="ex. 6"></div>
             <div class="field" data-only="gable"><label for="{{ $id }}-h2"><span class="dim" aria-hidden="true">H2</span> Hauteur au faîtage (m)</label><input id="{{ $id }}-h2" type="text" inputmode="decimal" name="{{ $p }}[h2]" value="{{ $s['h2'] ?? '' }}"></div>
-            <div class="field" data-only-type="roof"><label for="{{ $id }}-slope">Pente ou hauteur</label><input id="{{ $id }}-slope" type="text" inputmode="decimal" name="{{ $p }}[slope]" value="{{ $s['slope'] ?? '' }}" placeholder="vide = rampant"></div>
+            <div class="field" data-only-type="roof"><label for="{{ $id }}-slope">Pente ou hauteur</label><input id="{{ $id }}-slope" type="text" inputmode="decimal" name="{{ $p }}[slope]" value="{{ $s['slope'] ?? '' }}" placeholder="vide = rampant">
+                <button type="button" class="link-btn small slope-measure" data-slope-measure='[name$="[slope]"]' data-slope-unit='[name$="[slope_unit]"]' hidden><x-icon name="crosshair" /> Mesurer avec le téléphone</button></div>
             <div class="field" data-only-type="roof"><label for="{{ $id }}-slope-unit">Saisie de la pente</label>
                 <select id="{{ $id }}-slope-unit" name="{{ $p }}[slope_unit]">
                     <option value="deg" @selected(! in_array($unit, ['pct', 'rise'], true))>degrés (°)</option>

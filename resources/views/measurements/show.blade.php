@@ -17,7 +17,8 @@
         $material = $library[$m['key']] ?? null;
         $suggest = null;
         $field = null;
-        if ($material && $actual > 0 && $m['base'] > 0 && ! in_array($m['mode'], ['rows', 'sheets'], true)) {
+        // Pas de conseil pour les quantités comptées d'après la tuile (rangs, plaques, liteaux, rives, crochets).
+        if ($material && $actual > 0 && $m['base'] > 0 && ! in_array($m['mode'], ['rows', 'sheets'], true) && empty($m['follows'])) {
             if ($m['mode'] === 'coverage') {
                 $field = 'coverage';
                 $suggest = $m['base'] * max(1, (int) $m['coats']) * $margin / $actual;

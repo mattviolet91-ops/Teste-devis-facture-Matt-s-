@@ -24,12 +24,17 @@
         'serviceBases' => MaterialLibrary::serviceBases(),
         'removal' => $removal,
         'showCosts' => $showCosts,
+        'coverings' => MaterialLibrary::COVERINGS,
         'catalog' => (object) $catalog->mapWithKeys(fn ($item) => [$item->id => ['name' => $item->name, 'unit' => $item->unit, 'price' => $item->unit_price]])->all(),
     ];
     // « 3 u par m² · Pan de toiture », « pureau 40 cm, largeur utile 25 cm · Pan de toiture »…
     $describe = function (array $m): string {
         $f = fn ($v, int $d = 2) => Calc::format((float) $v, $d);
         $text = match (true) {
+            // Comptés d'après la tuile ou l'ardoise cochée ; la valeur des réglages sert sans elle.
+            ($m['follow'] ?? null) === 'battens' => 'un liteau par rang de la tuile cochée (sinon '.$f($m['per']).' ml par m²)',
+            ($m['follow'] ?? null) === 'verge' => 'une par rang de la tuile cochée (sinon '.$f($m['per']).' par ml)',
+            ($m['follow'] ?? null) === 'ardoise' => 'un par ardoise cochée (sinon '.$f($m['per']).' par m²)',
             $m['basis'] === 'count' => $f($m['per']).' par pièce comptée',
             $m['mode'] === 'coverage' => $f($m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre',
             $m['mode'] === 'rows' => 'pureau '.$f($m['pureau'] * 100, 1).' cm, largeur utile '.$f($m['width'] * 100, 1).' cm',
@@ -178,15 +183,32 @@
                 <label for="margin">Marge de perte et de coupe (%)</label>
                 <input id="margin" type="text" inputmode="decimal" name="margin" value="{{ $data['margin'] ?? '10' }}">
             </div>
-            <p class="small muted">« En option » : la fourniture est proposée au client dans le devis, hors total, et n'est pas dans la liste de commande.</p>
+            {{-- Ensembles : une couverture et ses accessoires, la zinguerie… cochés d'un geste. --}}
+            <div class="material-packs">
+                <p class="small muted">Cochez d'un geste un ensemble, puis décochez ce qui ne sert pas :</p>
+                <div class="chips chips-wrap">
+                    @foreach (MaterialLibrary::PACKS as $packKey => $pack)
+                        @php $packKeys = array_values(array_filter($pack['keys'], fn ($k) => isset($materials[$k]))); @endphp
+                        @if ($packKeys)
+                            <button type="button" class="chip" data-material-pack="{{ implode(' ', $packKeys) }}" data-pack-label="{{ $pack['label'] }}"><x-icon name="plus" /> {{ $pack['label'] }}</button>
+                        @endif
+                    @endforeach
+                </div>
+            </div>
+            <p class="small muted">« En option » (sous un matériau coché) : la fourniture est proposée au client dans le devis, hors total, et n'est pas dans la liste de commande.</p>
             @foreach (MaterialLibrary::CATEGORIES as $category => $categoryLabel)
-                @php $items = collect($materials)->where('category', $category); @endphp
+                @php
+                    $items = collect($materials)->where('category', $category);
+                    $picked = $items->keys()->intersect($chosen->keys())->count();
+                @endphp
                 @if ($items->isNotEmpty())
-                    <fieldset class="material-group">
-                        <legend>{{ $categoryLabel }}</legend>
+                    {{-- Catégorie repliée tant que rien n'y est coché : la page reste courte au téléphone. --}}
+                    {{-- Ouverte : seulement les matériaux cochés, les autres derrière « Voir les autres ». --}}
+                    <details class="material-group material-fold {{ $picked ? 'only-picked' : '' }}" data-material-group @if ($picked) open @endif>
+                        <summary><span>{{ $categoryLabel }}</span> <span class="muted small" data-group-count>{{ $picked ? $picked.' choisi'.($picked > 1 ? 's' : '') : 'aucun' }}</span> <x-icon name="chevron-down" class="fold-chevron" /></summary>
                         @foreach ($items as $key => $m)
                             @php $on = $chosen->has($key); @endphp
-                            <div class="material-choice" data-material="{{ $key }}">
+                            <div class="material-choice {{ $on ? 'is-on' : '' }}" data-material="{{ $key }}">
                                 <input type="hidden" name="materials[{{ $key }}][key]" value="{{ $key }}">
                                 <label class="check">
                                     <input type="checkbox" name="materials[{{ $key }}][on]" value="1" @checked($on)>
@@ -200,7 +222,8 @@
                                 </span>
                             </div>
                         @endforeach
-                    </fieldset>
+                        <button type="button" class="link-btn small material-more" data-material-more>{{ $picked ? 'Voir les '.($items->count() - $picked).' autres' : '' }}</button>
+                    </details>
                 @endif
             @endforeach
             @if ($showCosts)
@@ -220,28 +243,32 @@
                     @endforeach
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-add-row="services"><x-icon name="plus" /> Ajouter une prestation</button>
-                <div class="line-grid team-grid">
+                <div class="line-grid measure-crew">
                     <div class="field"><label for="team">Équipe (personnes)</label><input id="team" type="text" inputmode="numeric" name="team" value="{{ $data['team'] ?? '' }}" placeholder="2"></div>
                     <div class="field"><label for="day_hours">Heures par jour</label><input id="day_hours" type="text" inputmode="decimal" name="day_hours" value="{{ $data['day_hours'] ?? '' }}" placeholder="7"></div>
                 </div>
             @endif
         </div>
 
-        <div class="card measure-result-card">
+        <div class="card measure-result-card" id="resultat">
             <div class="card-head"><h2>Résultat</h2></div>
             <div data-measure-result aria-live="polite">@include('measurements._result', ['result' => $result, 'catalog' => $catalog->keyBy('id'), 'library' => $library, 'showCosts' => $showCosts])</div>
         </div>
 
         <div class="form-actions sticky-actions measure-actions">
             <button class="btn" type="submit"><x-icon name="check" /> Enregistrer</button>
+            <a class="btn btn-secondary" href="#resultat" data-goto-result><x-icon name="calculator" /> Résultat</a>
             <button class="btn btn-secondary" type="button" data-dictate hidden><x-icon name="microphone" /> <span data-dictate-label>Dicter</span></button>
             <a class="btn btn-secondary" href="{{ $measurement->exists ? route('measurements.show', $measurement) : route('measurements.index') }}">Annuler</a>
+            {{-- Résumé toujours visible pendant la saisie : surfaces et nombre de matériaux. --}}
+            <p class="small measure-summary" data-measure-summary aria-live="off"></p>
             <p class="small measure-status" data-measure-status role="status" aria-live="polite"></p>
         </div>
     </form>
 
     @include('measurements._template-dialog')
     @include('measurements._aerial-dialog')
+    @include('measurements._slope-meter')
 
     <template id="tpl-surfaces">@include('measurements._surface', ['i' => '__i__', 's' => ['type' => 'roof', 'shape' => 'rect', 'count' => '1', 'slope_unit' => 'deg']])</template>
     <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1'], 'surfaces' => $surfaces])</template>
