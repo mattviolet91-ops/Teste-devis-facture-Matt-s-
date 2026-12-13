@@ -203,6 +203,10 @@ class MeasurementParityTest extends TestCase
             [],
             // Cote oubliée : la surface compte 0 m², et c'est dit.
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => ''], ['type' => 'roof', 'shape' => 'trapeze', 'b' => '4'], ['type' => 'gable', 'shape' => 'gable', 'h' => '3'], ['type' => 'roof', 'shape' => 'triangle', 'b' => '9']], 'materials' => [['key' => 'ecran']]],
+            // Fenêtres de toit et cheminée tapées en centimètres : lues en cm ; en millimètres : le pan est couvert, c'est dit.
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '11,2', 'h' => '4,5', 'slope' => '35', 'count' => '2']], 'materials' => [['key' => 'tuile_meca_gm'], ['key' => 'ecran'], ['key' => 'liteaux']],
+                'openings' => [['kind' => 'roof_window', 'label' => 'Velux', 'w' => '78', 'h' => '98', 'count' => '4', 'surface' => '1'], ['kind' => 'chimney', 'w' => '0,6', 'h' => '45', 'surface' => '1']]],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '11,2', 'h' => '4,5', 'slope' => '35']], 'materials' => [['key' => 'ecran']], 'openings' => [['w' => '780', 'h' => '980', 'count' => '4', 'surface' => '1']]],
             // Vos matériaux enregistrés sans quantité : 0 et une remarque, sauf quantité saisie.
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5']], 'materials' => [['key' => 'perso_8'], ['key' => 'perso_9'], ['key' => 'perso_10']]],
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5']], 'materials' => [['key' => 'perso_8', 'qty' => '50'], ['key' => 'perso_9', 'qty' => '1']]],

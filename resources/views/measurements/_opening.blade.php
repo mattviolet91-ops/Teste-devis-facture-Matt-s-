@@ -10,8 +10,8 @@
             </select>
         </div>
         <div class="field"><label for="{{ $id }}-label">Repère</label><input id="{{ $id }}-label" type="text" name="{{ $p }}[label]" value="{{ $o['label'] ?? '' }}" placeholder="ex. Fenêtre de toit, porte de garage" maxlength="120"></div>
-        <div class="field"><label for="{{ $id }}-w">Largeur (m)</label><input id="{{ $id }}-w" type="text" inputmode="decimal" name="{{ $p }}[w]" value="{{ $o['w'] ?? '' }}"></div>
-        <div class="field"><label for="{{ $id }}-h"><span data-opening-h-label data-default="Hauteur (m)" data-chimney="Profondeur (m)">{{ ($o['kind'] ?? '') === 'chimney' ? 'Profondeur (m)' : 'Hauteur (m)' }}</span></label><input id="{{ $id }}-h" type="text" inputmode="decimal" name="{{ $p }}[h]" value="{{ $o['h'] ?? '' }}"></div>
+        <div class="field"><label for="{{ $id }}-w">Largeur (m)</label><input id="{{ $id }}-w" type="text" inputmode="decimal" name="{{ $p }}[w]" value="{{ $o['w'] ?? '' }}" placeholder="ex. 0,78"></div>
+        <div class="field"><label for="{{ $id }}-h"><span data-opening-h-label data-default="Hauteur (m)" data-chimney="Profondeur (m)">{{ ($o['kind'] ?? '') === 'chimney' ? 'Profondeur (m)' : 'Hauteur (m)' }}</span></label><input id="{{ $id }}-h" type="text" inputmode="decimal" name="{{ $p }}[h]" value="{{ $o['h'] ?? '' }}" placeholder="ex. 0,98"></div>
         <div class="field"><label for="{{ $id }}-count">Nombre</label><input id="{{ $id }}-count" type="text" inputmode="numeric" name="{{ $p }}[count]" value="{{ $o['count'] ?? '1' }}"></div>
         <div class="field"><label for="{{ $id }}-surface">Déduire de</label>
             <select id="{{ $id }}-surface" name="{{ $p }}[surface]" data-surface-ref data-selected="{{ $o['surface'] ?? '' }}">

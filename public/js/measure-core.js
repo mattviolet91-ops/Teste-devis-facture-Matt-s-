@@ -390,15 +390,25 @@
     var openingCounts = {};
     Object.keys(openingKinds).forEach(function (k) { openingCounts[openingKinds[k]] = 0; });
     var chimneyFlashing = 0;
-    (data.openings || []).forEach(function (o) {
+    var openingNotes = [];
+    (data.openings || []).forEach(function (o, i) {
       o = o || {};
       var times = countOf(o.count);
       var kind = String(o.kind || '');
+      // Cote de plus de 20 : tapée en centimètres (fenêtre de toit 78 × 98). Lue en mètres,
+      // l'ouverture couvrirait tout le pan, et ses tuiles, écran et liteaux tomberaient à 0.
+      var w = number(o.w), h = number(o.h);
+      if (w > 20 || h > 20) {
+        w = w > 20 ? w / 100 : w;
+        h = h > 20 ? h / 100 : h;
+        var label = String(o.label || '').trim();
+        openingNotes.push('Ouverture ' + (i + 1) + (label !== '' ? ' (« ' + label + ' »)' : '') + ' : cotes lues en centimètres, soit ' + format(round(w)) + ' × ' + format(round(h)) + ' m.');
+      }
       if (has(openingKinds, kind)) {
         openingCounts[openingKinds[kind]] += times;
-        if (kind === 'chimney') { chimneyFlashing += 2 * (number(o.w) + number(o.h)) * times; }
+        if (kind === 'chimney') { chimneyFlashing += 2 * (w + h) * times; }
       }
-      var area = number(o.w) * number(o.h) * times;
+      var area = w * h * times;
       if (area <= 0) { return; }
       var target = parseInt(o.surface, 10) - 1;
       if (!(target >= 0 && target < surfaces.length)) {
@@ -407,6 +417,12 @@
       }
       surfaces[target].openings = round(surfaces[target].openings + area);
       surfaces[target].area = round(Math.max(0, surfaces[target].gross - surfaces[target].openings));
+    });
+    // Ouvertures aussi grandes que la surface : elle compterait 0 m² sans rien dire.
+    surfaces.forEach(function (s) {
+      if (s.gross > 0 && s.openings >= s.gross) {
+        problems.push('Surface ' + s.number + ' : les ouvertures (' + format(s.openings) + ' m²) couvrent toute la surface (' + format(s.gross) + ' m²), qui compte donc 0 m² : vérifiez leurs cotes, en mètres.');
+      }
     });
 
     var bySurface = {};
@@ -574,7 +590,7 @@
     }
 
     // Alertes : couverture sous sa pente minimale (réglages), dépose de fibrociment (amiante).
-    var warnings = [];
+    var warnings = openingNotes.slice();
     var coverings = config.coverings || [];
     choices.forEach(function (choice) {
       var m = config.library[choice.key];

@@ -154,17 +154,28 @@ class MeasurementCalculator
         // tour des cheminées (largeur et profondeur) en solin.
         $openingCounts = array_fill_keys(array_values(MaterialLibrary::OPENING_COUNTS), 0);
         $chimneyFlashing = 0.0;
-        foreach (array_values((array) ($data['openings'] ?? [])) as $opening) {
+        $openingNotes = [];
+        foreach (array_values((array) ($data['openings'] ?? [])) as $i => $opening) {
             $opening = (array) $opening;
             $times = max(1, (int) self::number($opening['count'] ?? 1));
             $kind = (string) ($opening['kind'] ?? '');
+            // Cote de plus de 20 : tapée en centimètres (fenêtre de toit 78 × 98). Lue en mètres,
+            // l'ouverture couvrirait tout le pan, et ses tuiles, écran et liteaux tomberaient à 0.
+            $w = self::number($opening['w'] ?? 0);
+            $h = self::number($opening['h'] ?? 0);
+            if ($w > 20 || $h > 20) {
+                $w = $w > 20 ? $w / 100 : $w;
+                $h = $h > 20 ? $h / 100 : $h;
+                $label = trim((string) ($opening['label'] ?? ''));
+                $openingNotes[] = 'Ouverture '.($i + 1).($label !== '' ? ' (« '.$label.' »)' : '').' : cotes lues en centimètres, soit '.self::format(self::round($w)).' × '.self::format(self::round($h)).' m.';
+            }
             if (isset(MaterialLibrary::OPENING_COUNTS[$kind])) {
                 $openingCounts[MaterialLibrary::OPENING_COUNTS[$kind]] += $times;
                 if ($kind === 'chimney') {
-                    $chimneyFlashing += 2 * (self::number($opening['w'] ?? 0) + self::number($opening['h'] ?? 0)) * $times;
+                    $chimneyFlashing += 2 * ($w + $h) * $times;
                 }
             }
-            $area = self::number($opening['w'] ?? 0) * self::number($opening['h'] ?? 0) * $times;
+            $area = $w * $h * $times;
             if ($area <= 0) {
                 continue;
             }
@@ -176,6 +187,12 @@ class MeasurementCalculator
             }
             $surfaces[$target]['openings'] = self::round($surfaces[$target]['openings'] + $area);
             $surfaces[$target]['area'] = self::round(max(0, $surfaces[$target]['gross'] - $surfaces[$target]['openings']));
+        }
+        // Ouvertures aussi grandes que la surface : elle compterait 0 m² sans rien dire.
+        foreach ($surfaces as $s) {
+            if ($s['gross'] > 0 && $s['openings'] >= $s['gross']) {
+                $problems[] = 'Surface '.$s['number'].' : les ouvertures ('.self::format($s['openings']).' m²) couvrent toute la surface ('.self::format($s['gross']).' m²), qui compte donc 0 m² : vérifiez leurs cotes, en mètres.';
+            }
         }
 
         $bySurface = array_fill_keys(array_keys(MaterialLibrary::SURFACE_TYPES), 0.0);
@@ -383,7 +400,7 @@ class MeasurementCalculator
         }
 
         // Alertes : couverture sous sa pente minimale (réglages), dépose de fibrociment (amiante).
-        $warnings = [];
+        $warnings = $openingNotes;
         $coverings = $this->library->coverings();
         foreach ($choices as $choice) {
             $m = $library[$choice['key']];

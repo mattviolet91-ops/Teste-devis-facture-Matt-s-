@@ -230,6 +230,23 @@ class MeasurementCustomTest extends TestCase
         $this->assertSame([(float) MaterialLibrary::DEFAULTS['ecran']['per'], (float) MaterialLibrary::DEFAULTS['demoussant']['coverage']], [(float) $all['ecran']['per'], (float) $all['demoussant']['coverage']]);
     }
 
+    public function test_roof_windows_typed_in_centimetres_no_longer_wipe_out_the_roof(): void
+    {
+        // Cas réel : 4 fenêtres de toit tapées 78 × 98 (cm). Lues en mètres, elles couvraient tout le toit : 0 partout.
+        $velux = ['kind' => 'roof_window', 'label' => 'Velux', 'w' => '78', 'h' => '98', 'count' => '4', 'surface' => '1'];
+        $measurement = $this->store(['openings' => [$velux], 'materials' => ['tuile_meca_gm' => ['key' => 'tuile_meca_gm', 'on' => '1'], 'ecran' => ['key' => 'ecran', 'on' => '1'], 'liteaux' => ['key' => 'liteaux', 'on' => '1']]]);
+        $result = app(MeasurementCalculator::class)->calculate($measurement->data);
+        $this->assertSame(3.06, (float) $result['surfaces'][0]['openings'], '4 × 0,78 × 0,98 m déduits, pas 4 × 78 × 98 m.');
+        foreach (['tuile_meca_gm', 'ecran', 'liteaux'] as $key) {
+            $this->assertGreaterThan(100, $this->find($result, $key)['quantity'], "$key n'est plus à 0.");
+        }
+        $this->get(route('measurements.show', $measurement))->assertSee('Ouverture 1 (« Velux ») : cotes lues en centimètres, soit 0,78 × 0,98 m.');
+
+        // Cotes en millimètres : l'ouverture couvre tout le pan ; c'est dit en rouge au lieu d'un 0 muet.
+        $huge = $this->store(['openings' => [['w' => '780', 'h' => '980', 'count' => '4', 'surface' => '1']], 'materials' => ['ecran' => ['key' => 'ecran', 'on' => '1']]]);
+        $this->get(route('measurements.show', $huge))->assertSee('Surface 1 : les ouvertures (305,76 m²) couvrent toute la surface')->assertSee('vérifiez leurs cotes, en mètres.');
+    }
+
     public function test_my_materials_are_not_saved_without_their_quantity(): void
     {
         // Nouveau matériau sans quantité : pas enregistré, le reste l'est, la saisie revient pour la compléter.
