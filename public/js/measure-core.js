@@ -93,6 +93,13 @@
   function countOf(value) { return Math.max(1, trunc(number(value === undefined ? 1 : value))); }
 
   var SHAPES = ['rect', 'trapeze', 'triangle', 'gable'];
+  // Cotes A et H de chaque forme de surface, pour dire laquelle manque (comme le serveur).
+  var DIMENSIONS = {
+    rect: ['la longueur (A)', 'la largeur (H)'],
+    trapeze: ['la grande base (A)', 'la hauteur (H)'],
+    triangle: ['la base (A)', 'la hauteur (H)'],
+    gable: ['la largeur (A)', 'la hauteur à l\'égout (H)']
+  };
 
   function surface(s, num, problems, types) {
     var type = has(types, s.type) ? s.type : 'other';
@@ -107,6 +114,10 @@
     else { area = a * h; }
     if (shape === 'gable' && top < h) {
       problems.push('Surface ' + num + ' : la hauteur au faîtage est plus petite que la hauteur à l\'égout.');
+    }
+    // Cote oubliée : la surface compterait 0 m² sans rien dire (et ses matériaux 0).
+    if (area <= 0 && (a > 0 || h > 0 || (shape === 'trapeze' && b > 0))) {
+      problems.push('Surface ' + num + ' : indiquez aussi ' + DIMENSIONS[shape][h <= 0 ? 1 : 0] + ', sinon cette surface compte 0 m².');
     }
 
     var factor = 1, angle = null;

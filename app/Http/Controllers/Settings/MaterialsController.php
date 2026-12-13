@@ -28,6 +28,8 @@ class MaterialsController extends Controller
             'materials' => array_filter($all, fn ($m) => ! $m['custom']),
             // Vos matériaux (les supprimés restent seulement pour les anciens métrés).
             'custom' => array_filter($all, fn ($m) => $m['custom'] && ! $m['deleted']),
+            // Enregistrés sans leur quantité (avant le contrôle) : ce qu'il manque, d'après ce qui est enregistré.
+            'incomplete' => array_filter(array_map(fn ($d) => MaterialLibrary::customMissing((array) $d), $library->custom())),
             'removal' => $library->removal(),
             'difficulty' => $library->difficulty(),
             'suppliers' => array_values((array) $settings->get('metre.suppliers', [])),
@@ -80,6 +82,7 @@ class MaterialsController extends Controller
         $definitions = $library->custom();
         $next = 1 + max([0, ...array_map(fn ($k) => (int) substr((string) $k, 6), array_keys($definitions))]);
         $added = null;
+        $incomplete = [];
         foreach ((array) $request->input('custom', []) as $key => $row) {
             $key = (string) $key;
             if (! is_array($row) || ($key !== 'new' && ! isset($definitions[$key]))) {
@@ -89,15 +92,34 @@ class MaterialsController extends Controller
                 if (trim((string) ($row['name'] ?? '')) === '') {
                     continue;
                 }
-                $key = 'perso_'.$next++;
                 $row['enabled'] = '1';
-                $added = $key;
+                $definition = self::customDefinition($row, $catalogIds, null);
             } elseif (! empty($row['delete'])) {
                 $definitions[$key] = ['deleted' => true, 'enabled' => false] + $definitions[$key];
 
                 continue;
+            } else {
+                $previous = $definitions[$key];
+                $definition = self::customDefinition($row, $catalogIds, $previous['name'] ?? null);
+                // Valeur de calcul effacée sans changer de calcul : l'ancienne reste (jamais 0 sans le vouloir).
+                if (($previous['rule'] ?? null) === $definition['rule']) {
+                    foreach (['per', 'coverage', 'pureau', 'width'] as $field) {
+                        $definition[$field] ??= $previous[$field] ?? null;
+                    }
+                }
             }
-            $definitions[$key] = self::customDefinition($row, $catalogIds, $definitions[$key]['name'] ?? null);
+            // Sans sa quantité, le matériau compterait 0 dans chaque métré : pas enregistré (le reste l'est),
+            // et le formulaire le garde pour le compléter.
+            if ($missing = MaterialLibrary::customMissing($definition)) {
+                $incomplete["custom.$key"] = '« '.$definition['name'].' » n\'est pas enregistré : indiquez '.$missing.', sinon le métré compte 1 par défaut.';
+
+                continue;
+            }
+            if ($key === 'new') {
+                $key = 'perso_'.$next++;
+                $added = $key;
+            }
+            $definitions[$key] = $definition;
         }
 
         $removal = [];
@@ -121,7 +143,13 @@ class MaterialsController extends Controller
         $settings->set(['metre.materials' => $values, 'metre.removal' => $removal, 'metre.difficulty' => $difficulty, 'metre.suppliers' => $suppliers, MaterialLibrary::CUSTOM_SETTING => $definitions]);
         ActivityLogger::log('settings.materials', 'Matériaux du métré modifiés');
 
-        return back()->with('status', 'Matériaux enregistrés.'.($added ? ' « '.$definitions[$added]['name'].' » est ajouté à vos matériaux : il est proposé dans le métré.' : ''));
+        $status = 'Matériaux enregistrés.'.($added ? ' « '.$definitions[$added]['name'].' » est ajouté à vos matériaux : il est proposé dans le métré.' : '');
+        if ($incomplete) {
+            // Le reste est enregistré ; le matériau incomplet reste dans le formulaire, à compléter.
+            return redirect()->to(route('settings.materials').'#mes-materiaux')->with('status', $status)->withErrors($incomplete)->withInput();
+        }
+
+        return back()->with('status', $status);
     }
 
     /**

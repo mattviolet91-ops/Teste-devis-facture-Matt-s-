@@ -21,6 +21,7 @@
         'library' => $showCosts ? $calcConfig['library'] : array_map(fn ($m) => array_merge($m, ['cost' => null]), $calcConfig['library']),
         'surfaceTotals' => MaterialLibrary::SURFACE_TOTALS,
         'showCosts' => $showCosts,
+        'tax' => MaterialLibrary::priceTax(),
         'catalog' => (object) $catalog->mapWithKeys(fn ($item) => [$item->id => ['name' => $item->name, 'unit' => $item->unit, 'price' => $item->unit_price]])->all(),
     ]);
     $chosenDifficulty = (array) ($data['difficulty'] ?? []);

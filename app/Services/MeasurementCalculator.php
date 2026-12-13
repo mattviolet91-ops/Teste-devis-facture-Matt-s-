@@ -19,6 +19,14 @@ class MeasurementCalculator
     /** Tuiles dont les tuiles de rive existent en gauche et en droite. */
     private const SIDED_TILES = ['tuile_meca_gm', 'tuile_meca_pm'];
 
+    /** Cotes A et H de chaque forme de surface, pour dire laquelle manque. */
+    private const DIMENSIONS = [
+        'rect' => ['la longueur (A)', 'la largeur (H)'],
+        'trapeze' => ['la grande base (A)', 'la hauteur (H)'],
+        'triangle' => ['la base (A)', 'la hauteur (H)'],
+        'gable' => ['la largeur (A)', 'la hauteur à l\'égout (H)'],
+    ];
+
     public function __construct(private MaterialLibrary $library) {}
 
     /**
@@ -548,6 +556,10 @@ class MeasurementCalculator
         };
         if ($shape === 'gable' && $top < $h) {
             $problems[] = "Surface $number : la hauteur au faîtage est plus petite que la hauteur à l'égout.";
+        }
+        // Cote oubliée : la surface compterait 0 m² sans rien dire (et ses matériaux 0).
+        if ($area <= 0 && ($a > 0 || $h > 0 || ($shape === 'trapeze' && $b > 0))) {
+            $problems[] = "Surface $number : indiquez aussi ".self::DIMENSIONS[$shape][$h <= 0 ? 1 : 0].', sinon cette surface compte 0 m².';
         }
 
         $factor = 1.0;

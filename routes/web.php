@@ -340,7 +340,6 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/signature', [DocumentSignatureController::class, 'request'])->name('request');
         Route::delete('/signature', [DocumentSignatureController::class, 'cancel'])->name('cancel');
         Route::post('/signature/email', [DocumentSignatureController::class, 'email'])->middleware('throttle:10,1')->name('email');
-        Route::get('/signature/trace', [DocumentSignatureController::class, 'signature'])->name('image');
         Route::get('/signer-sur-place', [DocumentSignatureController::class, 'onSite'])->name('on-site');
         Route::post('/signer-sur-place', [DocumentSignatureController::class, 'signOnSite'])->middleware('throttle:10,1')->name('on-site.store');
     });

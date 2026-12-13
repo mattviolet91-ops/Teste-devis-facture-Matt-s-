@@ -49,6 +49,8 @@
   var Core = window.MeasureCore;
   if (!form || !Core) { return; }
   var config = JSON.parse(document.getElementById('measure-config').textContent);
+  // Franchise de TVA : prix TTC ; entreprise assujettie : HT (comme les pages du serveur).
+  var TAX = ' ' + (config.tax || 'HT');
   var resultBox = form.querySelector('[data-measure-result]');
   var statusBox = form.querySelector('[data-measure-status]');
   var counter = 1000;
@@ -231,17 +233,17 @@
         var item = config.catalog[s.catalog_item_id];
         var amount = Math.round(s.quantity * item.price);
         if (s.option) { anyOption = true; } else { sum += amount; }
-        statItem(slist, item.name, money(amount) + ' HT',
+        statItem(slist, item.name, money(amount) + TAX,
           s.basis_label + ' : ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + (s.hours > 0 ? ' · ' + Core.format(s.hours) + ' h' : ''),
           null, s.option ? badge('option', 'badge-info') : null);
       });
       // Chantier difficile : plus-value sur la main d'œuvre, au même pourcentage que le temps.
       if (result.time.extra > 0 && sum > 0) {
         var plus = Math.round(sum * result.time.extra / 100);
-        statItem(slist, 'Plus-value pour difficulté (+' + Core.format(result.time.extra, 1) + ' %)', money(plus) + ' HT', result.time.extra_labels.join(', '));
+        statItem(slist, 'Plus-value pour difficulté (+' + Core.format(result.time.extra, 1) + ' %)', money(plus) + TAX, result.time.extra_labels.join(', '));
         sum += plus;
       }
-      statItem(slist, 'Total des prestations' + (anyOption ? ' (hors options)' : ''), money(sum) + ' HT');
+      statItem(slist, 'Total des prestations' + (anyOption ? ' (hors options)' : ''), money(sum) + TAX);
       box.appendChild(slist);
     }
 
@@ -269,8 +271,8 @@
         var packs = packText(m);
         statItem(mlist, m.name, Core.format(m.quantity) + ' ' + m.unit, m.detail, [
           packs ? ['soit ' + packs] : null,
-          config.showCosts && m.cost !== null ? ['achat ' + money(m.cost) + ' HT', 'small muted'] : null,
-          m.free && price !== null ? ['vente ' + money(price) + ' HT', 'small muted'] : null
+          config.showCosts && m.cost !== null ? ['achat ' + money(m.cost) + TAX, 'small muted'] : null,
+          m.free && price !== null ? ['vente ' + money(price) + TAX, 'small muted'] : null
         ], m.option ? badge('option', 'badge-info') : (m.manual && !m.free ? badge('saisie') : null));
       });
       box.appendChild(mlist);
@@ -282,10 +284,10 @@
       title.appendChild(badge('vous seul'));
       box.appendChild(title);
       var clist = el('ul', 'stat-list');
-      if (buy > 0) { statItem(clist, 'Achat des matériaux (hors options)', money(buy) + ' HT'); }
-      if (sell > 0) { statItem(clist, 'Vente des fournitures (prix de la bibliothèque)', money(sell) + ' HT'); }
+      if (buy > 0) { statItem(clist, 'Achat des matériaux (hors options)', money(buy) + TAX); }
+      if (sell > 0) { statItem(clist, 'Vente des fournitures (prix de la bibliothèque)', money(sell) + TAX); }
       if (pairs > 0) {
-        statItem(clist, 'Marge sur les fournitures', money(gain) + ' HT' + (gainBase > 0 ? ' (' + Core.format(gain / gainBase * 100, 0) + ' %)' : ''), 'matériaux ayant un prix d\'achat et un prix de vente');
+        statItem(clist, 'Marge sur les fournitures', money(gain) + TAX + (gainBase > 0 ? ' (' + Core.format(gain / gainBase * 100, 0) + ' %)' : ''), 'matériaux ayant un prix d\'achat et un prix de vente');
       }
       box.appendChild(clist);
     }
@@ -311,7 +313,7 @@
       var item = s && s.catalog_item_id ? config.catalog[s.catalog_item_id] : null;
       if (!info) { return; }
       info.textContent = item
-        ? '= ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + ' = ' + money(Math.round(s.quantity * item.price)) + ' HT'
+        ? '= ' + Core.format(s.quantity) + ' ' + (item.unit || '') + ' × ' + money(item.price) + ' = ' + money(Math.round(s.quantity * item.price)) + TAX
           + (s.hours > 0 ? ' · ' + Core.format(s.hours) + ' h' : '') + (s.option ? ' (option)' : '')
         : '';
     });
@@ -858,7 +860,8 @@
     document.querySelectorAll('[data-slope-measure]').forEach(function (b) { b.hidden = !canMeasure; });
   }
   if (meter) {
-    var slopeTarget = null, slopeUnit = null, samples = [], held = false, current = null, listening = false, sensorTimer = null;
+    // sensorOn : capteur écouté (nom distinct de « listening », la dictée, dans la même fonction).
+    var slopeTarget = null, slopeUnit = null, samples = [], held = false, current = null, sensorOn = false, sensorTimer = null;
     var degBox = meter.querySelector('[data-slope-deg]'), pctBox = meter.querySelector('[data-slope-pct]');
     var needle = meter.querySelector('[data-slope-needle]'), slopeStatus = meter.querySelector('[data-slope-status]');
     var holdButton = meter.querySelector('[data-slope-hold]'), useButton = meter.querySelector('[data-slope-use]');
@@ -885,7 +888,7 @@
     };
     var stopMeter = function () {
       window.removeEventListener('deviceorientation', onOrientation);
-      listening = false;
+      sensorOn = false;
       clearTimeout(sensorTimer);
     };
     var startMeter = function () {
@@ -896,7 +899,7 @@
       holdButton.textContent = 'Figer';
       tell('Mesure en cours…');
       var listen = function () {
-        if (!listening) { window.addEventListener('deviceorientation', onOrientation); listening = true; }
+        if (!sensorOn) { window.addEventListener('deviceorientation', onOrientation); sensorOn = true; }
         sensorTimer = setTimeout(function () { tell('Aucun capteur d\'inclinaison ne répond sur cet appareil : saisissez la pente à la main.'); }, 3000);
       };
       var Orientation = window.DeviceOrientationEvent;

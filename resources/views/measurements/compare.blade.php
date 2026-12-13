@@ -5,6 +5,7 @@
     use App\Support\MaterialLibrary;
     use App\Support\Money;
     $isAdmin = (bool) auth()->user()->isAdmin();
+    $tax = MaterialLibrary::priceTax();
     $ra = $a['result'];
     $rb = $b ? $b['result'] : null;
     $qty = fn ($v, string $unit) => $v > 0 ? Calc::format($v).' '.$unit : '—';
@@ -53,7 +54,7 @@
 
     @if ($rb)
         <div class="card compare-summary">
-            <div class="card-head"><h2>Prix estimé HT</h2></div>
+            <div class="card-head"><h2>Prix estimé {{ $tax }}</h2></div>
             <ul class="stat-list">
                 <li><span><span class="compare-letter">A</span> {{ $measurement->title }}</span><strong>{{ Money::format($a['price']) }}</strong></li>
                 <li><span><span class="compare-letter">B</span> {{ $other->title }}</span><strong>{{ Money::format($b['price']) }}</strong></li>
@@ -92,9 +93,9 @@
                     @endif
 
                     <tr class="group"><th colspan="3" scope="rowgroup">Prix, temps et déchets</th></tr>
-                    <tr><th scope="row">Prestations HT</th><td class="num">{{ Money::format($a['services']) }}</td><td class="num">{{ Money::format($b['services']) }}</td></tr>
-                    <tr><th scope="row">Fournitures HT</th><td class="num">{{ Money::format($a['selling']) }}</td><td class="num">{{ Money::format($b['selling']) }}</td></tr>
-                    <tr class="total-row"><th scope="row">Prix estimé HT</th><td class="num"><strong>{{ Money::format($a['price']) }}</strong></td><td class="num"><strong>{{ Money::format($b['price']) }}</strong></td></tr>
+                    <tr><th scope="row">Prestations {{ $tax }}</th><td class="num">{{ Money::format($a['services']) }}</td><td class="num">{{ Money::format($b['services']) }}</td></tr>
+                    <tr><th scope="row">Fournitures {{ $tax }}</th><td class="num">{{ Money::format($a['selling']) }}</td><td class="num">{{ Money::format($b['selling']) }}</td></tr>
+                    <tr class="total-row"><th scope="row">Prix estimé {{ $tax }}</th><td class="num"><strong>{{ Money::format($a['price']) }}</strong></td><td class="num"><strong>{{ Money::format($b['price']) }}</strong></td></tr>
                     <tr><th scope="row">Temps de travail</th><td class="num">{{ $ra['time']['hours'] > 0 ? Calc::format($ra['time']['hours']).' h · '.Calc::format($ra['time']['days'], 1).' j' : '—' }}</td><td class="num">{{ $rb['time']['hours'] > 0 ? Calc::format($rb['time']['hours']).' h · '.Calc::format($rb['time']['days'], 1).' j' : '—' }}</td></tr>
                     <tr><th scope="row">Déchets de dépose</th><td class="num">{{ $ra['removal'] ? '≈ '.Calc::format($ra['removal']['weight'] / 1000, 1).' t' : '—' }}</td><td class="num">{{ $rb['removal'] ? '≈ '.Calc::format($rb['removal']['weight'] / 1000, 1).' t' : '—' }}</td></tr>
                     @if ($isAdmin && ($cost($ra) > 0 || $cost($rb) > 0))

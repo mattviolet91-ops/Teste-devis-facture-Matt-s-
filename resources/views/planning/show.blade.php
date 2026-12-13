@@ -138,7 +138,9 @@
                 <a class="btn" href="{{ route('quotes.create', ['client' => $client->id]) }}"><x-icon name="file" /> Faire le devis</a>
             @endif
             @if ($intervention->report)
-                <a class="btn btn-secondary" href="{{ route('reports.show', $intervention->report) }}"><x-icon name="note" /> Rapport d'intervention</a>
+                @if (auth()->user()->canSee($intervention->report))
+                    <a class="btn btn-secondary" href="{{ route('reports.show', $intervention->report) }}"><x-icon name="note" /> Rapport d'intervention</a>
+                @endif
             @else
                 <a class="btn btn-secondary" href="{{ route('reports.create', ['intervention' => $intervention->id]) }}"><x-icon name="note" /> Faire le rapport d'intervention</a>
             @endif

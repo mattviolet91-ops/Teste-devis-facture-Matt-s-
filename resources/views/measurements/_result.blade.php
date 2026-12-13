@@ -6,6 +6,8 @@
     use App\Support\MeasurementQuote;
     use App\Support\Money;
     $showCosts = $showCosts ?? (bool) auth()->user()?->isAdmin();
+    // Franchise de TVA : prix TTC ; entreprise assujettie : HT.
+    $tax = MaterialLibrary::priceTax();
     $surfaceTotals = array_filter($result['by_surface']);
     $lengthTotals = array_filter($result['by_length']);
     $countTotals = array_filter($result['counts'] ?? []);
@@ -89,13 +91,13 @@
         @foreach ($services as $s)
             <li>
                 <span>{{ $s['item']->name }}@if ($s['option']) <span class="badge badge-info">option</span>@endif<br><span class="muted small">{{ $s['basis_label'] }} : {{ Calc::format($s['quantity']) }} {{ $s['item']->unit }} × {{ Money::format($s['item']->unit_price) }}@if ($s['hours'] > 0) · {{ Calc::format($s['hours']) }} h @endif</span></span>
-                <strong>{{ Money::format($amount($s)) }} HT</strong>
+                <strong>{{ Money::format($amount($s)) }} {{ $tax }}</strong>
             </li>
         @endforeach
         @if ($plusValue > 0)
-            <li><span>Plus-value pour difficulté (+{{ Calc::format($time['extra'], 1) }} %)<br><span class="muted small">{{ implode(', ', $time['extra_labels']) }}</span></span><strong>{{ Money::format($plusValue) }} HT</strong></li>
+            <li><span>Plus-value pour difficulté (+{{ Calc::format($time['extra'], 1) }} %)<br><span class="muted small">{{ implode(', ', $time['extra_labels']) }}</span></span><strong>{{ Money::format($plusValue) }} {{ $tax }}</strong></li>
         @endif
-        <li><span>Total des prestations{{ $services->contains('option', true) ? ' (hors options)' : '' }}</span><strong>{{ Money::format($servicesFirm + $plusValue) }} HT</strong></li>
+        <li><span>Total des prestations{{ $services->contains('option', true) ? ' (hors options)' : '' }}</span><strong>{{ Money::format($servicesFirm + $plusValue) }} {{ $tax }}</strong></li>
     </ul>
 @endif
 
@@ -117,8 +119,8 @@
                 <strong>
                     {{ Calc::format($m['quantity']) }} {{ $m['unit'] }}
                     @if ($packs !== null)<br><span class="small">soit {{ $packs }}</span>@endif
-                    @if ($showCosts && $m['cost'] !== null)<br><span class="small muted">achat {{ Money::format($m['cost']) }} HT</span>@endif
-                    @if (! empty($m['free']) && $m['selling'] !== null)<br><span class="small muted">vente {{ Money::format($m['selling']) }} HT</span>@endif
+                    @if ($showCosts && $m['cost'] !== null)<br><span class="small muted">achat {{ Money::format($m['cost']) }} {{ $tax }}</span>@endif
+                    @if (! empty($m['free']) && $m['selling'] !== null)<br><span class="small muted">vente {{ Money::format($m['selling']) }} {{ $tax }}</span>@endif
                 </strong>
             </li>
         @endforeach
@@ -131,10 +133,10 @@
 @if ($showCosts && ($buy > 0 || $sell > 0))
     <h3 class="measure-subtitle">Achat et marge des fournitures <span class="badge">vous seul</span></h3>
     <ul class="stat-list">
-        @if ($buy > 0)<li><span>Achat des matériaux (hors options)</span><strong>{{ Money::format($buy) }} HT</strong></li>@endif
-        @if ($sell > 0)<li><span>Vente des fournitures (prix de la bibliothèque)</span><strong>{{ Money::format($sell) }} HT</strong></li>@endif
+        @if ($buy > 0)<li><span>Achat des matériaux (hors options)</span><strong>{{ Money::format($buy) }} {{ $tax }}</strong></li>@endif
+        @if ($sell > 0)<li><span>Vente des fournitures (prix de la bibliothèque)</span><strong>{{ Money::format($sell) }} {{ $tax }}</strong></li>@endif
         @if ($pairs->isNotEmpty())
-            <li><span>Marge sur les fournitures<br><span class="muted small">matériaux ayant un prix d'achat et un prix de vente</span></span><strong>{{ Money::format($gain) }} HT{{ $gainBase > 0 ? ' ('.Calc::format($gain / $gainBase * 100, 0).' %)' : '' }}</strong></li>
+            <li><span>Marge sur les fournitures<br><span class="muted small">matériaux ayant un prix d'achat et un prix de vente</span></span><strong>{{ Money::format($gain) }} {{ $tax }}{{ $gainBase > 0 ? ' ('.Calc::format($gain / $gainBase * 100, 0).' %)' : '' }}</strong></li>
         @endif
     </ul>
 @endif

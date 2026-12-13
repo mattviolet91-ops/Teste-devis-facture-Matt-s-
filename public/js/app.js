@@ -204,10 +204,22 @@
       try { window.localStorage.setItem(key, fold.open ? '1' : '0'); } catch (e) { /* rien */ }
     });
   });
+  // Lien vers une partie repliée (ex. #documents, « Frais » → #ajouter) : elle s'ouvre, avec les parties
+  // qui l'entourent ; si elle était fermée, son premier champ est prêt.
   function openTarget() {
-    var target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
-    var fold = target && target.closest('details');
-    while (fold) { fold.open = true; fold = fold.parentElement && fold.parentElement.closest('details'); }
+    if (!location.hash || location.hash.length < 2) { return; }
+    var id = location.hash.slice(1);
+    try { id = decodeURIComponent(id); } catch (e) { /* adresse mal formée : telle quelle */ }
+    var target = document.getElementById(id);
+    if (!target) { return; }
+    var details = target.tagName === 'DETAILS' ? target : target.closest('details');
+    var wasClosed = !!(details && !details.open);
+    for (var fold = details; fold; fold = fold.parentElement && fold.parentElement.closest('details')) { fold.open = true; }
+    if (wasClosed) {
+      var field = details.querySelector('input:not([type=hidden]), select, textarea');
+      if (field) { setTimeout(function () { field.focus({ preventScroll: true }); }, 50); }
+    }
+    target.scrollIntoView({ block: 'start' });
   }
   openTarget();
   window.addEventListener('hashchange', openTarget);
@@ -429,21 +441,6 @@
       if (row.classList.contains('is-open')) { event.preventDefault(); closeSwipe(row); }
     });
   });
-  // Lien vers une partie repliée (ex. « Frais » → #ajouter) : elle s'ouvre et le premier champ est prêt.
-  function openTarget() {
-    if (!location.hash || location.hash.length < 2) { return; }
-    var target = document.getElementById(location.hash.slice(1));
-    if (!target) { return; }
-    var details = target.tagName === 'DETAILS' ? target : target.closest('details');
-    if (details && !details.open) {
-      details.open = true;
-      var field = details.querySelector('input:not([type=hidden]), select, textarea');
-      if (field) { setTimeout(function () { field.focus({ preventScroll: true }); }, 50); }
-    }
-    target.scrollIntoView({ block: 'start' });
-  }
-  window.addEventListener('hashchange', openTarget);
-  openTarget();
 
   // Onglets qui défilent (réglages) : l'onglet ouvert est visible, même au bout de la rangée.
   // (après le chargement des polices : avant, les largeurs ne sont pas encore les bonnes).

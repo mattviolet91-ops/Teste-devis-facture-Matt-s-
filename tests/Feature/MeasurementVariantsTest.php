@@ -119,7 +119,7 @@ class MeasurementVariantsTest extends TestCase
             ->assertSee(route('measurements.compare', [$steel, 'avec' => $tiles->id]), false);
 
         $this->get(route('measurements.compare', [$tiles, 'avec' => $steel->id]))->assertOk()
-            ->assertSee('Prix estimé HT')->assertSee('Toiture Bernard (tuiles)')->assertSee('Toiture Bernard (bac acier)')
+            ->assertSee('Prix estimé TTC')->assertSee('Toiture Bernard (tuiles)')->assertSee('Toiture Bernard (bac acier)')
             ->assertSee('Démoussant')->assertSee('Bac acier (plaques sur mesure)')
             ->assertSee(Money::format(80000), false)->assertSee(Money::format(104000), false)->assertSee('B coûte plus cher')->assertSee('+ '.Money::format(24000), false)
             ->assertSee('Faire les propositions au client');
@@ -156,7 +156,7 @@ class MeasurementVariantsTest extends TestCase
         $commercial = User::factory()->create(['role' => 'commercial']);
         $this->actingAs($commercial)->post(route('measurements.store'), $this->form(['title' => 'Le mien']));
         $his = Measurement::query()->latest('id')->firstOrFail();
-        $this->get(route('measurements.compare', [$his, 'avec' => $mine->id]))->assertOk()->assertDontSee('Toiture Bernard (tuiles)')->assertDontSee('Prix estimé HT');
+        $this->get(route('measurements.compare', [$his, 'avec' => $mine->id]))->assertOk()->assertDontSee('Toiture Bernard (tuiles)')->assertDontSee('Prix estimé TTC');
         $this->post(route('measurements.quote.variants', $his), ['other' => $mine->id])->assertSessionHasErrors('other');
         $this->get(route('measurements.compare', [$mine, 'avec' => $his->id]))->assertForbidden();
     }

@@ -160,9 +160,9 @@
     @endif
 
     @php
-        // Certificats : réservés au gérant.
+        // Certificats : réservés au gérant ; un commercial ne voit que les rapports qu'il a faits.
         $isManager = auth()->user()->isAdmin();
-        $reports = $client->reports->filter(fn ($r) => $isManager || ! $r->isManagerOnly());
+        $reports = $client->reports->filter(fn ($r) => $isManager || (! $r->isManagerOnly() && auth()->user()->canSee($r)));
     @endphp
     <div class="card" id="rapports">
         <div class="card-head"><h2><x-icon name="note" class="card-title-icon" /> Rapports et certificats</h2><button class="btn btn-secondary btn-sm" type="button" data-open-sheet="report-dialog"><x-icon name="plus" /> Nouveau</button></div>

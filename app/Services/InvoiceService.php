@@ -283,12 +283,6 @@ class InvoiceService
         }
     }
 
-    /** Montant déjà facturé sur un devis (factures envoyées non annulées, hors brouillons). */
-    public function invoicedAmount(Quote $quote): int
-    {
-        return (int) $quote->invoices()->whereIn('status', Invoice::ISSUED)->sum('total_ttc');
-    }
-
     /**
      * Lignes d'un acompte ou d'une situation : le pourcentage de la base HT du
      * devis, taux de TVA par taux de TVA (remise globale comprise).

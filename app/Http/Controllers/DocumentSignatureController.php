@@ -18,7 +18,6 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use InvalidArgumentException;
-use Symfony\Component\HttpFoundation\Response;
 
 /** Faire signer un document : sur place (téléphone tendu au client) ou par un lien envoyé au client. */
 class DocumentSignatureController extends Controller
@@ -202,15 +201,6 @@ class DocumentSignatureController extends Controller
         }
 
         return redirect()->to($this->back($attachment))->with('status', "« {$attachment->name} » signé sur place par ".trim($data['name']).'.');
-    }
-
-    /** Image du tracé de signature (preuve). */
-    public function signature(Request $request, Attachment $attachment): Response
-    {
-        $this->authorizeAccess($request, $attachment);
-        abort_unless($attachment->signature_path && Storage::disk('local')->exists($attachment->signature_path), 404);
-
-        return Storage::disk('local')->response($attachment->signature_path, null, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, no-store']);
     }
 
     /** @return array{name: string, signature: string} */

@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Intervention;
 use App\Models\Invoice;
 use App\Models\Quote;
+use App\Models\Report;
 use App\Models\User;
 use App\Services\PushService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -147,5 +148,32 @@ class CommercialScopeTest extends TestCase
         $this->artisan('app:planning-notifications --bientot')->assertSuccessful();
         // Déjà envoyé : pas une seconde fois.
         $this->artisan('app:planning-notifications --bientot')->assertSuccessful();
+    }
+
+    public function test_commercial_only_sees_his_own_reports(): void
+    {
+        $write = function (User $user, string $title): Report {
+            $this->actingAs($user)->post(route('reports.store'), ['client_id' => $this->client->id, 'title' => $title,
+                'visit_date' => '2026-11-16', 'findings' => 'Constat sur place.'])->assertSessionHasNoErrors();
+
+            return Report::query()->latest('id')->firstOrFail();
+        };
+        $theirs = $write($this->manager, 'Rapport du gérant');
+        $mine = $write($this->seller, 'Rapport du commercial');
+        $this->assertSame([$this->manager->id, $this->seller->id], [$theirs->created_by, $mine->created_by]);
+
+        // Commercial : le sien seulement, même par l'adresse directe.
+        $this->actingAs($this->seller);
+        $this->get(route('reports.show', $mine))->assertOk();
+        $this->get(route('reports.show', $theirs))->assertForbidden();
+        $this->get(route('reports.edit', $theirs))->assertForbidden();
+        $this->get(route('reports.pdf', $theirs))->assertForbidden();
+        // Fiche client : pas de lien vers le rapport du gérant (l'historique garde seulement la trace de l'événement).
+        $this->get(route('clients.show', $this->client))->assertSee(route('reports.show', $mine))->assertDontSee(route('reports.show', $theirs));
+
+        // Gérant : tout.
+        $this->actingAs($this->manager);
+        $this->get(route('reports.show', $mine))->assertOk();
+        $this->get(route('clients.show', $this->client))->assertSee(route('reports.show', $mine))->assertSee(route('reports.show', $theirs));
     }
 }

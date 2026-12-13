@@ -7,6 +7,7 @@ use App\Models\Intervention;
 use App\Models\Invoice;
 use App\Models\Measurement;
 use App\Models\Quote;
+use App\Models\Report;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Droits selon le compte :
  * - gérant (admin) : tout ;
- * - commercial : prospects, clients, demandes, son agenda, ses devis et ses factures, photos —
+ * - commercial : prospects, clients, demandes, son agenda, ses devis, ses factures et ses rapports, photos —
  *   jamais les paiements, le chiffre d'affaires, les avoirs ni les réglages de l'entreprise ;
  * - compte désactivé (disabled_at) : déconnecté.
  */
@@ -52,11 +53,11 @@ class RestrictByRole
             abort(403, 'Cette page est réservée au gérant.');
         }
 
-        // Commercial : seulement ses devis, ses factures et son agenda (adresse ouverte directement comprise).
+        // Commercial : seulement ses devis, ses factures, ses rapports et son agenda (adresse ouverte directement comprise).
         if ($user->role === 'commercial') {
             foreach ((array) $request->route()?->parameters() as $value) {
                 $item = match (true) {
-                    $value instanceof Quote, $value instanceof Invoice, $value instanceof Intervention, $value instanceof Measurement => $value,
+                    $value instanceof Quote, $value instanceof Invoice, $value instanceof Intervention, $value instanceof Measurement, $value instanceof Report => $value,
                     $value instanceof Attachment => $value->quote ?? $value->invoice,
                     default => null,
                 };

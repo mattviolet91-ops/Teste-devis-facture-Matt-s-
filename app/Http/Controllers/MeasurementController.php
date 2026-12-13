@@ -558,10 +558,10 @@ class MeasurementController extends Controller
         foreach ($result['materials'] as $m) {
             $lines[] = '- '.$m['name'].($m['option'] ? ' (option)' : '').' : '.MeasurementCalculator::format($m['quantity']).' '.$m['unit']
                 .(($packs = MeasurementQuote::packText($m)) !== null ? ' ('.$packs.')' : '').' — '.$m['detail']
-                .($m['cost'] ? ' — achat '.Money::format($m['cost']).' HT' : '');
+                .($m['cost'] ? ' — achat '.Money::format($m['cost']).' '.MaterialLibrary::priceTax() : '');
         }
         if ($result['cost'] > 0) {
-            $lines[] = 'Coût d\'achat des matériaux (hors options) : '.Money::format($result['cost']).' HT';
+            $lines[] = 'Coût d\'achat des matériaux (hors options) : '.Money::format($result['cost']).' '.MaterialLibrary::priceTax();
         }
         if ($result['time']['hours'] > 0) {
             $lines[] = 'Temps estimé : '.MeasurementCalculator::format($result['time']['hours']).' h ('.$this->duration($result['time']).')';

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\MeasurementCalculator;
 use App\Services\Settings;
 use App\Support\MaterialLibrary;
+use App\Support\Money;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -182,7 +183,7 @@ class MeasurementCustomTest extends TestCase
 
     public function test_tiles_are_bought_by_the_pallet_with_the_rest_at_the_unit_price(): void
     {
-        $this->get(route('settings.materials'))->assertOk()->assertSee('Tuiles par palette')->assertSee('Prix de la palette HT (€)')->assertSee('Ardoises par palette');
+        $this->get(route('settings.materials'))->assertOk()->assertSee('Tuiles par palette')->assertSee('Prix de la palette TTC (€)')->assertSee('Ardoises par palette');
         $this->put(route('settings.materials'), ['materials' => [
             'tuile_meca_gm' => ['enabled' => '1', 'pack' => '240', 'pallet_cost' => '250', 'unit_cost' => '1,20'],
             'tuile_plate' => ['enabled' => '1', 'pack' => '600', 'pallet_cost' => '', 'unit_cost' => '0,50'],
@@ -210,5 +211,63 @@ class MeasurementCustomTest extends TestCase
         $this->post(route('measurements.quote', $measurement), ['with_services' => '0', 'with_materials' => '1'])->assertRedirect();
         $line = Quote::query()->latest('id')->firstOrFail()->lines()->where('title', 'Palette de tuiles GM')->firstOrFail();
         $this->assertSame([6550, 'palette'], [$line->quantity, $line->unit], '6 palettes + 131 ÷ 240 = 6,55 palettes.');
+    }
+
+    public function test_a_zero_quantity_is_always_explained(): void
+    {
+        // Cote oubliée : la surface compterait 0 m² sans rien dire ; c'est dit.
+        $half = $this->store(['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '12,6', 'h' => '']], 'lengths' => [], 'materials' => ['ecran' => ['key' => 'ecran', 'on' => '1']]]);
+        $this->get(route('measurements.show', $half))->assertOk()->assertSee('Surface 1 : indiquez aussi la largeur (H), sinon cette surface compte 0 m².');
+
+        // Un de vos matériaux enregistré sans sa quantité (avant le contrôle des réglages) : 1 par défaut, signalé à compléter.
+        app(Settings::class)->set([MaterialLibrary::CUSTOM_SETTING => ['perso_1' => ['name' => 'Clous inox', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'u', 'enabled' => true]]]);
+        $this->assertSame(1.0, (float) app(MaterialLibrary::class)->all()['perso_1']['per']);
+        $this->get(route('settings.materials'))->assertSee('à compléter')->assertSee('Indiquez la quantité par m², par ml ou par pièce : en attendant, le métré compte 1 par défaut pour « Clous inox ».');
+
+        // Ancien réglage vide d'un matériau de la liste : la valeur par défaut reste (jamais 0).
+        app(Settings::class)->set(['metre.materials' => ['ecran' => ['per' => null], 'demoussant' => ['coverage' => 0]]]);
+        $all = app(MaterialLibrary::class)->all();
+        $this->assertSame([(float) MaterialLibrary::DEFAULTS['ecran']['per'], (float) MaterialLibrary::DEFAULTS['demoussant']['coverage']], [(float) $all['ecran']['per'], (float) $all['demoussant']['coverage']]);
+    }
+
+    public function test_my_materials_are_not_saved_without_their_quantity(): void
+    {
+        // Nouveau matériau sans quantité : pas enregistré, le reste l'est, la saisie revient pour la compléter.
+        $this->from(route('settings.materials'))->put(route('settings.materials'), [
+            'materials' => ['tuile_meca_gm' => ['name' => 'Tuiles GM du dépôt', 'enabled' => '1']],
+            'custom' => ['new' => ['name' => 'Clous inox', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'u', 'per' => '']],
+        ])->assertRedirect(route('settings.materials').'#mes-materiaux')
+            ->assertSessionHasErrors(['custom.new' => '« Clous inox » n\'est pas enregistré : indiquez la quantité par m², par ml ou par pièce, sinon le métré compte 1 par défaut.']);
+        $this->assertSame([], app(MaterialLibrary::class)->custom());
+        $this->assertSame('Tuiles GM du dépôt', app(MaterialLibrary::class)->all()['tuile_meca_gm']['name'], 'Le reste des réglages est enregistré.');
+        $this->followRedirects($this->from(route('settings.materials'))->put(route('settings.materials'), ['custom' => ['new' => ['name' => 'Clous inox', 'rule' => 'fixed', 'fixed' => '']]]))
+            ->assertSee('value="Clous inox"', false)->assertSee('indiquez la quantité par chantier');
+
+        // Complété : enregistré. Puis sa quantité effacée par erreur : l'ancienne reste.
+        $this->put(route('settings.materials'), ['custom' => ['new' => ['name' => 'Clous inox', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'u', 'per' => '12']]])->assertSessionHasNoErrors();
+        $this->put(route('settings.materials'), ['custom' => ['perso_1' => ['name' => 'Clous inox A2', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'u', 'per' => '', 'enabled' => '1']]])->assertSessionHasNoErrors();
+        $nails = app(MaterialLibrary::class)->all()['perso_1'];
+        $this->assertSame(['Clous inox A2', 12.0], [$nails['name'], (float) $nails['per']]);
+        // Tuile sans pureau ni largeur utile : refusée aussi.
+        $this->put(route('settings.materials'), ['custom' => ['new' => ['name' => 'Tuile sans cotes', 'rule' => 'rows']]])->assertSessionHasErrors('custom.new');
+        $this->assertCount(1, app(MaterialLibrary::class)->custom());
+    }
+
+    public function test_measurement_prices_are_ttc_without_vat_and_ht_with_vat(): void
+    {
+        $measurement = $this->store(['materials' => ['tuile_meca_gm' => ['key' => 'tuile_meca_gm', 'on' => '1']], 'extras' => [['name' => 'Bâche', 'qty' => '2', 'unit' => 'u', 'cost' => '35', 'price' => '60']]]);
+        app(Settings::class)->set(['metre.materials' => ['tuile_meca_gm' => ['pack' => 240, 'cost' => 25000]]]);
+
+        // Franchise de TVA (pas de TVA) : prix TTC dans le métré et ses réglages.
+        app(Settings::class)->set(['vat.regime' => 'franchise']);
+        $this->get(route('measurements.edit', $measurement))->assertSee('Prix d\'achat TTC (€ par unité)', false)->assertSee('Prix de vente TTC (€ par unité)')->assertSee('"tax":"TTC"', false);
+        $this->get(route('measurements.show', $measurement))->assertSee('vente '.Money::format(12000).' TTC')->assertDontSee(' HT<', false);
+        $this->get(route('settings.materials'))->assertSee('Prix de la palette TTC (€)')->assertDontSee('Prix de la palette HT');
+
+        // Entreprise assujettie : HT, comme avant.
+        app(Settings::class)->set(['vat.regime' => 'assujetti']);
+        $this->get(route('measurements.edit', $measurement))->assertSee('Prix d\'achat HT (€ par unité)', false)->assertSee('"tax":"HT"', false);
+        $this->get(route('measurements.show', $measurement))->assertSee('vente '.Money::format(12000).' HT');
+        $this->get(route('settings.materials'))->assertSee('Prix de la palette HT (€)');
     }
 }

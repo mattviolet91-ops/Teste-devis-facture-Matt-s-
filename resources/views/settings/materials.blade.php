@@ -5,6 +5,7 @@
     use App\Support\LineInput;
     use App\Support\MaterialLibrary;
     $dec = fn ($v) => $v === null ? '' : str_replace('.', ',', (string) $v);
+    $tax = MaterialLibrary::priceTax();
     // Tuiles et ardoises comptées à l'unité : vendues à la palette.
     $palletized = fn (string $key, array $m) => in_array($key, MaterialLibrary::COVERINGS, true) && $m['unit'] === 'u';
 @endphp
@@ -58,7 +59,7 @@
                                     <div class="field"><label for="m-{{ $key }}-pack">Conditionnement ({{ $m['unit'] }}, vide = à l'unité)</label><input id="m-{{ $key }}-pack" type="text" inputmode="decimal" name="{{ $p }}[pack]" value="{{ $dec($m['pack']) }}"></div>
                                     <div class="field"><label for="m-{{ $key }}-pack-label">Nom du conditionnement</label><input id="m-{{ $key }}-pack-label" type="text" name="{{ $p }}[pack_label]" value="{{ $m['pack_label'] }}" placeholder="ex. pot de 15 L" maxlength="40"></div>
                                 @endif
-                                <div class="field"><label for="m-{{ $key }}-cost">Prix d'achat HT (€ par {{ $costUnit }})</label><input id="m-{{ $key }}-cost" type="text" inputmode="decimal" name="{{ $p }}[cost]" value="{{ $m['cost'] ? LineInput::money((int) $m['cost']) : '' }}" placeholder="facultatif"></div>
+                                <div class="field"><label for="m-{{ $key }}-cost">Prix d'achat {{ $tax }} (€ par {{ $costUnit }})</label><input id="m-{{ $key }}-cost" type="text" inputmode="decimal" name="{{ $p }}[cost]" value="{{ $m['cost'] ? LineInput::money((int) $m['cost']) : '' }}" placeholder="facultatif"></div>
                             @endif
                             <div class="field span-2"><label for="m-{{ $key }}-catalog">Prestation de la bibliothèque (prix de vente dans le devis)</label>
                                 <select id="m-{{ $key }}-catalog" name="{{ $p }}[catalog_item_id]">
@@ -78,13 +79,22 @@
     <div class="card" id="mes-materiaux">
         <div class="card-head"><h2><x-icon name="plus" class="card-title-icon" /> Mes matériaux</h2><span class="muted small">{{ count($custom) }} matériau{{ count($custom) > 1 ? 'x' : '' }}</span></div>
         <p class="muted small" style="margin-top:0">Vos propres matériaux, proposés dans le métré avec les autres (dans leur catégorie) : une tuile ou une ardoise de votre modèle (comptée rang par rang, liteaux, rives et fixations suivent), un produit au rendement, une pièce par m², par ml ou par pièce comptée, ou une quantité fixe par chantier.</p>
+        @foreach ($errors->getMessages() as $field => $messages)
+            @if (str_starts_with($field, 'custom.'))
+                @foreach ($messages as $message)<div class="alert alert-error" role="alert">{{ $message }}</div>@endforeach
+            @endif
+        @endforeach
         @foreach ($custom as $key => $m)
-            <details class="fold material-settings">
-                <summary class="card-head"><h3 class="measure-subtitle" style="margin:0">{{ $m['name'] }}</h3><span class="muted small">{{ MaterialLibrary::CATEGORIES[$m['category']] ?? '' }}{{ $m['enabled'] ? '' : ' · pas proposé' }} <x-icon name="chevron-down" class="fold-chevron" /></span></summary>
+            @php $missing = $incomplete[$key] ?? null; @endphp
+            <details class="fold material-settings" @if ($missing || $errors->has("custom.$key")) open @endif>
+                <summary class="card-head"><h3 class="measure-subtitle" style="margin:0">{{ $m['name'] }}</h3><span class="muted small">{{ MaterialLibrary::CATEGORIES[$m['category']] ?? '' }}{{ $m['enabled'] ? '' : ' · pas proposé' }}{{ $missing ? ' · à compléter' : '' }} <x-icon name="chevron-down" class="fold-chevron" /></span></summary>
+                @if ($missing)
+                    <p class="alert alert-warning small">Indiquez {{ $missing }} : en attendant, le métré compte 1 par défaut pour « {{ $m['name'] }} ».</p>
+                @endif
                 @include('settings.materials._custom', ['key' => $key, 'm' => $m, 'catalog' => $catalog, 'dec' => $dec])
             </details>
         @endforeach
-        <details class="fold material-settings" id="nouveau-materiau" @if (! $custom) open @endif>
+        <details class="fold material-settings" id="nouveau-materiau" @if (! $custom || $errors->has('custom.new')) open @endif>
             <summary class="card-head"><h3 class="measure-subtitle" style="margin:0"><x-icon name="plus" /> Ajouter un matériau</h3><x-icon name="chevron-down" class="fold-chevron" /></summary>
             @include('settings.materials._custom', ['key' => 'new', 'm' => null, 'catalog' => $catalog, 'dec' => $dec])
             <p class="small muted">Remplissez le nom, puis « Enregistrer les matériaux ». Recommencez pour en ajouter d'autres.</p>

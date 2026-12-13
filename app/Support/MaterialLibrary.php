@@ -250,6 +250,9 @@ final class MaterialLibrary
     /** Champs modifiables dans les réglages. */
     public const EDITABLE = ['name', 'per', 'coverage', 'coats', 'pureau', 'width', 'min_slope', 'pack', 'pack_label', 'cost', 'detail_cost', 'catalog_item_id', 'enabled'];
 
+    /** Valeurs du calcul : un réglage vide ou à 0 (anciens réglages) garde la valeur par défaut. */
+    private const CALC_FIELDS = ['per', 'coverage', 'coats', 'pureau', 'width'];
+
     public function __construct(private Settings $settings) {}
 
     /**
@@ -264,9 +267,14 @@ final class MaterialLibrary
         foreach (self::DEFAULTS as $key => $default) {
             $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'min_slope' => null, 'follow' => null, 'cost' => null, 'detail_cost' => null, 'catalog_item_id' => null, 'enabled' => true];
             foreach (self::EDITABLE as $field) {
-                if (array_key_exists($field, (array) ($custom[$key] ?? []))) {
-                    $material[$field] = $custom[$key][$field];
+                if (! array_key_exists($field, (array) ($custom[$key] ?? []))) {
+                    continue;
                 }
+                $value = $custom[$key][$field];
+                if (in_array($field, self::CALC_FIELDS, true) && ! (is_numeric($value) && (float) $value > 0)) {
+                    continue;
+                }
+                $material[$field] = $value;
             }
             $materials[$key] = $material + ['key' => $key, 'custom' => false, 'deleted' => false, 'slate' => $key === 'ardoise', 'price' => null];
         }
@@ -315,6 +323,32 @@ final class MaterialLibrary
         $this->saveCustom($all);
 
         return $key;
+    }
+
+    /**
+     * Libellé des prix du métré et de ses matériaux : en franchise de TVA, il n'y a pas de TVA,
+     * les prix saisis et affichés sont donc TTC ; une entreprise assujettie garde le HT.
+     */
+    public static function priceTax(): string
+    {
+        return app(Settings::class)->get('vat.regime') === 'franchise' ? 'TTC' : 'HT';
+    }
+
+    /**
+     * Ce qu'il manque à un matériau perso pour être calculé (sinon 0 dans le métré), ou null s'il est complet.
+     *
+     * @param  array<string, mixed>  $m  définition enregistrée ou entrée de la bibliothèque
+     */
+    public static function customMissing(array $m): ?string
+    {
+        $positive = fn (string $field) => is_numeric($m[$field] ?? null) && (float) $m[$field] > 0;
+
+        return match ($m['rule'] ?? 'per') {
+            'fixed' => $positive('per') ? null : 'la quantité par chantier',
+            'coverage' => $positive('coverage') ? null : 'le rendement',
+            'rows' => ($positive('pureau') && $positive('width')) || $positive('per') ? null : 'le pureau et la largeur utile',
+            default => $positive('per') ? null : 'la quantité par m², par ml ou par pièce',
+        };
     }
 
     /**

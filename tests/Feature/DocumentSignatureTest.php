@@ -154,7 +154,8 @@ class DocumentSignatureTest extends TestCase
         $this->assertNull($doc->signed_ip);
         $this->assertSame(2, self::pageCount(Storage::disk('local')->get($doc->signed_path)));
         $this->assertSame('bon-signé.pdf', $doc->currentName());
-        $this->get(route('attachments.sign.image', $doc))->assertOk();
+        // Le tracé de signature reste gardé comme preuve (il figure dans la version signée).
+        Storage::disk('local')->assertExists($doc->signature_path);
         $this->get(route('clients.show', $this->client))->assertSee('Signé sur place par');
 
         // Suppression : le document, la signature et la version signée.

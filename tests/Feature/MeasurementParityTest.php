@@ -77,9 +77,13 @@ class MeasurementParityTest extends TestCase
                 'perso_5' => ['name' => 'Ardoise perso', 'rule' => 'rows', 'pureau' => 0.13, 'width' => 0.25, 'slate' => true],
                 'perso_6' => ['name' => 'Supprimé', 'rule' => 'per', 'base' => 'count:downpipes', 'per' => 3, 'deleted' => true, 'enabled' => false],
                 'perso_7' => ['name' => 'Tuile sans dimensions', 'rule' => 'rows', 'per' => 12],
+                // Enregistrés sans leur quantité (avant le contrôle des réglages) : 0 et une remarque.
+                'perso_8' => ['name' => 'Clous sans quantité', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'u'],
+                'perso_9' => ['name' => 'Bâche sans quantité', 'rule' => 'fixed', 'unit' => 'u'],
+                'perso_10' => ['name' => 'Tuile incomplète', 'rule' => 'rows'],
             ],
         ]);
-        $customMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], ['perso_1', 'perso_2', 'perso_3', 'perso_4', 'perso_5', 'perso_6', 'perso_7']);
+        $customMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], ['perso_1', 'perso_2', 'perso_3', 'perso_4', 'perso_5', 'perso_6', 'perso_7', 'perso_8', 'perso_9', 'perso_10']);
         $allMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], array_keys(MaterialLibrary::DEFAULTS));
         $cases = [
             [
@@ -197,6 +201,11 @@ class MeasurementParityTest extends TestCase
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'removal' => ['kind' => 'autre', 'kg' => '55'], 'counts' => ['downpipes' => '4', 'ends' => '0'], 'materials' => [['key' => 'naissances'], ['key' => 'fonds'], ['key' => 'angles']]],
             ['margin' => '7,5', 'surfaces' => [], 'lengths' => [['type' => 'eaves', 'length' => '33,33', 'count' => '3']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets'], ['key' => 'peinture_zinguerie']]],
             [],
+            // Cote oubliée : la surface compte 0 m², et c'est dit.
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => ''], ['type' => 'roof', 'shape' => 'trapeze', 'b' => '4'], ['type' => 'gable', 'shape' => 'gable', 'h' => '3'], ['type' => 'roof', 'shape' => 'triangle', 'b' => '9']], 'materials' => [['key' => 'ecran']]],
+            // Vos matériaux enregistrés sans quantité : 0 et une remarque, sauf quantité saisie.
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5']], 'materials' => [['key' => 'perso_8'], ['key' => 'perso_9'], ['key' => 'perso_10']]],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5']], 'materials' => [['key' => 'perso_8', 'qty' => '50'], ['key' => 'perso_9', 'qty' => '1']]],
         ];
         // Cas tirés au hasard (toujours les mêmes).
         mt_srand(2026);
