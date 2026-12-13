@@ -79,7 +79,7 @@
                 <td><div class="check"></div></td>
                 <td><b>{{ $m['name'] }}</b></td>
                 <td class="num">{{ Calc::format($m['quantity']) }} {{ $m['unit'] }}</td>
-                <td class="num"><b>@if ($m['sheets']){!! collect($m['sheets'])->map(fn ($s) => e($s['count'].' plaque'.($s['count'] > 1 ? 's' : '').' de '.Calc::format($s['length']).' m'))->implode('<br>') !!}@else{{ $m['packs'] !== null ? $m['packs'].' × '.$m['pack_label'] : Calc::format($m['quantity']).' '.$m['unit'] }}@endif</b></td>
+                <td class="num"><b>@if ($m['sheets']){!! collect($m['sheets'])->map(fn ($s) => e($s['count'].' plaque'.($s['count'] > 1 ? 's' : '').' de '.Calc::format($s['length']).' m'))->implode('<br>') !!}@else{{ \App\Support\MeasurementQuote::packText($m) ?? Calc::format($m['quantity']).' '.$m['unit'] }}@endif</b></td>
             </tr>
         @empty
             <tr><td colspan="4" class="muted">Aucun matériau choisi dans le métré.</td></tr>

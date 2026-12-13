@@ -60,7 +60,8 @@ class QuoteInsights
     {
         $library = $this->library->all();
         $firm = array_filter($result['materials'], fn ($m) => ! $m['option']);
-        if ($result['removal'] || array_filter($firm, fn ($m) => in_array($m['key'], MaterialLibrary::COVERINGS, true))) {
+        $coverings = $this->library->coverings();
+        if ($result['removal'] || array_filter($firm, fn ($m) => in_array($m['key'], $coverings, true))) {
             return 'reroof';
         }
         if (array_filter($firm, fn ($m) => in_array($m['category'], ['traitement', 'peinture'], true) && in_array('roof', (array) ($library[$m['key']]['applies'] ?? []), true))) {

@@ -29,7 +29,16 @@ use Illuminate\View\View;
 /** Métré de toiture, pignons, façades… et calcul des matériaux (tuiles, peinture, gouttières…). */
 class MeasurementController extends Controller
 {
+    /** @var list<string> Matériaux ajoutés au métré et gardés dans « Mes matériaux » à cet enregistrement. */
+    private array $kept = [];
+
     public function __construct(private MeasurementCalculator $calculator, private MaterialLibrary $library) {}
+
+    /** « « Mortier » ajouté à vos matériaux. » après l'enregistrement, ou rien. */
+    private function keptMessage(): string
+    {
+        return $this->kept ? ' « '.implode(' », « ', $this->kept).' » '.(count($this->kept) > 1 ? 'ajoutés' : 'ajouté').' à vos matériaux (Réglages → Matériaux).' : '';
+    }
 
     public function index(Request $request): View
     {
@@ -59,7 +68,7 @@ class MeasurementController extends Controller
         $measurement->save();
         ActivityLogger::log('measurement.created', 'Métré créé : '.$measurement->title, $measurement);
 
-        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->saveAerialImages($measurement, $request));
+        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->keptMessage().$this->saveAerialImages($measurement, $request));
     }
 
     public function show(Measurement $measurement): View
@@ -87,7 +96,7 @@ class MeasurementController extends Controller
         $this->fill($measurement, $request);
         $measurement->save();
 
-        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->saveAerialImages($measurement, $request));
+        return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->keptMessage().$this->saveAerialImages($measurement, $request));
     }
 
     /**
@@ -220,7 +229,7 @@ class MeasurementController extends Controller
     {
         $data = $measurement->data;
         $data['actuals'] = collect((array) $request->input('actuals', []))
-            ->filter(fn ($v, $k) => isset($this->library->all()[$k]) && trim((string) $v) !== '')
+            ->filter(fn ($v, $k) => (isset($this->library->all()[$k]) || preg_match('/^libre-\d+$/', (string) $k)) && trim((string) $v) !== '')
             ->map(fn ($v) => Str::limit(trim((string) $v), 20, ''))
             ->all();
         $measurement->data = $data;
@@ -426,9 +435,12 @@ class MeasurementController extends Controller
                 if ($item) {
                     $materials[] = $this->line($item->name, $item->description, $quantity, $item->unit, $item->unit_price, $item->vat_rate ?? $defaultRate, $item->id, $allOptional || $m['option']);
                 } else {
-                    $missing++;
-                    $unit = $m['packs'] !== null ? Str::limit((string) $m['pack_label'], 20, '') : $m['unit'];
-                    $materials[] = $this->line($m['name'], null, $quantity, $unit, 0, $defaultRate, null, $allOptional || $m['option']);
+                    // Sans prestation reliée : votre prix de vente s'il est donné (par unité), sinon 0 € à compléter.
+                    $price = (int) ($m['price'] ?? 0);
+                    $missing += $price > 0 ? 0 : 1;
+                    $byPack = $m['packs'] !== null && empty($m['loose']) && $price <= 0;
+                    $unit = $byPack ? Str::limit((string) $m['pack_label'], 20, '') : $m['unit'];
+                    $materials[] = $this->line($m['name'], null, $quantity, $unit, $price, $defaultRate, null, $allOptional || $m['option']);
                 }
             }
         }
@@ -545,7 +557,7 @@ class MeasurementController extends Controller
         $lines = ['Métré « '.$measurement->title.' » : '.$totals->implode(' · ')];
         foreach ($result['materials'] as $m) {
             $lines[] = '- '.$m['name'].($m['option'] ? ' (option)' : '').' : '.MeasurementCalculator::format($m['quantity']).' '.$m['unit']
-                .($m['packs'] !== null ? ' ('.$m['packs'].' × '.$m['pack_label'].')' : '').' — '.$m['detail']
+                .(($packs = MeasurementQuote::packText($m)) !== null ? ' ('.$packs.')' : '').' — '.$m['detail']
                 .($m['cost'] ? ' — achat '.Money::format($m['cost']).' HT' : '');
         }
         if ($result['cost'] > 0) {
@@ -598,8 +610,10 @@ class MeasurementController extends Controller
                 .' ('.MeasurementCalculator::format($m['quantity']).' m²)';
         }
 
-        return $m['packs'] !== null
-            ? $m['packs'].' × '.$m['pack_label'].' ('.MeasurementCalculator::format($m['quantity']).' '.$m['unit'].')'
+        $packs = MeasurementQuote::packText($m);
+
+        return $packs !== null
+            ? $packs.' ('.MeasurementCalculator::format($m['quantity']).' '.$m['unit'].')'
             : MeasurementCalculator::format($m['quantity']).' '.$m['unit'];
     }
 
@@ -615,7 +629,8 @@ class MeasurementController extends Controller
         return response()->view('measurements.form', [
             'measurement' => $measurement,
             'clients' => Client::query()->with('worksites:id,client_id,label,address,postal_code,city')->alphabetical()->get(),
-            'materials' => $this->library->enabled(),
+            // Matériaux proposés, et ceux déjà cochés dans ce métré même s'ils ont été retirés depuis (gardés à l'enregistrement).
+            'materials' => $this->library->enabled() + array_intersect_key($this->library->all(), array_flip(array_column(array_filter((array) ($measurement->data['materials'] ?? []), 'is_array'), 'key'))),
             'library' => $this->library->all(),
             'calcConfig' => $this->library->calcConfig(),
             'difficulty' => $this->library->difficulty(),
@@ -637,6 +652,32 @@ class MeasurementController extends Controller
         ], ['title.required' => 'Donnez un nom au métré (ex. Maison Dupont, toiture et pignons).']);
 
         $data = $this->data($request);
+        // Prix d'achat des matériaux ajoutés : réservé au gérant, gardé quand un autre compte modifie le métré.
+        if (! $request->user()->isAdmin()) {
+            $previous = collect((array) ($measurement->data['extras'] ?? []))->filter(fn ($row) => is_array($row))
+                ->keyBy(fn ($row) => mb_strtolower(trim((string) ($row['name'] ?? ''))));
+            $data['extras'] = array_map(fn ($row) => ['cost' => (string) ($previous[mb_strtolower($row['name'])]['cost'] ?? '')] + $row, $data['extras']);
+        }
+        // « Garder dans mes matériaux » (gérant) : le matériau ajouté au métré devient un de vos matériaux
+        // (quantité fixe par chantier, à régler ensuite dans Réglages → Matériaux), coché dans ce métré.
+        $this->kept = [];
+        foreach ($data['extras'] as $i => $row) {
+            if ($row['keep'] === '1' && $request->user()->isAdmin()) {
+                $key = $this->library->addCustom([
+                    'name' => Str::limit($row['name'], 120, ''),
+                    'category' => 'divers',
+                    'rule' => 'fixed',
+                    'per' => MeasurementCalculator::number($row['qty']) ?: 1.0,
+                    'unit' => $row['unit'],
+                    'cost' => (int) round(MeasurementCalculator::number($row['cost']) * 100) ?: null,
+                    'price' => (int) round(MeasurementCalculator::number($row['price']) * 100) ?: null,
+                ]);
+                $data['materials'][] = ['key' => $key, 'coats' => '', 'option' => $row['option']];
+                $this->kept[] = $row['name'];
+                unset($data['extras'][$i]);
+            }
+        }
+        $data['extras'] = array_values(array_map(fn ($row) => ['keep' => ''] + $row, $data['extras']));
         // Quantités réelles (page du métré) et images de la vue aérienne : gardées.
         foreach (['actuals', 'aerial_photos', 'copied_from'] as $kept) {
             if (! empty($measurement->data[$kept])) {
@@ -678,6 +719,11 @@ class MeasurementController extends Controller
             'scaffolds' => $clean($request->input('scaffolds'), ['label', 'length', 'height', 'count'], 20),
             'removal' => ['kind' => array_key_exists($kind, MaterialLibrary::REMOVAL) ? $kind : '', 'kg' => $text($request->input('removal.kg', ''), 12)],
             'services' => $clean($request->input('services'), ['catalog_item_id', 'basis', 'qty', 'hours', 'option'], 30),
+            // Matériaux ajoutés au métré (pas dans la liste).
+            'extras' => collect($clean($request->input('extras'), ['name', 'qty', 'unit', 'cost', 'price', 'option', 'keep'], 30))
+                ->filter(fn ($row) => $row['name'] !== '')
+                ->map(fn ($row) => ['unit' => array_key_exists($row['unit'], MaterialLibrary::UNITS) ? $row['unit'] : 'u', 'option' => $row['option'] !== '' ? '1' : '', 'keep' => $row['keep'] !== '' ? '1' : ''] + $row)
+                ->values()->all(),
             'team' => $text($request->input('team', ''), 12),
             'day_hours' => $text($request->input('day_hours', ''), 12),
             // Difficulté du chantier : temps de main d'œuvre majoré (réglages).
@@ -685,6 +731,8 @@ class MeasurementController extends Controller
             'materials' => collect((array) $request->input('materials', []))
                 ->filter(fn ($m) => is_array($m) && ! empty($m['on']) && in_array($m['key'] ?? '', $known, true))
                 ->map(fn ($m) => ['key' => $m['key'], 'coats' => $text($m['coats'] ?? '', 12), 'option' => ! empty($m['option']) ? '1' : '']
+                    // Quantité saisie à la place du calcul (vide = calcul).
+                    + ($text($m['qty'] ?? '', 12) !== '' ? ['qty' => $text($m['qty'], 12)] : [])
                     // Fixation des tuiles : règle choisie (partie courante), seulement pour ce matériau.
                     + (($library[$m['key']]['follow'] ?? null) === 'fixing' && ($m['fixing'] ?? '') !== '' && array_key_exists((string) $m['fixing'], MaterialLibrary::FIXING) ? ['fixing' => (string) $m['fixing']] : []))
                 ->values()->all(),

@@ -5,6 +5,8 @@
     use App\Support\LineInput;
     use App\Support\MaterialLibrary;
     $dec = fn ($v) => $v === null ? '' : str_replace('.', ',', (string) $v);
+    // Tuiles et ardoises comptées à l'unité : vendues à la palette.
+    $palletized = fn (string $key, array $m) => in_array($key, MaterialLibrary::COVERINGS, true) && $m['unit'] === 'u';
 @endphp
 
 @section('settings')
@@ -49,11 +51,15 @@
                             @if (in_array($key, MaterialLibrary::COVERINGS, true))
                                 <div class="field"><label for="m-{{ $key }}-min-slope">Pente minimale (%) — notice du fabricant</label><input id="m-{{ $key }}-min-slope" type="text" inputmode="decimal" name="{{ $p }}[min_slope]" value="{{ $dec($m['min_slope']) }}" placeholder="facultatif"></div>
                             @endif
-                            @if ($m['mode'] !== 'sheets')
-                                <div class="field"><label for="m-{{ $key }}-pack">Conditionnement ({{ $m['unit'] }}, vide = à l'unité)</label><input id="m-{{ $key }}-pack" type="text" inputmode="decimal" name="{{ $p }}[pack]" value="{{ $dec($m['pack']) }}"></div>
-                                <div class="field"><label for="m-{{ $key }}-pack-label">Nom du conditionnement</label><input id="m-{{ $key }}-pack-label" type="text" name="{{ $p }}[pack_label]" value="{{ $m['pack_label'] }}" placeholder="ex. pot de 15 L" maxlength="40"></div>
+                            @if ($palletized($key, $m))
+                                @include('settings.materials._pallet', ['p' => $p, 'id' => 'm-'.$key, 'm' => $m, 'dec' => $dec])
+                            @else
+                                @if ($m['mode'] !== 'sheets')
+                                    <div class="field"><label for="m-{{ $key }}-pack">Conditionnement ({{ $m['unit'] }}, vide = à l'unité)</label><input id="m-{{ $key }}-pack" type="text" inputmode="decimal" name="{{ $p }}[pack]" value="{{ $dec($m['pack']) }}"></div>
+                                    <div class="field"><label for="m-{{ $key }}-pack-label">Nom du conditionnement</label><input id="m-{{ $key }}-pack-label" type="text" name="{{ $p }}[pack_label]" value="{{ $m['pack_label'] }}" placeholder="ex. pot de 15 L" maxlength="40"></div>
+                                @endif
+                                <div class="field"><label for="m-{{ $key }}-cost">Prix d'achat HT (€ par {{ $costUnit }})</label><input id="m-{{ $key }}-cost" type="text" inputmode="decimal" name="{{ $p }}[cost]" value="{{ $m['cost'] ? LineInput::money((int) $m['cost']) : '' }}" placeholder="facultatif"></div>
                             @endif
-                            <div class="field"><label for="m-{{ $key }}-cost">Prix d'achat HT (€ par {{ $costUnit }})</label><input id="m-{{ $key }}-cost" type="text" inputmode="decimal" name="{{ $p }}[cost]" value="{{ $m['cost'] ? LineInput::money((int) $m['cost']) : '' }}" placeholder="facultatif"></div>
                             <div class="field span-2"><label for="m-{{ $key }}-catalog">Prestation de la bibliothèque (prix de vente dans le devis)</label>
                                 <select id="m-{{ $key }}-catalog" name="{{ $p }}[catalog_item_id]">
                                     <option value="">— aucune (prix à saisir)</option>
@@ -67,6 +73,22 @@
                 @endforeach
             </details>
         @endforeach
+    </div>
+
+    <div class="card" id="mes-materiaux">
+        <div class="card-head"><h2><x-icon name="plus" class="card-title-icon" /> Mes matériaux</h2><span class="muted small">{{ count($custom) }} matériau{{ count($custom) > 1 ? 'x' : '' }}</span></div>
+        <p class="muted small" style="margin-top:0">Vos propres matériaux, proposés dans le métré avec les autres (dans leur catégorie) : une tuile ou une ardoise de votre modèle (comptée rang par rang, liteaux, rives et fixations suivent), un produit au rendement, une pièce par m², par ml ou par pièce comptée, ou une quantité fixe par chantier.</p>
+        @foreach ($custom as $key => $m)
+            <details class="fold material-settings">
+                <summary class="card-head"><h3 class="measure-subtitle" style="margin:0">{{ $m['name'] }}</h3><span class="muted small">{{ MaterialLibrary::CATEGORIES[$m['category']] ?? '' }}{{ $m['enabled'] ? '' : ' · pas proposé' }} <x-icon name="chevron-down" class="fold-chevron" /></span></summary>
+                @include('settings.materials._custom', ['key' => $key, 'm' => $m, 'catalog' => $catalog, 'dec' => $dec])
+            </details>
+        @endforeach
+        <details class="fold material-settings" id="nouveau-materiau" @if (! $custom) open @endif>
+            <summary class="card-head"><h3 class="measure-subtitle" style="margin:0"><x-icon name="plus" /> Ajouter un matériau</h3><x-icon name="chevron-down" class="fold-chevron" /></summary>
+            @include('settings.materials._custom', ['key' => 'new', 'm' => null, 'catalog' => $catalog, 'dec' => $dec])
+            <p class="small muted">Remplissez le nom, puis « Enregistrer les matériaux ». Recommencez pour en ajouter d'autres.</p>
+        </details>
     </div>
 
     <div class="card">
@@ -102,8 +124,9 @@
 
     <div class="form-actions sticky-actions"><button class="btn" type="submit">Enregistrer les matériaux</button></div>
 </form>
-<form method="POST" action="{{ route('settings.materials.reset') }}" data-confirm="Rétablir toutes les valeurs par défaut des matériaux et des poids de dépose ?">
+<form method="POST" action="{{ route('settings.materials.reset') }}" data-confirm="Rétablir toutes les valeurs par défaut des matériaux de la liste et des poids de dépose ? Vos propres matériaux et vos fournisseurs sont gardés.">
     @csrf
     <button class="btn btn-secondary" type="submit">Rétablir les valeurs par défaut</button>
 </form>
+<script src="{{ asset('js/materials.js') }}?v={{ filemtime(public_path('js/materials.js')) }}" defer></script>
 @endsection

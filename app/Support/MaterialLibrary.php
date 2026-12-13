@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\MeasurementCalculator;
 use App\Services\Settings;
 
 /**
@@ -71,7 +72,29 @@ final class MaterialLibrary
         'peinture' => 'Peinture',
         'isolation' => 'Isolation',
         'fixations' => 'Fixations et consommables',
+        'divers' => 'Divers',
     ];
+
+    /** Unités proposées pour vos matériaux et les matériaux ajoutés au métré. */
+    public const UNITS = [
+        'u' => 'pièce (u)', 'm²' => 'm²', 'ml' => 'ml', 'L' => 'litre (L)', 'kg' => 'kg', 'm³' => 'm³',
+        'sac' => 'sac', 'rouleau' => 'rouleau', 'boîte' => 'boîte', 'seau' => 'seau', 'bidon' => 'bidon',
+        'botte' => 'botte', 'paquet' => 'paquet', 'lot' => 'lot', 'palette' => 'palette',
+    ];
+
+    /** Unités au centième (les autres se comptent en entiers : pièces, sacs, rouleaux…). */
+    public const DECIMAL_UNITS = ['m²', 'ml', 'L', 'kg', 'm³'];
+
+    /** Vos matériaux : façon de calculer la quantité. */
+    public const CUSTOM_RULES = [
+        'per' => 'Quantité par m², par ml ou par pièce',
+        'coverage' => 'Rendement (peinture, traitement)',
+        'rows' => 'Tuile ou ardoise, rang par rang',
+        'fixed' => 'Quantité fixe par chantier',
+    ];
+
+    /** Réglages : vos matériaux (clé « perso_N »). */
+    public const CUSTOM_SETTING = 'metre.custom_materials';
 
     /** Pièces comptées : saisies, ou déduites des longueurs et des ouvertures. */
     public const COUNT_TYPES = [
@@ -225,7 +248,7 @@ final class MaterialLibrary
     ];
 
     /** Champs modifiables dans les réglages. */
-    public const EDITABLE = ['name', 'per', 'coverage', 'coats', 'pureau', 'width', 'min_slope', 'pack', 'pack_label', 'cost', 'catalog_item_id', 'enabled'];
+    public const EDITABLE = ['name', 'per', 'coverage', 'coats', 'pureau', 'width', 'min_slope', 'pack', 'pack_label', 'cost', 'detail_cost', 'catalog_item_id', 'enabled'];
 
     public function __construct(private Settings $settings) {}
 
@@ -239,16 +262,152 @@ final class MaterialLibrary
         $custom = (array) $this->settings->get('metre.materials', []);
         $materials = [];
         foreach (self::DEFAULTS as $key => $default) {
-            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'min_slope' => null, 'follow' => null, 'cost' => null, 'catalog_item_id' => null, 'enabled' => true];
+            $material = $default + ['coverage' => null, 'coats' => null, 'per' => null, 'pureau' => null, 'width' => null, 'min_slope' => null, 'follow' => null, 'cost' => null, 'detail_cost' => null, 'catalog_item_id' => null, 'enabled' => true];
             foreach (self::EDITABLE as $field) {
                 if (array_key_exists($field, (array) ($custom[$key] ?? []))) {
                     $material[$field] = $custom[$key][$field];
                 }
             }
-            $materials[$key] = $material + ['key' => $key];
+            $materials[$key] = $material + ['key' => $key, 'custom' => false, 'deleted' => false, 'slate' => $key === 'ardoise', 'price' => null];
+        }
+        // Vos matériaux, après ceux de la liste (même ceux retirés : les anciens métrés les calculent encore).
+        foreach ($this->custom() as $key => $definition) {
+            $materials[$key] = self::customEntry($key, (array) $definition);
         }
 
         return $materials;
+    }
+
+    /**
+     * Vos matériaux tels qu'enregistrés dans les réglages.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function custom(): array
+    {
+        return array_filter((array) $this->settings->get(self::CUSTOM_SETTING, []), fn ($d, $k) => is_array($d) && preg_match('/^perso_\d+$/', (string) $k), ARRAY_FILTER_USE_BOTH);
+    }
+
+    /** @param  array<string, array<string, mixed>>  $definitions */
+    public function saveCustom(array $definitions): void
+    {
+        $this->settings->set([self::CUSTOM_SETTING => $definitions]);
+    }
+
+    /** Clé du prochain matériau perso : « perso_1 », « perso_2 »… (jamais réutilisée). */
+    public function nextCustomKey(): string
+    {
+        $numbers = array_map(fn ($k) => (int) substr((string) $k, 6), array_keys($this->custom()));
+
+        return 'perso_'.(($numbers ? max($numbers) : 0) + 1);
+    }
+
+    /**
+     * Ajoute un matériau perso et renvoie sa clé.
+     *
+     * @param  array<string, mixed>  $definition
+     */
+    public function addCustom(array $definition): string
+    {
+        $key = $this->nextCustomKey();
+        $all = $this->custom();
+        $all[$key] = $definition + ['enabled' => true, 'deleted' => false];
+        $this->saveCustom($all);
+
+        return $key;
+    }
+
+    /**
+     * « Calculé sur » d'un matériau perso : surface, longueur ou pièce comptée.
+     *
+     * @return array<string, string>
+     */
+    public static function customBases(): array
+    {
+        $bases = [];
+        foreach (self::SURFACE_TOTALS as $type => $label) {
+            $bases["surface:$type"] = "$label (m²)";
+        }
+        $bases['surface:all'] = 'Toutes les surfaces (m²)';
+        foreach (self::LENGTH_TYPES as $type => $label) {
+            $bases["length:$type"] = "$label (ml)";
+        }
+        foreach (self::COUNT_TYPES as $type => $label) {
+            $bases["count:$type"] = "$label (par pièce)";
+        }
+
+        return $bases;
+    }
+
+    /**
+     * Matériau perso, dans la même forme que ceux de la liste (calcul, métré, réglages).
+     *
+     * @param  array<string, mixed>  $d
+     * @return array<string, mixed>
+     */
+    public static function customEntry(string $key, array $d): array
+    {
+        $rule = array_key_exists((string) ($d['rule'] ?? ''), self::CUSTOM_RULES) ? (string) $d['rule'] : 'per';
+        $base = array_key_exists((string) ($d['base'] ?? ''), self::customBases()) ? (string) $d['base'] : 'surface:roof';
+        [$basis, $type] = explode(':', $rule === 'rows' ? 'surface:roof' : $base, 2);
+        $applies = $basis === 'surface' && $type === 'all' ? array_keys(self::SURFACE_TYPES) : [$type];
+        $number = fn ($v) => is_numeric($v) && $v > 0 ? (float) $v : null;
+        $pureau = $number($d['pureau'] ?? null);
+        $width = $number($d['width'] ?? null);
+        $unit = match ($rule) {
+            'rows' => 'u',
+            'coverage' => 'L',
+            default => array_key_exists((string) ($d['unit'] ?? ''), self::UNITS) ? (string) $d['unit'] : 'u',
+        };
+
+        return [
+            'key' => $key,
+            'name' => trim((string) ($d['name'] ?? '')) ?: 'Matériau perso',
+            'category' => array_key_exists((string) ($d['category'] ?? ''), self::CATEGORIES) ? (string) $d['category'] : 'divers',
+            'basis' => $rule === 'fixed' ? 'fixed' : $basis,
+            'applies' => $rule === 'fixed' ? [] : $applies,
+            'mode' => match ($rule) {
+                'coverage' => 'coverage',
+                'rows' => 'rows',
+                default => 'per',
+            },
+            // Tuile sans pureau ou largeur : quantité au m² ; sinon la quantité au m² se déduit des dimensions.
+            'per' => $number($d['per'] ?? null) ?? ($rule === 'rows' && $pureau && $width ? round(1 / ($pureau * $width), 2) : 1.0),
+            'pureau' => $rule === 'rows' ? $pureau : null,
+            'width' => $rule === 'rows' ? $width : null,
+            'coverage' => $rule === 'coverage' ? ($number($d['coverage'] ?? null) ?? 1.0) : null,
+            'coats' => $rule === 'coverage' ? max(1, min(9, (int) ($d['coats'] ?? 1))) : null,
+            'min_slope' => $rule === 'rows' ? $number($d['min_slope'] ?? null) : null,
+            'follow' => null,
+            'unit' => $unit,
+            'pack' => $pack = $number($d['pack'] ?? null),
+            // Conditionnement sans nom : « palette de 240 » pour une tuile, « lot de 25 sac » sinon.
+            'pack_label' => $pack ? (trim((string) ($d['pack_label'] ?? '')) ?: ($rule === 'rows' ? 'palette de ' : 'lot de ').MeasurementCalculator::format($pack).($rule === 'rows' ? '' : ' '.$unit)) : null,
+            'cost' => ($cost = (int) ($d['cost'] ?? 0)) > 0 ? $cost : null,
+            'detail_cost' => ($detail = (int) ($d['detail_cost'] ?? 0)) > 0 ? $detail : null,
+            // Prix de vente HT par unité pour le devis (si pas de prestation de la bibliothèque).
+            'price' => ($price = (int) ($d['price'] ?? 0)) > 0 ? $price : null,
+            'catalog_item_id' => ($id = (int) ($d['catalog_item_id'] ?? 0)) > 0 ? $id : null,
+            'enabled' => (bool) ($d['enabled'] ?? true),
+            'deleted' => (bool) ($d['deleted'] ?? false),
+            'custom' => true,
+            'slate' => $rule === 'rows' && ! empty($d['slate']),
+            'rule' => $rule,
+            'base' => $rule === 'fixed' ? null : ($rule === 'rows' ? 'surface:roof' : $base),
+        ];
+    }
+
+    /**
+     * Couvertures : celles de la liste et vos tuiles ou ardoises (un ensemble de couverture remplace
+     * la couverture déjà cochée ; une couverture cochée = couverture refaite).
+     *
+     * @return list<string>
+     */
+    public function coverings(): array
+    {
+        $own = array_keys(array_filter($this->custom(), fn ($d) => ($d['rule'] ?? '') === 'rows'));
+
+        return array_values(array_merge(self::COVERINGS, $own));
     }
 
     /**
@@ -299,7 +458,8 @@ final class MaterialLibrary
             'countTypes' => self::COUNT_TYPES,
             'serviceBases' => self::serviceBases(),
             'removal' => $this->removal(),
-            'coverings' => self::COVERINGS,
+            'coverings' => $this->coverings(),
+            'units' => self::UNITS,
             'shapeCounts' => self::SHAPE_COUNTS,
             'openingCounts' => self::OPENING_COUNTS,
             'fixing' => self::FIXING,
@@ -307,9 +467,9 @@ final class MaterialLibrary
         ];
     }
 
-    /** @return array<string, array<string, mixed>> */
+    /** Matériaux proposés dans le métré (ni retirés, ni supprimés). */
     public function enabled(): array
     {
-        return array_filter($this->all(), fn (array $m) => (bool) $m['enabled']);
+        return array_filter($this->all(), fn (array $m) => (bool) $m['enabled'] && ! $m['deleted']);
     }
 }

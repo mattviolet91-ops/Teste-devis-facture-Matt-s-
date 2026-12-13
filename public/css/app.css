@@ -989,6 +989,10 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .row-info { margin: .375rem 0 0; font-weight: 600; font-size: .875rem; }
 .row-info:empty { display: none; }
 .row-hint { margin: .375rem 0 0; }
+/* Mes matériaux : les champs de la palette suivent la grille du matériau. */
+.custom-pallet { display: contents; }
+.material-choice .qty-field input { width: 7.5rem; }
+.extra-checks { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .5rem; }
 /* Fiche chantier : listes simples et photos du métré. */
 .sheet-list { margin: .5rem 0 0; padding-left: 1.25rem; }
 .sheet-list li { margin: .25rem 0; }

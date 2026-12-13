@@ -22,8 +22,12 @@ class MaterialsController extends Controller
 {
     public function edit(MaterialLibrary $library, Settings $settings): View
     {
+        $all = $library->all();
+
         return view('settings.materials', [
-            'materials' => $library->all(),
+            'materials' => array_filter($all, fn ($m) => ! $m['custom']),
+            // Vos matériaux (les supprimés restent seulement pour les anciens métrés).
+            'custom' => array_filter($all, fn ($m) => $m['custom'] && ! $m['deleted']),
             'removal' => $library->removal(),
             'difficulty' => $library->difficulty(),
             'suppliers' => array_values((array) $settings->get('metre.suppliers', [])),
@@ -31,7 +35,7 @@ class MaterialsController extends Controller
         ]);
     }
 
-    public function update(Request $request, Settings $settings): RedirectResponse
+    public function update(Request $request, Settings $settings, MaterialLibrary $library): RedirectResponse
     {
         $request->validate([
             'suppliers.*.email' => ['nullable', 'email', 'max:160'],
@@ -64,7 +68,36 @@ class MaterialsController extends Controller
                 'cost' => $cost && $cost > 0 ? $cost : null,
                 'catalog_item_id' => in_array((int) ($row['catalog_item_id'] ?? 0), $catalogIds, true) ? (int) $row['catalog_item_id'] : null,
                 'enabled' => ! empty($row['enabled']),
+                'detail_cost' => null,
             ];
+            // Tuiles et ardoises comptées à l'unité : à la palette (taille, prix, prix à l'unité).
+            if (in_array($key, MaterialLibrary::COVERINGS, true) && $default['unit'] === 'u') {
+                $values[$key] = self::pallet($row) + $values[$key];
+            }
+        }
+
+        // Vos matériaux : modifiés, supprimés (gardés pour les anciens métrés), ou ajouté (« Nouveau matériau »).
+        $definitions = $library->custom();
+        $next = 1 + max([0, ...array_map(fn ($k) => (int) substr((string) $k, 6), array_keys($definitions))]);
+        $added = null;
+        foreach ((array) $request->input('custom', []) as $key => $row) {
+            $key = (string) $key;
+            if (! is_array($row) || ($key !== 'new' && ! isset($definitions[$key]))) {
+                continue;
+            }
+            if ($key === 'new') {
+                if (trim((string) ($row['name'] ?? '')) === '') {
+                    continue;
+                }
+                $key = 'perso_'.$next++;
+                $row['enabled'] = '1';
+                $added = $key;
+            } elseif (! empty($row['delete'])) {
+                $definitions[$key] = ['deleted' => true, 'enabled' => false] + $definitions[$key];
+
+                continue;
+            }
+            $definitions[$key] = self::customDefinition($row, $catalogIds, $definitions[$key]['name'] ?? null);
         }
 
         $removal = [];
@@ -85,10 +118,81 @@ class MaterialsController extends Controller
             ->map(fn ($s) => ['name' => $s['name'] ?: $s['email'], 'email' => $s['email']])
             ->take(10)->values()->all();
 
-        $settings->set(['metre.materials' => $values, 'metre.removal' => $removal, 'metre.difficulty' => $difficulty, 'metre.suppliers' => $suppliers]);
+        $settings->set(['metre.materials' => $values, 'metre.removal' => $removal, 'metre.difficulty' => $difficulty, 'metre.suppliers' => $suppliers, MaterialLibrary::CUSTOM_SETTING => $definitions]);
         ActivityLogger::log('settings.materials', 'Matériaux du métré modifiés');
 
-        return back()->with('status', 'Matériaux enregistrés.');
+        return back()->with('status', 'Matériaux enregistrés.'.($added ? ' « '.$definitions[$added]['name'].' » est ajouté à vos matériaux : il est proposé dans le métré.' : ''));
+    }
+
+    /**
+     * Palette d'une tuile ou d'une ardoise : tuiles par palette, prix de la palette, prix à l'unité
+     * (palette entamée). Sans palette : le prix à l'unité seulement.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array{pack: ?float, pack_label: ?string, cost: ?int, detail_cost: ?int}
+     */
+    private static function pallet(array $row): array
+    {
+        $money = fn (string $field) => trim((string) ($row[$field] ?? '')) !== '' ? max(0, (int) Money::parse((string) $row[$field])) : 0;
+        $pack = MeasurementCalculator::number($row['pack'] ?? '');
+        // « cost » seul (ancienne saisie) : prix du conditionnement s'il y en a un, sinon à l'unité.
+        $palletCost = $money('pallet_cost') ?: ($pack > 0 ? $money('cost') : 0);
+        $unitCost = $money('unit_cost') ?: ($pack > 0 ? 0 : $money('cost'));
+        if ($pack <= 0) {
+            return ['pack' => null, 'pack_label' => null, 'cost' => $unitCost ?: null, 'detail_cost' => null];
+        }
+
+        return [
+            'pack' => $pack,
+            'pack_label' => 'palette de '.MeasurementCalculator::format($pack),
+            // Sans prix de la palette : celui de ses tuiles à l'unité.
+            'cost' => $palletCost ?: ($unitCost ? (int) round($unitCost * $pack) : null),
+            'detail_cost' => $unitCost ?: null,
+        ];
+    }
+
+    /**
+     * Un de vos matériaux, tel que saisi dans « Mes matériaux ».
+     *
+     * @param  array<string, mixed>  $row
+     * @param  list<int>  $catalogIds
+     * @return array<string, mixed>
+     */
+    private static function customDefinition(array $row, array $catalogIds, ?string $previousName): array
+    {
+        $rule = array_key_exists((string) ($row['rule'] ?? ''), MaterialLibrary::CUSTOM_RULES) ? (string) $row['rule'] : 'per';
+        $number = fn (string $field) => ($v = MeasurementCalculator::number($row[$field] ?? '')) > 0 ? $v : null;
+        $money = fn (string $field) => trim((string) ($row[$field] ?? '')) !== '' ? max(0, (int) Money::parse((string) $row[$field])) : 0;
+        $pack = $rule === 'rows' ? self::pallet($row) : [
+            'pack' => $number('pack_size'),
+            'pack_label' => $number('pack_size') ? (Str::limit(trim((string) ($row['pack_label'] ?? '')), 40, '') ?: null) : null,
+            'cost' => $money('cost') ?: null,
+            'detail_cost' => null,
+        ];
+
+        return [
+            'name' => Str::limit(trim((string) ($row['name'] ?? '')), 120, '') ?: ($previousName ?? 'Matériau perso'),
+            'category' => array_key_exists((string) ($row['category'] ?? ''), MaterialLibrary::CATEGORIES) ? (string) $row['category'] : 'divers',
+            'rule' => $rule,
+            'base' => array_key_exists((string) ($row['base'] ?? ''), MaterialLibrary::customBases()) ? (string) $row['base'] : 'surface:roof',
+            'per' => match ($rule) {
+                'per' => $number('per'),
+                'fixed' => $number('fixed'),
+                default => null,
+            },
+            'coverage' => $rule === 'coverage' ? $number('coverage') : null,
+            'coats' => $rule === 'coverage' ? max(1, min(9, (int) ($number('coats') ?? 1))) : null,
+            // Pureau et largeur utile en cm dans le formulaire, en mètres dans le calcul.
+            'pureau' => $rule === 'rows' && $number('pureau') ? $number('pureau') / 100 : null,
+            'width' => $rule === 'rows' && $number('width') ? $number('width') / 100 : null,
+            'slate' => $rule === 'rows' && ! empty($row['slate']),
+            'min_slope' => $rule === 'rows' && $number('min_slope') ? min(500.0, $number('min_slope')) : null,
+            'unit' => array_key_exists((string) ($row['unit'] ?? ''), MaterialLibrary::UNITS) ? (string) $row['unit'] : 'u',
+            'price' => $money('price') ?: null,
+            'catalog_item_id' => in_array((int) ($row['catalog_item_id'] ?? 0), $catalogIds, true) ? (int) $row['catalog_item_id'] : null,
+            'enabled' => ! empty($row['enabled']),
+            'deleted' => false,
+        ] + $pack;
     }
 
     /** Après un chantier : ajuste la quantité au m² (ou le rendement) d'un matériau selon le réel. */
@@ -117,6 +221,6 @@ class MaterialsController extends Controller
     {
         $settings->set(['metre.materials' => [], 'metre.removal' => [], 'metre.difficulty' => []]);
 
-        return back()->with('status', 'Valeurs par défaut rétablies (les fournisseurs sont gardés).');
+        return back()->with('status', 'Valeurs par défaut rétablies (vos matériaux et vos fournisseurs sont gardés).');
     }
 }

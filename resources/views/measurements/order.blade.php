@@ -39,7 +39,7 @@
                             @if ($m['sheets'])
                                 {!! collect($m['sheets'])->map(fn ($s) => e($s['count'].' plaque'.($s['count'] > 1 ? 's' : '').' de '.Calc::format($s['length']).' m'))->implode('<br>') !!}
                             @elseif ($m['packs'] !== null)
-                                {{ $m['packs'] }} × {{ $m['pack_label'] }}
+                                {{ \App\Support\MeasurementQuote::packText($m) }}
                             @else
                                 {{ Calc::format($m['quantity']) }} {{ $m['unit'] }}
                             @endif

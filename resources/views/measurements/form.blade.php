@@ -9,6 +9,7 @@
     $lengths = array_values((array) ($data['lengths'] ?? []));
     $scaffolds = array_values((array) ($data['scaffolds'] ?? []));
     $services = array_values((array) ($data['services'] ?? []));
+    $extras = array_values(array_filter((array) ($data['extras'] ?? []), 'is_array'));
     $counts = (array) ($data['counts'] ?? []);
     $removalData = (array) ($data['removal'] ?? []);
     $chosen = collect((array) ($data['materials'] ?? []))->filter(fn ($m) => is_array($m) && (old() ? ! empty($m['on']) : true))->keyBy('key');
@@ -32,6 +33,7 @@
             ($m['follow'] ?? null) === 'verge' => 'une par rang de la tuile cochée (sinon '.$f($m['per']).' par ml)',
             ($m['follow'] ?? null) === 'ardoise' => 'un par ardoise cochée (sinon '.$f($m['per']).' par m²)',
             ($m['follow'] ?? null) === 'fixing' => 'rives, égout, faîtage, et la partie courante choisie, d\'après la tuile cochée (sinon '.$f($m['per']).' par m²)',
+            $m['basis'] === 'fixed' => $f($m['per']).' '.$m['unit'].' par chantier',
             $m['basis'] === 'count' => $f($m['per']).' par pièce comptée',
             $m['mode'] === 'coverage' => $f($m['coverage']).($m['basis'] === 'length' ? ' ml' : ' m²').' par litre',
             $m['mode'] === 'rows' => 'pureau '.$f($m['pureau'] * 100, 1).' cm, largeur utile '.$f($m['width'] * 100, 1).' cm',
@@ -44,7 +46,9 @@
             default => MaterialLibrary::SURFACE_TYPES,
         };
 
-        return $text.' · '.collect($m['applies'])->map(fn ($t) => $types[$t] ?? $t)->implode(', ');
+        $where = collect($m['applies'])->map(fn ($t) => $types[$t] ?? $t)->implode(', ');
+
+        return $text.($where !== '' ? ' · '.$where : '').(! empty($m['custom']) ? ' · mon matériau' : '');
     };
 @endphp
 
@@ -225,6 +229,8 @@
                                             </select>
                                         </label>
                                     @endif
+                                    {{-- Quantité saisie à la place du calcul (vide = calcul, affiché dans la case). --}}
+                                    <label class="coats small qty-field">Quantité <input type="text" inputmode="decimal" name="materials[{{ $key }}][qty]" value="{{ $chosen[$key]['qty'] ?? '' }}" placeholder="auto" data-material-qty aria-label="Quantité à la place du calcul : {{ $m['name'] }} ({{ $m['unit'] }})"> <span class="muted">{{ $m['unit'] }}</span></label>
                                     <label class="check small option-check"><input type="checkbox" name="materials[{{ $key }}][option]" value="1" @checked(! empty($chosen[$key]['option'])) aria-label="En option : {{ $m['name'] }}"> <span>En option</span></label>
                                 </span>
                             </div>
@@ -233,8 +239,19 @@
                     </details>
                 @endif
             @endforeach
+            {{-- Matériaux pas dans la liste : ajoutés à ce métré seulement (ou gardés dans « Mes matériaux »). --}}
+            <fieldset class="material-group extras-group">
+                <legend>Matériaux ajoutés à ce métré</legend>
+                <p class="small muted" style="margin-top:0">Un matériau qui n'est pas dans la liste : nom, quantité et unité. Il va dans le devis (à votre prix de vente) et dans la liste de commande. Pour changer la quantité d'un matériau de la liste : case « Quantité » sous le matériau coché.</p>
+                <div data-rows="extras">
+                    @foreach ($extras as $i => $x)
+                        @include('measurements._extra', ['i' => $i, 'x' => $x, 'showCosts' => $showCosts])
+                    @endforeach
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-add-row="extras"><x-icon name="plus" /> Ajouter un matériau</button>
+            </fieldset>
             @if ($showCosts)
-                <p class="small muted">Quantités au m², pureau, largeur utile, conditionnements et prix d'achat : <a href="{{ route('settings.materials') }}">Réglages → Matériaux</a>.</p>
+                <p class="small muted">Vos propres matériaux, quantités au m², pureau, largeur utile, palettes et conditionnements, prix d'achat : <a href="{{ route('settings.materials') }}">Réglages → Matériaux</a>.</p>
             @endif
         </div>
 
@@ -290,6 +307,7 @@
     <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1', 'kind' => ''], 'surfaces' => $surfaces])</template>
     <template id="tpl-lengths">@include('measurements._length', ['i' => '__i__', 'l' => ['type' => 'eaves', 'count' => '1']])</template>
     <template id="tpl-scaffolds">@include('measurements._scaffold', ['i' => '__i__', 'f' => ['count' => '1']])</template>
+    <template id="tpl-extras">@include('measurements._extra', ['i' => '__i__', 'x' => ['unit' => 'u'], 'showCosts' => $showCosts])</template>
     @if ($catalog->isNotEmpty())
         <template id="tpl-services">@include('measurements._service', ['i' => '__i__', 'v' => ['basis' => 'surface:roof']])</template>
     @endif

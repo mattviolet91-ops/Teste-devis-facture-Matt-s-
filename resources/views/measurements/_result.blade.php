@@ -112,11 +112,13 @@
     <ul class="stat-list measure-materials">
         @foreach ($materials as $m)
             <li>
-                <span>{{ $m['name'] }}@if ($m['option']) <span class="badge badge-info">option</span>@endif<br><span class="muted small">{{ $m['detail'] }}</span></span>
+                @php $packs = MeasurementQuote::packText($m); @endphp
+                <span>{{ $m['name'] }}@if ($m['option']) <span class="badge badge-info">option</span>@elseif (! empty($m['manual']) && empty($m['free'])) <span class="badge">saisie</span>@endif<br><span class="muted small">{{ $m['detail'] }}</span></span>
                 <strong>
                     {{ Calc::format($m['quantity']) }} {{ $m['unit'] }}
-                    @if ($m['packs'] !== null)<br><span class="small">soit {{ $m['packs'] }} × {{ $m['pack_label'] }}</span>@endif
+                    @if ($packs !== null)<br><span class="small">soit {{ $packs }}</span>@endif
                     @if ($showCosts && $m['cost'] !== null)<br><span class="small muted">achat {{ Money::format($m['cost']) }} HT</span>@endif
+                    @if (! empty($m['free']) && $m['selling'] !== null)<br><span class="small muted">vente {{ Money::format($m['selling']) }} HT</span>@endif
                 </strong>
             </li>
         @endforeach

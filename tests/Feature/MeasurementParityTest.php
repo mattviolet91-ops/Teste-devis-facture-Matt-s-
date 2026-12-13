@@ -44,7 +44,7 @@ class MeasurementParityTest extends TestCase
             'counts' => $r['counts'],
             'scaffold' => $r['scaffold'],
             'removal' => $r['removal'] ? [$r['removal']['kind'], $r['removal']['weight'], $r['removal']['volume'], $r['removal']['big_bags'], $r['removal']['skips']] : null,
-            'materials' => array_map(fn ($m) => [$m['key'], $m['base'], $m['quantity'], $m['packs'], $m['coats'], $m['rows'], $m['sheets'], $m['cost'], $m['option'], $m['follows']], $r['materials']),
+            'materials' => array_map(fn ($m) => [$m['key'], $m['name'], $m['unit'], $m['base'], $m['quantity'], $m['packs'], $m['loose'], $m['coats'], $m['rows'], $m['sheets'], $m['cost'], $m['unit_cost'], $m['detail_cost'], $m['option'], $m['follows'], $m['manual'], $m['calculated'], $m['price'], $m['free'], $m['detail']], $r['materials']),
             'services' => array_map(fn ($s) => [$s['catalog_item_id'], $s['basis'], $s['quantity'], $s['hours'], $s['option']], $r['services']),
             'time' => $r['time'],
             'cost' => $r['cost'],
@@ -66,7 +66,20 @@ class MeasurementParityTest extends TestCase
         app(Settings::class)->set(['metre.materials' => [
             'tuile_meca_gm' => ['cost' => 95, 'min_slope' => 40], 'gouttiere' => ['cost' => 2450], 'peinture_facade' => ['cost' => 8990], 'bac_acier' => ['cost' => 1490],
             'ardoise' => ['min_slope' => 60], 'tuiles_douille' => ['enabled' => false],
-        ], 'metre.removal' => ['ardoise' => 32], 'metre.difficulty' => ['steep' => 12.5, 'access' => 0]]);
+            'tuile_plate' => ['pack' => 600, 'pack_label' => 'palette de 600', 'cost' => 30000, 'detail_cost' => 60],
+        ], 'metre.removal' => ['ardoise' => 32], 'metre.difficulty' => ['steep' => 12.5, 'access' => 0],
+            // Vos matériaux : tuile et ardoise à vous (rang par rang), au ml, quantité fixe, rendement, supprimé.
+            MaterialLibrary::CUSTOM_SETTING => [
+                'perso_1' => ['name' => 'Tuile romane perso', 'rule' => 'rows', 'pureau' => 0.38, 'width' => 0.21, 'pack' => 280, 'cost' => 26000, 'detail_cost' => 110, 'min_slope' => 30, 'category' => 'couverture'],
+                'perso_2' => ['name' => 'Mortier', 'rule' => 'per', 'base' => 'length:ridge', 'per' => 0.5, 'unit' => 'sac', 'pack' => 10, 'pack_label' => 'palette de 10 sacs', 'cost' => 6000],
+                'perso_3' => ['name' => 'Petites fournitures', 'rule' => 'fixed', 'per' => 2, 'unit' => 'lot', 'price' => 4500],
+                'perso_4' => ['name' => 'Résine perso', 'rule' => 'coverage', 'base' => 'surface:roof', 'coverage' => 3, 'coats' => 2],
+                'perso_5' => ['name' => 'Ardoise perso', 'rule' => 'rows', 'pureau' => 0.13, 'width' => 0.25, 'slate' => true],
+                'perso_6' => ['name' => 'Supprimé', 'rule' => 'per', 'base' => 'count:downpipes', 'per' => 3, 'deleted' => true, 'enabled' => false],
+                'perso_7' => ['name' => 'Tuile sans dimensions', 'rule' => 'rows', 'per' => 12],
+            ],
+        ]);
+        $customMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], ['perso_1', 'perso_2', 'perso_3', 'perso_4', 'perso_5', 'perso_6', 'perso_7']);
         $allMaterials = array_map(fn ($key) => ['key' => $key, 'coats' => ''], array_keys(MaterialLibrary::DEFAULTS));
         $cases = [
             [
@@ -152,6 +165,34 @@ class MeasurementParityTest extends TestCase
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '4', 'slope' => '30']], 'lengths' => [['type' => 'ridge', 'length' => '6'], ['type' => 'hip', 'length' => '5', 'count' => '2']], 'materials' => [['key' => 'tuile_plate'], ['key' => 'abouts_faitage'], ['key' => 'rencontres'], ['key' => 'abouts_aretier'], ['key' => 'fixations_tuiles', 'fixing' => 'all'], ['key' => 'tuiles_rive']]],
             ['surfaces' => [['type' => 'roof', 'shape' => 'triangle', 'a' => '8', 'h' => '4', 'slope' => '40', 'count' => '4']], 'lengths' => [['type' => 'hip', 'length' => '6', 'count' => '4'], ['type' => 'eaves', 'length' => '8', 'count' => '4']], 'materials' => [['key' => 'ardoise'], ['key' => 'rencontres'], ['key' => 'abouts_faitage'], ['key' => 'fixations_tuiles'], ['key' => 'gouttiere'], ['key' => 'descente'], ['key' => 'fonds']], 'counts' => ['ends' => '0', 'downpipes' => '2', 'hip_meets' => '1', 'ridge_ends' => '']],
             ['lengths' => [['type' => 'eaves', 'length' => '12']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets']]],
+            // Quantités saisies à la place du calcul, matériaux ajoutés au métré, palettes avec détail.
+            [
+                'margin' => '10',
+                'surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '12,6', 'h' => '5,25', 'slope' => '35', 'count' => '2']],
+                'lengths' => [['type' => 'ridge', 'length' => '12,6'], ['type' => 'eaves', 'length' => '12,6', 'count' => '2'], ['type' => 'verge', 'length' => '6,41', 'count' => '4']],
+                'materials' => [
+                    ['key' => 'tuile_plate'], ['key' => 'liteaux', 'qty' => '400,5'], ['key' => 'tuiles_rive', 'qty' => '60'],
+                    ['key' => 'bac_acier', 'qty' => '160', 'option' => '1'], ['key' => 'gouttiere', 'qty' => '0'], ['key' => 'demoussant', 'qty' => 'abc'],
+                    ['key' => 'descente', 'qty' => '6'], ['key' => 'ecran', 'qty' => ' '],
+                ],
+                'extras' => [
+                    ['name' => 'Bâche', 'qty' => '2', 'unit' => 'u', 'cost' => '35', 'price' => '60'],
+                    ['name' => '', 'qty' => '5'],
+                    ['name' => 'Silicone', 'qty' => '', 'unit' => 'zz'],
+                    ['name' => 'Sable', 'qty' => '0,75', 'unit' => 'm³', 'price' => '45,5', 'option' => '1'],
+                    ['name' => 'Joint', 'qty' => '3×4', 'unit' => 'ml', 'cost' => '1,99'],
+                ],
+            ],
+            // Votre tuile (rang par rang, à la palette) : liteaux, rives, fixations et pente minimale suivent.
+            [
+                'margin' => '5',
+                'surfaces' => [['type' => 'roof', 'shape' => 'trapeze', 'label' => 'Long pan', 'a' => '13', 'b' => '4', 'h' => '4,5', 'slope' => '25', 'slope_unit' => 'pct', 'count' => '2']],
+                'lengths' => [['type' => 'ridge', 'length' => '9'], ['type' => 'hip', 'length' => '6', 'count' => '4'], ['type' => 'verge', 'length' => '4'], ['type' => 'eaves', 'length' => '13', 'count' => '2']],
+                'materials' => [['key' => 'perso_1'], ['key' => 'liteaux'], ['key' => 'tuiles_rive'], ['key' => 'fixations_tuiles', 'fixing' => 'half'], ['key' => 'perso_2'], ['key' => 'perso_3'], ['key' => 'perso_4', 'coats' => '3'], ['key' => 'perso_6']],
+                'counts' => ['downpipes' => '2'],
+            ],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5', 'slope' => '45']], 'materials' => [['key' => 'perso_5'], ['key' => 'crochets_ardoise'], ['key' => 'fixations_tuiles'], ['key' => 'perso_7']]],
+            ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '8', 'h' => '5', 'slope' => '45']], 'materials' => [['key' => 'perso_7'], ['key' => 'liteaux']], 'removal' => ['kind' => 'tuile_plate']],
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '6', 'h' => '3', 'slope' => '25']], 'lengths' => [['type' => 'eaves', 'length' => '6']], 'counts' => ['downpipes' => '1'], 'materials' => [['key' => 'gouttiere'], ['key' => 'bac_acier']], 'services' => [['catalog_item_id' => '2', 'basis' => 'length:all']]],
             ['surfaces' => [['type' => 'roof', 'shape' => 'rect', 'a' => '10', 'h' => '5']], 'removal' => ['kind' => 'autre', 'kg' => '55'], 'counts' => ['downpipes' => '4', 'ends' => '0'], 'materials' => [['key' => 'naissances'], ['key' => 'fonds'], ['key' => 'angles']]],
             ['margin' => '7,5', 'surfaces' => [], 'lengths' => [['type' => 'eaves', 'length' => '33,33', 'count' => '3']], 'materials' => [['key' => 'gouttiere'], ['key' => 'crochets'], ['key' => 'peinture_zinguerie']]],
@@ -173,7 +214,8 @@ class MeasurementParityTest extends TestCase
                     ['type' => 'eaves', 'length' => $n(), 'count' => (string) mt_rand(1, 3)], ['type' => 'ridge', 'length' => $n()],
                     ['type' => ['hip', 'valley', 'verge', 'flashing', 'downpipe'][mt_rand(0, 4)], 'length' => $n(), 'count' => (string) mt_rand(1, 4)],
                 ],
-                'materials' => array_map(fn ($m) => $m + ['fixing' => ['', 'third', 'half', 'all', 'x'][mt_rand(0, 4)]], array_slice($allMaterials, mt_rand(0, 6))),
+                'materials' => array_map(fn ($m) => $m + ['fixing' => ['', 'third', 'half', 'all', 'x'][mt_rand(0, 4)]] + (mt_rand(0, 5) === 0 ? ['qty' => $n()] : []), array_merge(array_slice($allMaterials, mt_rand(0, 6)), $customMaterials)),
+                'extras' => [['name' => 'Ajout '.$i, 'qty' => mt_rand(0, 1) ? $n() : '', 'unit' => ['u', 'm²', 'sac', 'L', 'x'][mt_rand(0, 4)], 'cost' => mt_rand(0, 1) ? $n() : '', 'price' => mt_rand(0, 1) ? $n() : '', 'option' => (string) mt_rand(0, 1)]],
                 'difficulty' => ['steep' => (string) mt_rand(0, 1), 'high' => (string) mt_rand(0, 1), 'access' => (string) mt_rand(0, 1)],
                 'services' => [['catalog_item_id' => '1', 'basis' => 'surface:all', 'hours' => $n()], ['catalog_item_id' => '2', 'basis' => 'length:eaves', 'option' => (string) mt_rand(0, 1)]],
                 'counts' => ['downpipes' => (string) mt_rand(0, 4), 'ends' => '', 'corners' => (string) mt_rand(0, 4), 'hip_meets' => mt_rand(0, 1) ? '' : (string) mt_rand(0, 3), 'ridge_ends' => mt_rand(0, 1) ? '' : (string) mt_rand(0, 3)],

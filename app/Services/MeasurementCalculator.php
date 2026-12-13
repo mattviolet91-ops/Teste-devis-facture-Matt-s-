@@ -273,12 +273,37 @@ class MeasurementCalculator
             foreach ($materials as $material) {
                 $m = $library[$material['key']];
                 $applies = (array) $m['applies'];
-                $zeroIsFine = $m['basis'] === 'count'
-                    && count(array_filter($applies, fn ($t) => in_array($t, MaterialLibrary::SHAPE_COUNTS, true) || $explicit($t))) === count($applies);
+                $zeroIsFine = $material['manual'] || ($m['basis'] === 'count'
+                    && count(array_filter($applies, fn ($t) => in_array($t, MaterialLibrary::SHAPE_COUNTS, true) || $explicit($t))) === count($applies));
                 if ($material['base'] <= 0 && ! $zeroIsFine) {
                     $notes[] = '« '.$material['name'].' » : quantité 0, '.self::missing($m).'.';
                 }
             }
+        }
+
+        // Matériaux ajoutés au métré (pas dans la liste) : nom, quantité et unité saisis, prix facultatifs.
+        foreach (array_values((array) ($data['extras'] ?? [])) as $i => $row) {
+            $row = (array) $row;
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $unit = array_key_exists((string) ($row['unit'] ?? ''), MaterialLibrary::UNITS) ? (string) $row['unit'] : 'u';
+            $quantity = self::round(self::number($row['qty'] ?? ''));
+            $cost = (int) round(self::number($row['cost'] ?? '') * 100);
+            $price = (int) round(self::number($row['price'] ?? '') * 100);
+            if ($quantity <= 0) {
+                $notes[] = '« '.$name.' » : quantité 0, indiquez la quantité.';
+            }
+            $materials[] = [
+                'key' => 'libre-'.($i + 1), 'name' => $name, 'category' => 'divers', 'mode' => 'free',
+                'base' => $quantity, 'base_unit' => $unit, 'coats' => null, 'detail' => 'ajouté à ce métré',
+                'quantity' => $quantity, 'unit' => $unit, 'pack' => null, 'pack_label' => null, 'packs' => null, 'loose' => null,
+                'rows' => null, 'sheets' => null, 'unit_cost' => $cost > 0 ? $cost : null, 'detail_cost' => null,
+                'cost' => $cost > 0 ? (int) self::round($quantity * $cost, 0) : null,
+                'option' => self::flag($row['option'] ?? ''), 'catalog_item_id' => null, 'follows' => null,
+                'manual' => true, 'calculated' => null, 'price' => $price > 0 ? $price : null, 'free' => true,
+            ];
         }
 
         // Prestations du catalogue (main d'œuvre) : quantité reprise d'un total du métré.
@@ -351,10 +376,11 @@ class MeasurementCalculator
 
         // Alertes : couverture sous sa pente minimale (réglages), dépose de fibrociment (amiante).
         $warnings = [];
+        $coverings = $this->library->coverings();
         foreach ($choices as $choice) {
             $m = $library[$choice['key']];
             $min = (float) ($m['min_slope'] ?? 0);
-            if ($min <= 0 || ! in_array($m['key'], MaterialLibrary::COVERINGS, true)) {
+            if ($min <= 0 || ! in_array($m['key'], $coverings, true)) {
                 continue;
             }
             $low = array_filter($surfaces, fn ($s) => $s['type'] === 'roof' && $s['gross'] > 0 && $s['slope_pct'] !== null && $s['slope_pct'] < $min);
@@ -427,7 +453,8 @@ class MeasurementCalculator
         $lengthCovered = fn (string $type) => (bool) array_filter($chosen, fn ($m) => $m['basis'] === 'length' && in_array($type, (array) $m['applies'], true))
             || (bool) array_filter($services, fn ($s) => $s['catalog_item_id'] && in_array($s['basis'], ['length:'.$type, 'length:all'], true));
         $countCovered = fn (string $type) => (bool) array_filter($chosen, fn ($m) => $m['basis'] === 'count' && in_array($type, (array) $m['applies'], true));
-        $reroof = $removal || (bool) array_filter($choices, fn ($c) => in_array($c['key'], MaterialLibrary::COVERINGS, true) && ! self::flag($c['option'] ?? ''));
+        $coverings = $this->library->coverings();
+        $reroof = $removal || (bool) array_filter($choices, fn ($c) => in_array($c['key'], $coverings, true) && ! self::flag($c['option'] ?? ''));
 
         $notes = [];
         if ($reroof) {
@@ -587,7 +614,13 @@ class MeasurementCalculator
         $follow = (string) ($m['follow'] ?? '');
         $tileText = $tile ? $tile['name'].', pureau '.self::format((float) $tile['pureau'] * 100, 1).' cm' : '';
 
-        if ($m['basis'] === 'count') {
+        if ($m['basis'] === 'fixed') {
+            // Votre matériau « quantité fixe par chantier » : sans marge.
+            $base = 1.0;
+            $baseUnit = 'chantier';
+            $needed = $this->roundUp((float) $m['per'], $m['unit']);
+            $detail = 'quantité par chantier';
+        } elseif ($m['basis'] === 'count') {
             $base = (float) array_sum(array_map(fn ($t) => $counts[$t] ?? 0, $applies));
             $baseUnit = 'u';
             $per = (float) $m['per'];
@@ -619,7 +652,7 @@ class MeasurementCalculator
                 $detail = self::format($base).' ml de rive, une tuile par rang ('.$tileText.')'.$marginText
                     .($sides ? ' ; '.self::format($needed / 2, 0).' gauches et '.self::format($needed / 2, 0).' droites' : '');
                 $follows = $follow;
-            } elseif ($follow === 'fixing' && $tile && $tile['key'] !== 'ardoise' && $m['basis'] === 'surface') {
+            } elseif ($follow === 'fixing' && $tile && empty($tile['slate']) && $m['basis'] === 'surface') {
                 // Tuiles fixées : toujours aux rives, à l'égout, au faîtage, aux arêtiers et aux noues ;
                 // en partie courante selon la règle choisie (pente, zone de vent, notice du fabricant).
                 [$tiles] = $this->tilesByRows($surfaces, (array) $tile['applies'], (float) $tile['pureau'], (float) $tile['width']);
@@ -637,7 +670,7 @@ class MeasurementCalculator
                     .($share > 0 ? ' + '.$ruleText.' '.self::format($part, 0) : '')
                     .' = '.self::format($fixed, 0).($share > 0 ? '' : ', '.$ruleText).' ('.$tile['name'].')'.$marginText;
                 $follows = $follow;
-            } elseif ($follow === 'ardoise' && $tile && $tile['key'] === 'ardoise') {
+            } elseif ($follow === 'ardoise' && $tile && ! empty($tile['slate'])) {
                 // Un crochet par ardoise.
                 [$tiles] = $this->tilesByRows($surfaces, (array) $tile['applies'], (float) $tile['pureau'], (float) $tile['width']);
                 $needed = ceil(self::round($tiles * (1 + $margin / 100), 6));
@@ -668,9 +701,34 @@ class MeasurementCalculator
             }
         }
 
+        // Quantité saisie dans le métré : elle remplace le calcul (gardé pour comparer).
+        $calculated = $needed;
+        $manual = trim((string) ($choice['qty'] ?? '')) !== '';
+        if ($manual) {
+            $needed = self::round(self::number($choice['qty']));
+            $detail = 'quantité saisie (calcul : '.self::format($calculated).' '.$m['unit'].') · '.$detail;
+            $sheets = null;
+        }
+
+        // Conditionnement (palette, rouleau, boîte…) ; s'il est aussi vendu à l'unité (palette entamée),
+        // le reste au détail, sauf quand un conditionnement entier revient moins cher.
         $pack = (float) ($m['pack'] ?? 0);
-        $packs = $pack > 0 && $sheets === null ? (int) ceil(self::round($needed / $pack, 6)) : null;
         $cost = (int) ($m['cost'] ?? 0);
+        $detailCost = (int) ($m['detail_cost'] ?? 0);
+        $packs = null;
+        $loose = null;
+        if ($pack > 0 && $sheets === null) {
+            $packs = (int) ceil(self::round($needed / $pack, 6));
+            if ($cost > 0 && $detailCost > 0) {
+                $full = (int) floor(self::round($needed / $pack, 6));
+                $rest = self::round($needed - $full * $pack);
+                if ($rest > 0 && $rest * $detailCost < $cost) {
+                    $packs = $full;
+                    $loose = $rest;
+                }
+            }
+        }
+        $amount = $cost > 0 ? (int) self::round(($packs ?? $needed) * $cost + ($loose ?? 0) * $detailCost, 0) : null;
 
         return [
             'key' => $m['key'],
@@ -686,14 +744,21 @@ class MeasurementCalculator
             'pack' => $pack > 0 ? $pack : null,
             'pack_label' => $m['pack_label'],
             'packs' => $packs,
+            'loose' => $loose,
             'rows' => $rows,
             'sheets' => $sheets,
             'unit_cost' => $cost > 0 ? $cost : null,
-            'cost' => $cost > 0 ? (int) self::round(($packs ?? $needed) * $cost, 0) : null,
+            'detail_cost' => $detailCost > 0 ? $detailCost : null,
+            'cost' => $amount,
             'option' => self::flag($choice['option'] ?? ''),
             'catalog_item_id' => $m['catalog_item_id'] ?? null,
             // Calculé d'après la tuile choisie (liteaux, tuiles de rive, crochets d'ardoise).
             'follows' => $follows,
+            'manual' => $manual,
+            'calculated' => $calculated,
+            // Prix de vente HT par unité (vos matériaux), pour le devis sans prestation de la bibliothèque.
+            'price' => ($price = (int) ($m['price'] ?? 0)) > 0 ? $price : null,
+            'free' => false,
         ];
     }
 
@@ -726,10 +791,10 @@ class MeasurementCalculator
         return [$length, $lines];
     }
 
-    /** Pièces : nombre entier ; mètres, m² et litres : au centième supérieur. */
+    /** m², ml, litres, kg, m³ : au centième supérieur ; pièces, sacs, rouleaux… : nombre entier. */
     private function roundUp(float $value, string $unit): float
     {
-        return $unit === 'u' ? ceil(self::round($value, 6)) : self::round(ceil(self::round($value * 100, 6)) / 100);
+        return in_array($unit, MaterialLibrary::DECIMAL_UNITS, true) ? self::round(ceil(self::round($value * 100, 6)) / 100) : ceil(self::round($value, 6));
     }
 
     /**

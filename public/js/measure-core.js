@@ -133,8 +133,10 @@
     };
   }
 
+  // m², ml, litres, kg, m³ : au centième supérieur ; pièces, sacs, rouleaux… : nombre entier (comme le serveur).
+  var DECIMAL_UNITS = ['m²', 'ml', 'L', 'kg', 'm³'];
   function roundUp(value, unit) {
-    return unit === 'u' ? Math.ceil(round(value, 6)) : round(Math.ceil(round(value * 100, 6)) / 100);
+    return DECIMAL_UNITS.indexOf(unit) !== -1 ? round(Math.ceil(round(value * 100, 6)) / 100) : Math.ceil(round(value, 6));
   }
 
   function tilesByRows(surfaces, applies, pureau, width) {
@@ -198,7 +200,13 @@
     var follow = String(m.follow || '');
     var tileText = tile ? tile.name + ', pureau ' + format(Number(tile.pureau) * 100, 1) + ' cm' : '';
 
-    if (m.basis === 'count') {
+    if (m.basis === 'fixed') {
+      // Votre matériau « quantité fixe par chantier » : sans marge.
+      base = 1;
+      baseUnit = 'chantier';
+      needed = roundUp(Number(m.per), m.unit);
+      detail = 'quantité par chantier';
+    } else if (m.basis === 'count') {
       base = applies.reduce(function (sum, t) { return sum + (counts[t] || 0); }, 0);
       baseUnit = 'u';
       var perCount = Number(m.per);
@@ -222,7 +230,7 @@
         detail = format(base) + ' ml de rive, une tuile par rang (' + tileText + ')' + marginText
           + (sides ? ' ; ' + format(needed / 2, 0) + ' gauches et ' + format(needed / 2, 0) + ' droites' : '');
         follows = follow;
-      } else if (follow === 'fixing' && tile && tile.key !== 'ardoise' && m.basis === 'surface') {
+      } else if (follow === 'fixing' && tile && !tile.slate && m.basis === 'surface') {
         // Tuiles fixées : toujours aux rives, à l'égout, au faîtage, aux arêtiers et aux noues ; ailleurs selon la règle choisie.
         var all = tilesByRows(surfaces, tile.applies || [], Number(tile.pureau), Number(tile.width));
         var rules = config.fixing || { '': ['', 0, 'partie courante non fixée'] };
@@ -239,7 +247,7 @@
           + (share > 0 ? ' + ' + ruleText + ' ' + format(part, 0) : '')
           + ' = ' + format(fixed, 0) + (share > 0 ? '' : ', ' + ruleText) + ' (' + tile.name + ')' + marginText;
         follows = follow;
-      } else if (follow === 'ardoise' && tile && tile.key === 'ardoise') {
+      } else if (follow === 'ardoise' && tile && tile.slate) {
         var slates = tilesByRows(surfaces, tile.applies || [], Number(tile.pureau), Number(tile.width));
         needed = Math.ceil(round(slates[0] * (1 + margin / 100), 6));
         detail = 'un crochet par ardoise : ' + format(needed, 0) + ' u' + (margin > 0 ? ', marge comprise' : '');
@@ -266,15 +274,37 @@
           : format(base) + ' ' + baseUnit + ' × ' + format(per) + ' ' + m.unit + '/' + baseUnit) + marginText;
       }
     }
+    // Quantité saisie dans le métré : elle remplace le calcul (gardé pour comparer).
+    var calculated = needed;
+    var manual = String(choice.qty === undefined || choice.qty === null ? '' : choice.qty).trim() !== '';
+    if (manual) {
+      needed = round(number(choice.qty));
+      detail = 'quantité saisie (calcul : ' + format(calculated) + ' ' + m.unit + ') · ' + detail;
+      sheets = null;
+    }
+
+    // Conditionnement ; vendu aussi à l'unité : le reste au détail, sauf si un conditionnement entier revient moins cher.
     var pack = Number(m.pack || 0);
-    var packs = pack > 0 && sheets === null ? Math.ceil(round(needed / pack, 6)) : null;
     var cost = trunc(Number(m.cost || 0));
+    var detailCost = trunc(Number(m.detail_cost || 0));
+    var packs = null, loose = null;
+    if (pack > 0 && sheets === null) {
+      packs = Math.ceil(round(needed / pack, 6));
+      if (cost > 0 && detailCost > 0) {
+        var full = Math.floor(round(needed / pack, 6));
+        var rest = round(needed - full * pack);
+        if (rest > 0 && rest * detailCost < cost) { packs = full; loose = rest; }
+      }
+    }
+    var price = trunc(Number(m.price || 0));
     return {
       key: m.key, name: m.name, category: m.category, mode: m.mode, base: base, base_unit: baseUnit, coats: coats,
       detail: detail, quantity: needed, unit: m.unit, pack: pack > 0 ? pack : null, pack_label: m.pack_label || null,
-      packs: packs, rows: rows, sheets: sheets,
-      unit_cost: cost > 0 ? cost : null, cost: cost > 0 ? round((packs !== null ? packs : needed) * cost, 0) : null,
-      option: flag(choice.option), catalog_item_id: m.catalog_item_id || null, follows: follows
+      packs: packs, loose: loose, rows: rows, sheets: sheets,
+      unit_cost: cost > 0 ? cost : null, detail_cost: detailCost > 0 ? detailCost : null,
+      cost: cost > 0 ? round((packs !== null ? packs : needed) * cost + (loose || 0) * detailCost, 0) : null,
+      option: flag(choice.option), catalog_item_id: m.catalog_item_id || null, follows: follows,
+      manual: manual, calculated: calculated, price: price > 0 ? price : null, free: false
     };
   }
 
@@ -453,10 +483,32 @@
       materials.forEach(function (m) {
         var lib = config.library[m.key];
         var applies = lib.applies || [];
-        var zeroIsFine = lib.basis === 'count' && applies.filter(function (t) { return shapeCounts.indexOf(t) !== -1 || explicit(t); }).length === applies.length;
+        var zeroIsFine = m.manual || (lib.basis === 'count' && applies.filter(function (t) { return shapeCounts.indexOf(t) !== -1 || explicit(t); }).length === applies.length);
         if (m.base <= 0 && !zeroIsFine) { notes.push('« ' + m.name + ' » : quantité 0, ' + missing(lib, config) + '.'); }
       });
     }
+
+    // Matériaux ajoutés au métré (pas dans la liste) : nom, quantité et unité saisis, prix facultatifs.
+    var units = config.units || {};
+    (data.extras || []).forEach(function (row, i) {
+      row = row || {};
+      var name = String(row.name || '').trim();
+      if (name === '') { return; }
+      var unit = has(units, String(row.unit || '')) ? String(row.unit) : 'u';
+      var quantity = round(number(row.qty));
+      var cost = Math.round(number(row.cost) * 100);
+      var price = Math.round(number(row.price) * 100);
+      if (quantity <= 0) { notes.push('« ' + name + ' » : quantité 0, indiquez la quantité.'); }
+      materials.push({
+        key: 'libre-' + (i + 1), name: name, category: 'divers', mode: 'free',
+        base: quantity, base_unit: unit, coats: null, detail: 'ajouté à ce métré',
+        quantity: quantity, unit: unit, pack: null, pack_label: null, packs: null, loose: null,
+        rows: null, sheets: null, unit_cost: cost > 0 ? cost : null, detail_cost: null,
+        cost: cost > 0 ? round(quantity * cost, 0) : null,
+        option: flag(row.option), catalog_item_id: null, follows: null,
+        manual: true, calculated: null, price: price > 0 ? price : null, free: true
+      });
+    });
 
     var services = (data.services || []).map(function (s) {
       s = s || {};

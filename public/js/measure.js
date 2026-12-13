@@ -68,9 +68,10 @@
     openings: ['kind', 'label', 'w', 'h', 'count', 'surface'],
     lengths: ['type', 'label', 'length', 'count'],
     scaffolds: ['label', 'length', 'height', 'count'],
-    services: ['catalog_item_id', 'basis', 'qty', 'hours', 'option']
+    services: ['catalog_item_id', 'basis', 'qty', 'hours', 'option'],
+    extras: ['name', 'qty', 'unit', 'cost', 'price', 'option', 'keep']
   };
-  var NAMES = { surfaces: 'Surface', openings: 'Ouverture', lengths: 'Longueur', scaffolds: 'Façade', services: 'Prestation' };
+  var NAMES = { surfaces: 'Surface', openings: 'Ouverture', lengths: 'Longueur', scaffolds: 'Façade', services: 'Prestation', extras: 'Matériau' };
 
   function rows(kind) { return Array.prototype.slice.call(form.querySelectorAll('[data-rows="' + kind + '"] > [data-row]')); }
   function field(row, key) { return row.querySelector('[name$="[' + key + ']"]'); }
@@ -100,6 +101,7 @@
           key: box.getAttribute('data-material'),
           coats: read(box.querySelector('[name$="[coats]"]')),
           fixing: read(box.querySelector('[name$="[fixing]"]')),
+          qty: read(box.querySelector('[name$="[qty]"]')),
           option: read(box.querySelector('[name$="[option]"]'))
         });
       }
@@ -150,9 +152,18 @@
   }
   function selling(m) {
     var item = m.catalog_item_id ? config.catalog[m.catalog_item_id] : null;
-    if (!item) { return null; }
-    var quantity = unitKey(item.unit) !== unitKey(m.unit) && m.packs !== null ? m.packs : m.quantity;
+    if (!item) { return m.price ? Math.round(m.quantity * m.price) : null; }
+    // Palettes entières, et la palette entamée en fraction (même règle que le serveur).
+    var packs = m.packs !== null ? m.packs + (m.loose && m.pack > 0 ? Core.round(m.loose / m.pack, 2) : 0) : null;
+    var quantity = unitKey(item.unit) !== unitKey(m.unit) && packs !== null ? packs : m.quantity;
     return Math.round(quantity * item.price);
+  }
+  // « 7 × palette de 240 », « 6 × palette de 240 + 131 u au détail », « 131 u au détail ».
+  function packText(m) {
+    if (m.packs === null || m.packs === undefined) { return null; }
+    var loose = m.loose ? Core.format(m.loose) + ' ' + m.unit + ' au détail' : '';
+    if (m.packs <= 0) { return loose || null; }
+    return m.packs + ' × ' + m.pack_label + (loose ? ' + ' + loose : '');
   }
 
   function render(result) {
@@ -255,10 +266,12 @@
           sell += price || 0;
           if (m.cost !== null && price !== null) { pairs++; gain += price - m.cost; gainBase += price; }
         }
+        var packs = packText(m);
         statItem(mlist, m.name, Core.format(m.quantity) + ' ' + m.unit, m.detail, [
-          m.packs !== null ? ['soit ' + m.packs + ' × ' + m.pack_label] : null,
-          config.showCosts && m.cost !== null ? ['achat ' + money(m.cost) + ' HT', 'small muted'] : null
-        ], m.option ? badge('option', 'badge-info') : null);
+          packs ? ['soit ' + packs] : null,
+          config.showCosts && m.cost !== null ? ['achat ' + money(m.cost) + ' HT', 'small muted'] : null,
+          m.free && price !== null ? ['vente ' + money(price) + ' HT', 'small muted'] : null
+        ], m.option ? badge('option', 'badge-info') : (m.manual && !m.free ? badge('saisie') : null));
       });
       box.appendChild(mlist);
     }
@@ -305,6 +318,13 @@
     // Pièces de zinguerie : la valeur automatique s'affiche dans la case vide.
     form.querySelectorAll('[data-count]').forEach(function (input) {
       if (input.value.trim() === '') { input.placeholder = 'auto : ' + result.counts[input.getAttribute('data-count')]; }
+    });
+    // Quantité d'un matériau coché : le calcul s'affiche dans la case (à remplir seulement pour le remplacer).
+    var byKey = {};
+    result.materials.forEach(function (m) { byKey[m.key] = m; });
+    form.querySelectorAll('[data-material-qty]').forEach(function (input) {
+      var m = byKey[input.closest('[data-material]').getAttribute('data-material')];
+      input.placeholder = m ? 'auto : ' + Core.format(m.manual ? m.calculated : m.quantity) : 'auto';
     });
   }
 
