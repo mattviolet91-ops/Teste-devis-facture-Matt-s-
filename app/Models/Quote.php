@@ -173,17 +173,32 @@ class Quote extends Model
      */
     public function paymentAllowedFrom(): ?Carbon
     {
-        if (! $this->signed_at || ! $this->signed_on_site || $this->urgent_repair || ! $this->client?->isIndividual()) {
-            return null;
-        }
-
-        return $this->signed_at->copy()->startOfDay()->addDays(8);
+        return $this->legalSigning()?->signed_at->copy()->startOfDay()->addDays(8);
     }
 
     /**
-     * Devis signé chez le client, sans urgence, dans le délai de 7 jours : le client
-     * peut encore confirmer qu'il a demandé une intervention urgente.
+     * Signature chez le client qui fait courir ce délai : celle de ce devis ou, pour une
+     * nouvelle version, celle d'une version précédente (le délai court toujours depuis la
+     * signature chez le client la plus récente). Null : pas de délai.
      */
+    public function legalSigning(): ?self
+    {
+        if ($this->urgent_repair || ! $this->client?->isIndividual()) {
+            return null;
+        }
+        $signing = null;
+        $seen = [];
+        for ($version = $this; $version && ! in_array($version->id, $seen, true); $version = $version->replaces) {
+            $seen[] = $version->id;
+            if ($version->signed_at && $version->signed_on_site && ! $version->urgent_repair
+                && (! $signing || $version->signed_at->gt($signing->signed_at))) {
+                $signing = $version;
+            }
+        }
+
+        return $signing;
+    }
+
     /**
      * Devis accepté : ce que le client a déjà réglé et ce qu'il lui reste à payer, toutes
      * factures du devis comprises (acompte, situations, solde). Les factures annulées ne
@@ -218,6 +233,10 @@ class Quote extends Model
         ];
     }
 
+    /**
+     * Devis signé chez le client, sans urgence, dans le délai de 7 jours : le client
+     * peut encore confirmer qu'il a demandé une intervention urgente.
+     */
     public function canConfirmUrgent(): bool
     {
         return ($from = $this->paymentAllowedFrom()) !== null && $from->isFuture() && in_array($this->status, ['accepted'], true);

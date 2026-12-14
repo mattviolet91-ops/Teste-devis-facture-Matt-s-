@@ -28,6 +28,8 @@
             <h2>Proposition non retenue</h2>
             <p>@if ($chosen)Vous avez {{ $quote->isSigned() ? 'finalement ' : '' }}choisi la <a href="{{ route('portal.quote', $chosen->public_token) }}">proposition {{ $letters[$chosen->id] }}{{ $chosen->proposal_label ? ' : '.$chosen->proposal_label : '' }}</a>.@if ($quote->isSigned()) Ce choix remplace votre accord du {{ $quote->signed_at->format('d/m/Y') }} sur cette proposition-ci.@endif Merci pour votre confiance !@else Une autre proposition a été retenue.@endif</p>
         </div>
+    @elseif ($quote->status === 'replaced')
+        <div class="card portal-status"><h2>Devis remplacé</h2><p>Une nouvelle version de ce devis vous a été adressée{{ $quote->isSigned() ? ' (vous aviez signé celui-ci le '.$quote->signed_at->format('d/m/Y').')' : '' }}. Utilisez le lien reçu avec la nouvelle version.</p></div>
     @elseif ($quote->isSigned())
         <div class="card portal-status portal-ok">
             <h2><x-icon name="check-circle" /> Devis accepté</h2>
@@ -38,8 +40,6 @@
         <div class="card portal-status portal-ok"><h2><x-icon name="check-circle" /> Devis accepté</h2><p>Merci pour votre confiance.</p></div>
     @elseif ($quote->status === 'refused')
         <div class="card portal-status"><h2>Devis refusé</h2><p>Votre réponse a été enregistrée. N'hésitez pas à nous recontacter.</p></div>
-    @elseif ($quote->status === 'replaced')
-        <div class="card portal-status"><h2>Devis remplacé</h2><p>Une nouvelle version de ce devis vous a été adressée. Utilisez le lien reçu avec la nouvelle version.</p></div>
     @elseif (! $quote->canBeSignedOnline())
         <div class="card portal-status"><h2>Devis expiré</h2><p>La validité de ce devis est dépassée. Contactez-nous pour une mise à jour.</p></div>
     @endif

@@ -12,7 +12,7 @@
     <div class="page-head">
         <div>
             <h1>Intervention urgente</h1>
-            <p>Devis {{ $quote->number }}{{ $quote->title ? ' — '.$quote->title : '' }} — {{ Money::format($quote->total_ttc) }}, signé le {{ $quote->signed_at->format('d/m/Y') }}</p>
+            <p>Devis {{ $quote->number }}{{ $quote->title ? ' — '.$quote->title : '' }} — {{ Money::format($quote->total_ttc) }}, {{ $quote->legalSigning()->is($quote) ? 'signé' : 'version '.$quote->legalSigning()->number.' signée' }} le {{ $quote->legalSigning()->signed_at->format('d/m/Y') }}</p>
         </div>
     </div>
 

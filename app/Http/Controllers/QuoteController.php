@@ -125,6 +125,7 @@ class QuoteController extends Controller
         return view('quotes.show', [
             'quote' => $quote,
             'totals' => $this->quotes->breakdown($quote),
+            'replacementProblem' => $this->quotes->replacementProblem($quote),
             'history' => $history,
             'clients' => Client::query()->alphabetical()->get(['id', 'type', 'civility', 'first_name', 'last_name', 'company_name']),
         ]);
@@ -396,7 +397,8 @@ class QuoteController extends Controller
         $draft = $pending ?? $this->quotes->revise($quote);
 
         return redirect()->route('quotes.edit', $draft)
-            ->with('status', "Modification du devis {$quote->number} : changez ce qu'il faut puis envoyez-le. Il deviendra {$this->quotes->versionNumber($quote->number)} et remplacera l'ancien.");
+            ->with('status', "Modification du devis {$quote->number} : changez ce qu'il faut puis envoyez-le. Il deviendra {$this->quotes->versionNumber($quote->number)} et remplacera l'ancien."
+                .($quote->status === 'accepted' ? ' Le client devra accepter cette nouvelle version.' : ''));
     }
 
     public function duplicate(Request $request, Quote $quote): RedirectResponse

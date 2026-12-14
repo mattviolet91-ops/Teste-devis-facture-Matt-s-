@@ -33,10 +33,11 @@ class PaymentRequestService
         if ($invoice && ($from = $invoice->paymentWaitUntil())) {
             return "Le devis de la facture {$invoice->number} a été signé à domicile il y a moins de 7 jours : aucun paiement ne peut être reçu avant le {$from->format('d/m/Y')} (délai légal), sauf intervention urgente confirmée par le client.";
         }
-        $waiting = $client->quotes()->where('status', 'accepted')->get()
+        // Devis accepté, ou nouvelle version envoyée d'un devis signé à domicile (le délai court toujours).
+        $waiting = $client->quotes()->whereIn('status', ['accepted', 'sent', 'expired'])->get()
             ->first(fn (Quote $q) => ($from = $q->paymentAllowedFrom()) && $from->isFuture());
         if ($waiting && (! $invoice || $invoice->quote_id === $waiting->id)) {
-            return "Le devis {$waiting->number} de ce client a été signé à domicile il y a moins de 7 jours : aucun paiement ne peut être reçu avant le {$waiting->paymentAllowedFrom()->format('d/m/Y')} (délai légal), sauf intervention urgente confirmée par le client.";
+            return "Le devis {$waiting->legalSigning()->number} de ce client a été signé à domicile il y a moins de 7 jours : aucun paiement ne peut être reçu avant le {$waiting->paymentAllowedFrom()->format('d/m/Y')} (délai légal), sauf intervention urgente confirmée par le client.";
         }
 
         return null;

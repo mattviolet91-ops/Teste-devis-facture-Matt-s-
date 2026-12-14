@@ -243,8 +243,8 @@ class ProposalService
         return $quote;
     }
 
-    /** Chantier, interventions prévues et frais de l'ancienne proposition passent sur la nouvelle. */
-    private function transfer(Quote $from, Quote $to): void
+    /** Chantier, interventions prévues et frais de l'ancien devis (proposition ou version) passent sur le nouveau. */
+    public function transfer(Quote $from, Quote $to): void
     {
         if ($from->project_id && ! $to->project_id) {
             $to->forceFill(['project_id' => $from->project_id])->save();

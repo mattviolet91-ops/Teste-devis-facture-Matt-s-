@@ -248,6 +248,41 @@ class LegalPaymentDelayTest extends TestCase
         $this->assertFalse($home->fresh()->canConfirmUrgent());
     }
 
+    public function test_new_version_of_a_quote_signed_at_home_keeps_the_seven_days(): void
+    {
+        $quote = $this->quote();
+        $this->signOnSite($quote);
+        // Deux jours après, le client demande un changement : nouvelle version envoyée.
+        Carbon::setTestNow('2026-10-14 10:00');
+        $this->post(route('quotes.revise', $quote));
+        $version = Quote::query()->latest('id')->firstOrFail();
+        $this->post(route('quotes.send', $version))->assertSessionHasNoErrors();
+        $quote = $quote->fresh();
+        $this->assertSame('replaced', $quote->status);
+
+        // En attendant sa réponse, aucun paiement non plus avant le 20/10.
+        $this->post(route('payments.requests.store'), ['client_id' => $quote->client_id, 'label' => 'Acompte', 'amount' => '90', 'mode' => 'card'])
+            ->assertSessionHasErrors(['invoice_id' => "Le devis {$quote->number} de ce client a été signé à domicile il y a moins de 7 jours : aucun paiement ne peut être reçu avant le 20/10/2026 (délai légal), sauf intervention urgente confirmée par le client."]);
+
+        // Accord donné par téléphone : la nouvelle version garde le délai de la signature chez le client.
+        $this->post(route('quotes.accept', $version))->assertSessionHasNoErrors();
+        $version = $version->fresh();
+        $this->assertSame('2026-10-20', $version->paymentAllowedFrom()?->toDateString());
+        $this->get(route('quotes.show', $version))->assertOk()
+            ->assertSee("Devis {$quote->number} signé chez le client le 12/10/2026")->assertSee('Intervention urgente ?');
+        $this->get(route('quotes.urgent', $version))->assertOk()->assertSee("version {$quote->number} signée le 12/10/2026");
+        $invoice = $this->invoice($version);
+        $this->assertSame(['2026-10-20', '2026-10-20'], [$invoice->due_date->toDateString(), $invoice->paymentWaitUntil()?->toDateString()]);
+        $this->get(route('invoices.show', $invoice))->assertOk()->assertSee('Devis signé chez le client le 12/10/2026');
+        $this->assertNull($invoice->cardPaymentUrl());
+
+        // Urgence confirmée par le client sur la nouvelle version : plus d'attente.
+        $this->post(route('quotes.urgent.confirm', $version), ['reason' => 'Fuite', 'name' => 'M. Martin', 'signature' => $this->signature(), 'agree' => '1'])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($invoice->fresh()->paymentWaitUntil());
+        $this->assertNotNull($invoice->fresh()->cardPaymentUrl());
+    }
+
     public function test_after_seven_days_the_invoice_is_due_normally(): void
     {
         $quote = $this->quote();

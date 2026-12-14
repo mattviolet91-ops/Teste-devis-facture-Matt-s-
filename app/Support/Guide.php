@@ -150,7 +150,7 @@ final class Guide
                 'tips' => [
                     'Le client ouvre le lien, lit le devis et peut l\'accepter en signant sur l\'écran, demander une modification ou le refuser. Vous êtes prévenu.',
                     '« Faire signer sur place » : le client signe directement sur votre téléphone.',
-                    'Devis déjà envoyé à changer ? « Modifier » prépare une version modifiable ; à l\'envoi, elle garde le numéro avec « -V2 » et remplace l\'ancienne (l\'historique est gardé). Un devis déjà facturé ne se modifie plus.',
+                    'Devis déjà envoyé à changer ? « Modifier » prépare une version modifiable ; à l\'envoi, elle garde le numéro avec « -V2 » et remplace l\'ancienne (l\'historique est gardé). Même un devis accepté : le client accepte alors la nouvelle version (signature, ou « Accepté » s\'il vous donne son accord), et les rendez-vous de chantier suivent. Un devis déjà facturé ne se modifie plus.',
                     '« Dupliquer » reprend un devis pour un autre client ; « Relancer » envoie un rappel au client qui n\'a pas répondu.',
                     'Même travail, plusieurs méthodes (tuiles ou bac acier, réparation ou réfection…) ? « Autre proposition » copie le devis en proposition B, à adapter. Elles partent ensemble, avec le même numéro et une lettre (-A, -B) ; le client compare et en accepte une, les autres passent en « Non retenu » (ce n\'est pas un refus).',
                     'Le client change d\'avis après avoir signé ? Ouvrez la proposition « Non retenu » qu\'il préfère : « Le client préfère cette proposition ». Elle lui est reproposée ; dès qu\'il l\'accepte (signature ou « Accepté »), elle remplace la première, et le chantier suit. Impossible si la première est déjà facturée.',

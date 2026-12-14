@@ -40,13 +40,13 @@
     @if ($quote->replacedBy)
         <div class="alert alert-warning">Ce devis a été remplacé par le devis <a href="{{ route('quotes.show', $quote->replacedBy) }}">{{ $quote->replacedBy->displayNumber() }}</a>.</div>
     @endif
-    @if ($quote->replaces && $quote->isDraft() && $quote->replaces->status === 'accepted')
-        <div class="alert alert-warning" role="alert">
-            Le client a accepté le devis <a href="{{ route('quotes.show', $quote->replaces) }}">{{ $quote->replaces->displayNumber() }}</a> entre-temps : cette nouvelle version ne peut plus le remplacer. Mettez-la à la corbeille, ou dupliquez-la pour en faire un devis séparé.
-        </div>
+    @if ($replacementProblem ?? null)
+        <div class="alert alert-warning" role="alert">{{ $replacementProblem }}</div>
     @elseif ($quote->replaces)
         <div class="alert alert-info">
-            Nouvelle version du devis <a href="{{ route('quotes.show', $quote->replaces) }}">{{ $quote->replaces->displayNumber() }}</a>{{ $quote->isDraft() ? ' : il sera marqué « remplacé » à l\'envoi de celui-ci.' : '.' }}
+            Nouvelle version du devis <a href="{{ route('quotes.show', $quote->replaces) }}">{{ $quote->replaces->displayNumber() }}</a>{{ ! $quote->isDraft() ? '.' : ($quote->replaces->status === 'accepted'
+                ? ', accepté par le client : à l\'envoi de celui-ci, il sera marqué « remplacé » et le client devra accepter cette nouvelle version.'
+                : ' : il sera marqué « remplacé » à l\'envoi de celui-ci.') }}
         </div>
     @endif
     @if ($quote->urgent_confirmed_at)
@@ -58,7 +58,7 @@
     @if ($quote->canConfirmUrgent())
         <div class="card" id="urgence">
             <div class="card-head"><h2><x-icon name="lightning" class="card-title-icon" /> Intervention urgente ?</h2></div>
-            <p class="small muted" style="margin-top:0">Devis signé chez le client le {{ $quote->signed_at->format('d/m/Y') }} : paiement possible à partir du {{ $quote->paymentAllowedFrom()->format('d/m/Y') }}.
+            <p class="small muted" style="margin-top:0">Devis {{ $quote->legalSigning()->is($quote) ? '' : $quote->legalSigning()->number.' ' }}signé chez le client le {{ $quote->legalSigning()->signed_at->format('d/m/Y') }} : paiement possible à partir du {{ $quote->paymentAllowedFrom()->format('d/m/Y') }}.
                 Si le client vous a demandé d'intervenir en urgence (fuite, tuiles envolées…), il peut le confirmer en signant : le paiement est alors possible tout de suite.
                 Uniquement pour une vraie urgence demandée par le client ; sa confirmation est gardée comme preuve, le devis signé ne change pas.</p>
             <div class="form-actions" style="margin-top:0"><a class="btn btn-secondary" href="{{ route('quotes.urgent', $quote) }}"><x-icon name="phone" /> Le client confirme sur mon téléphone</a></div>
@@ -280,7 +280,7 @@
                     <button class="icon-btn" type="button" data-close-sheet><x-icon name="x" /><span class="visually-hidden">Fermer</span></button>
                 </div>
                 @if (($payFrom = $quote->paymentAllowedFrom()) && $payFrom->isFuture())
-                    <p class="alert alert-info small">Devis signé chez le client le {{ $quote->signed_at->format('d/m/Y') }} : vous pouvez facturer dès maintenant. La facture sera payable à partir du <strong>{{ $payFrom->format('d/m/Y') }}</strong> (délai légal de 7 jours), sauf réparation urgente.</p>
+                    <p class="alert alert-info small">Devis {{ $quote->legalSigning()->is($quote) ? '' : $quote->legalSigning()->number.' ' }}signé chez le client le {{ $quote->legalSigning()->signed_at->format('d/m/Y') }} : vous pouvez facturer dès maintenant. La facture sera payable à partir du <strong>{{ $payFrom->format('d/m/Y') }}</strong> (délai légal de 7 jours), sauf réparation urgente.</p>
                 @endif
                 <fieldset class="choice-list">
                     <legend class="visually-hidden">Type de facture</legend>

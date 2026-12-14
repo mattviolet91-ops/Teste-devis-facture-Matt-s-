@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Client;
-use App\Models\Invoice;
 use App\Models\Quote;
 use App\Services\Concerns\HandlesDocumentLines;
 use Illuminate\Support\Facades\DB;
@@ -55,11 +54,9 @@ class QuoteService
                 $problems[] = "La proposition $letter (".($other->proposal_label ?: 'sans nom').') n\'a aucune prestation : complétez-la ou mettez-la à la corbeille avant l\'envoi.';
             }
         }
-        // Nouvelle version préparée, mais le client a signé l'ancienne entre-temps :
-        // l'envoyer effacerait un devis accepté.
-        $previous = $quote->replaces;
-        if ($previous && ($previous->status === 'accepted' || $previous->invoices()->whereIn('status', Invoice::ISSUED)->exists())) {
-            $problems[] = "Le devis {$previous->number} a été accepté entre-temps : cette nouvelle version ne peut plus le remplacer. Mettez-la à la corbeille, ou dupliquez-la pour en faire un devis séparé.";
+        // Nouvelle version d'un devis déjà facturé : elle ne peut pas le remplacer.
+        if ($problem = $this->replacementProblem($quote)) {
+            $problems[] = $problem;
         }
         // Plusieurs propositions : le client en a déjà accepté une autre.
         $chosen = $quote->proposal_group
@@ -70,6 +67,25 @@ class QuoteService
         }
 
         return $problems;
+    }
+
+    /**
+     * Nouvelle version (brouillon) d'un devis : raison qui l'empêche de remplacer l'ancien
+     * (null : possible). Un devis accepté peut être remplacé (le client accepte ensuite la
+     * nouvelle version), mais pas un devis facturé : ses acomptes ne seraient pas déduits
+     * de la nouvelle version.
+     */
+    public function replacementProblem(Quote $quote): ?string
+    {
+        $previous = $quote->isDraft() ? $quote->replaces : null;
+        $invoice = $previous?->invoices()->where('status', '!=', 'cancelled')->orderBy('id')->first();
+        if (! $invoice) {
+            return null;
+        }
+
+        return $invoice->isDraft()
+            ? "Le devis {$previous->number} a une facture en brouillon : mettez-la d'abord à la corbeille."
+            : "Le devis {$previous->number} est déjà facturé ({$invoice->number}) : cette nouvelle version ne peut plus le remplacer. Mettez-la à la corbeille, ou dupliquez-la pour en faire un devis séparé pour les travaux en plus.";
     }
 
     /**
@@ -134,6 +150,8 @@ class QuoteService
 
             if ($quote->replaces && $quote->replaces->status !== 'replaced') {
                 $quote->replaces->forceFill(['status' => 'replaced', 'replaced_by_id' => $quote->id])->save();
+                // Rendez-vous et frais de l'ancienne version passent sur la nouvelle (fiche chantier à jour).
+                app(ProposalService::class)->transfer($quote->replaces, $quote);
                 ActivityLogger::log('quote.replaced', "Devis {$quote->replaces->number} remplacé par {$quote->number}", $quote->replaces);
             }
 
