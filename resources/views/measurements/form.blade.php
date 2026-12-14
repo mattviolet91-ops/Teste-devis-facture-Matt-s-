@@ -97,8 +97,9 @@
 
         <div class="card" id="surfaces">
             <div class="card-head"><h2>Surfaces</h2></div>
-            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Modèle de toiture » crée les pans et les longueurs à partir des dimensions de la maison ; « Vue aérienne » mesure le toit sur la photo aérienne.</p>
+            <p class="small muted" style="margin-top:0">Un bloc par pan de toit, pignon ou mur. Plus rapide : « Mesure automatique » mesure toit et façades à partir de l'adresse (relevé laser de l'IGN) ; « Modèle de toiture » crée les pans et les longueurs à partir des dimensions de la maison ; « Vue aérienne » mesure le toit sur la photo aérienne.</p>
             <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog" data-aerial-start="auto"><x-icon name="scan" /> Mesure automatique</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="house" /> Modèle de toiture</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog"><x-icon name="map-trifold" /> Vue aérienne</button>
             </div>
@@ -316,6 +317,7 @@
     <link rel="stylesheet" href="{{ asset('vendor/leaflet/leaflet.css') }}?v={{ filemtime(public_path('vendor/leaflet/leaflet.css')) }}">
     <script src="{{ asset('vendor/leaflet/leaflet.js') }}?v={{ filemtime(public_path('vendor/leaflet/leaflet.js')) }}" defer></script>
     <script src="{{ asset('js/measure-core.js') }}?v={{ filemtime(public_path('js/measure-core.js')) }}" defer></script>
+    <script src="{{ asset('js/roof-auto.js') }}?v={{ filemtime(public_path('js/roof-auto.js')) }}" defer></script>
     <script src="{{ asset('js/aerial.js') }}?v={{ filemtime(public_path('js/aerial.js')) }}" defer></script>
     <script src="{{ asset('js/measure.js') }}?v={{ filemtime(public_path('js/measure.js')) }}" defer></script>
 @endsection

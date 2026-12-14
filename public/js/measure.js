@@ -800,16 +800,21 @@
     });
   }
 
-  // ---------- Vue aérienne : surfaces et longueurs mesurées sur la photo ----------
+  // ---------- Vue aérienne : surfaces et longueurs mesurées sur la photo (ou automatiquement) ----------
   document.addEventListener('measure:add-rows', function (event) {
     var detail = event.detail || {};
-    if ((detail.surfaces || []).length) { removeEmpty('surfaces', ['a', 'b', 'h', 'h2']); }
+    if (detail.replace) {
+      ['surfaces', 'openings', 'lengths'].forEach(function (kind) { rows(kind).forEach(function (r) { r.remove(); }); });
+      setCounts(detail.counts || {}, true);
+    } else {
+      if ((detail.surfaces || []).length) { removeEmpty('surfaces', ['a', 'b', 'h', 'h2']); }
+      if ((detail.lengths || []).length) { removeEmpty('lengths', ['length']); }
+    }
     (detail.surfaces || []).forEach(function (values) { addRow('surfaces', values); });
-    if ((detail.lengths || []).length) { removeEmpty('lengths', ['length']); }
     (detail.lengths || []).forEach(function (values) { addRow('lengths', values); });
     renumber();
     recalc();
-    say('Ajouté depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');
+    say(detail.message || 'Ajouté depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');
     if (!detail.keepOpen) { goTo('surfaces'); }
   });
   document.addEventListener('measure:say', function (event) { say(String(event.detail || '')); });

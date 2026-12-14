@@ -1,13 +1,17 @@
-// Vue aérienne du métré : photos aériennes de l'IGN. Mode « Surface » : contour du toit touché coin
-// par coin (surface au sol, pente → vraie surface). Mode « Longueur » : gouttière, faîtage, rive…
-// (rives, arêtiers et noues corrigés avec la pente). Plusieurs tracés à la suite ; l'image des tracés
-// peut être gardée avec le métré (photo du chantier, imprimée en annexe du devis).
+// Vue aérienne du métré : photos aériennes de l'IGN. Mode « Automatique » : bâtiment touché, mesuré
+// avec son contour et le relevé laser de l'IGN (public/js/roof-auto.js). Mode « Surface » : contour du
+// toit touché coin par coin (surface au sol, pente → vraie surface). Mode « Longueur » : gouttière,
+// faîtage, rive… (rives, arêtiers et noues corrigés avec la pente). Plusieurs tracés à la suite ; l'image
+// des tracés peut être gardée avec le métré (photo du chantier, imprimée en annexe du devis).
 (function () {
   'use strict';
 
   var dialog = document.querySelector('[data-aerial]');
   var Core = window.MeasureCore;
   if (!dialog || !Core) { return; }
+  var Auto = window.RoofAuto;
+  var config = {};
+  try { config = JSON.parse(document.getElementById('measure-config').textContent) || {}; } catch (e) { config = {}; }
 
   var map = null, tiles = null, cadastre = null, outline = null, markers = [], points = [];
   var done = [];          // tracés déjà ajoutés au métré : { kind, points, text, layer }
@@ -100,7 +104,9 @@
     tiles = L.tileLayer(dialog.getAttribute('data-tiles'), { maxNativeZoom: 19, maxZoom: 21, crossOrigin: 'anonymous', attribution: '© IGN – Géoplateforme' }).addTo(map);
     cadastre = L.tileLayer(dialog.getAttribute('data-cadastre'), { maxNativeZoom: 19, maxZoom: 21, opacity: 0.8 });
     tiles.on('tileerror', function () { say('Photos aériennes indisponibles (réseau ?). Réessayez avec du réseau.'); });
-    map.on('click', function (e) { addPoint(e.latlng); });
+    map.on('click', function (e) {
+      if (mode === 'auto') { selectBuilding(e.latlng.lat, e.latlng.lng); } else { addPoint(e.latlng); }
+    });
   }
 
   // Adresse du chantier choisie dans le formulaire, sinon celle du client, sinon celle enregistrée.
@@ -125,15 +131,184 @@
         var c = feature.geometry.coordinates;
         map.setView([c[1], c[0]], 19);
         say(feature.properties && feature.properties.label ? feature.properties.label : '');
+        found = [c[1], c[0]];
+        if (mode === 'auto') { selectBuilding(c[1], c[0]); }
       })
       .catch(function () { say('Recherche impossible (réseau ?). Déplacez la carte à la main.'); });
   }
 
   function setMode(value) {
     mode = value;
-    dialog.querySelectorAll('[data-aerial-only]').forEach(function (el) { el.hidden = el.getAttribute('data-aerial-only') !== mode; });
+    dialog.querySelectorAll('[data-aerial-mode]').forEach(function (radio) { radio.checked = radio.value === mode; });
+    dialog.querySelectorAll('[data-aerial-only]').forEach(function (el) { el.hidden = el.getAttribute('data-aerial-only').split(' ').indexOf(mode) === -1; });
+    dialog.querySelectorAll('[data-aerial-hide]').forEach(function (el) { el.hidden = el.getAttribute('data-aerial-hide').split(' ').indexOf(mode) !== -1; });
+    if (mode !== 'auto') { autoClear(); }
     clear();
   }
+
+  // ---------- Mesure automatique : bâtiment touché, contour et relevé laser de l'IGN ----------
+  var found = null;      // point de l'adresse trouvée
+  var auto = { seq: 0, layer: null, result: null, latlngs: null };
+  var autoBox = q('[data-auto-result]');
+  var autoFields = q('[data-auto-fields]');
+  var autoProblems = q('[data-auto-problems]');
+  var autoPreview = q('[data-auto-preview]');
+  var field = function (name) { return q('[data-auto-' + name + ']'); };
+
+  function autoSay(text, warn) {
+    autoBox.textContent = '';
+    var p = document.createElement('p');
+    p.className = warn ? 'alert alert-warning small' : 'small';
+    p.textContent = text;
+    autoBox.appendChild(p);
+  }
+
+  function autoClear() {
+    auto.seq++;
+    auto.result = null;
+    if (auto.layer) { auto.layer.remove(); auto.layer = null; }
+    autoFields.hidden = true;
+    autoProblems.hidden = true;
+    autoPreview.textContent = '';
+  }
+
+  // Téléchargement (25 s au plus), une seconde tentative après une erreur passagère du service.
+  function download(url, kind) {
+    var once = function () {
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 25000) : null;
+      return fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
+        if (timer) { clearTimeout(timer); }
+        if (!r.ok) { throw new Error('IGN ' + r.status); }
+        return kind === 'json' ? r.json() : r.arrayBuffer();
+      });
+    };
+    return once().catch(function () { return new Promise(function (resolve) { setTimeout(resolve, 1200); }).then(once); });
+  }
+
+  function selectBuilding(lat, lon) {
+    if (!Auto) { autoSay('Mesure automatique indisponible : rechargez la page.', true); return; }
+    autoClear();
+    var seq = auto.seq;
+    autoSay('Recherche du bâtiment…');
+    download(Auto.buildingsUrl(dialog.getAttribute('data-buildings'), lat, lon, 30), 'json').then(function (json) {
+      if (seq !== auto.seq) { return null; }
+      var list = Auto.buildings(json, lat, lon);
+      var building = Auto.pick(list, lat, lon);
+      if (!building) { autoSay('Aucun bâtiment ici : touchez le toit de la maison sur la photo.', true); return null; }
+      var fr = Auto.frame(building, list);
+      auto.latlngs = fr.latlngs;
+      auto.layer = window.L.polygon(fr.latlngs, { color: '#F59E0B', weight: 3, fillOpacity: 0.18 }).addTo(map);
+      map.fitBounds(auto.layer.getBounds(), { maxZoom: 20, padding: [30, 30] });
+      autoSay('Maison trouvée. Lecture du relevé laser de l\'IGN…');
+      var base = dialog.getAttribute('data-elevation');
+      var grid = function (layer) {
+        return download(Auto.gridUrl(base, layer, fr), 'buffer').then(function (buf) { return Auto.grid(buf, fr.w, fr.h); }, function () { return null; });
+      };
+      return Promise.all([grid('surface'), grid('ground')]).then(function (grids) {
+        if (seq !== auto.seq) { return; }
+        showResult(Auto.analyse(fr, grids[0], grids[1]));
+      });
+    }).catch(function () {
+      if (seq === auto.seq) { autoSay('Service de l\'IGN injoignable (réseau ?) : touchez de nouveau la maison dans un instant, ou mesurez avec « Surface ».', true); }
+    });
+  }
+
+  function showResult(res) {
+    auto.result = res;
+    autoBox.textContent = '';
+    var list = document.createElement('ul');
+    list.className = 'auto-summary';
+    var line = function (strong, text) {
+      var li = document.createElement('li');
+      if (strong) { var b = document.createElement('strong'); b.textContent = strong; li.appendChild(b); }
+      li.appendChild(document.createTextNode(text));
+      list.appendChild(li);
+    };
+    var kinds = Auto.KINDS;
+    if (res.lidar) {
+      line(kinds[res.kind] || 'Toit', res.kind === 'flat' ? '' : ' · pente ' + Core.format(res.slope, 0) + '°'
+        + (res.pans.length > 1 && res.kind === 'complex' ? ' (pans de ' + res.pans.map(function (p) { return Core.format(p.slope, 0) + '°'; }).join(', ') + ')' : ''));
+    } else {
+      line('Relevé laser indisponible ici', ' : choisissez la forme du toit et indiquez la pente.');
+    }
+    line('', 'Au sol : ' + Core.format(res.footprint, 1) + ' m² (' + Core.format(res.rect.L, 1) + ' × ' + Core.format(res.rect.W, 1) + ' m)'
+      + (res.lidar && res.kind !== 'flat' ? ' · débord ' + Core.format(res.overhang) + ' m' : ''));
+    if (res.wallHeight > 0) {
+      line('', 'Murs : ' + Core.format(res.wallHeight, 1) + ' m à l\'égout' + (res.ridgeHeight > 0 && res.kind !== 'flat' ? ' · faîtage à ' + Core.format(res.ridgeHeight, 1) + ' m du sol' : ''));
+    }
+    if (res.sharedLength > 0) { line('', 'Mur mitoyen non compté : ' + Core.format(res.sharedLength) + ' m'); }
+    autoBox.appendChild(list);
+    res.warnings.forEach(function (w) {
+      var p = document.createElement('p');
+      p.className = 'alert alert-warning small';
+      p.textContent = w;
+      autoBox.appendChild(p);
+    });
+    field('kind').value = res.kind || 'gable2';
+    field('slope').value = res.slope !== null && res.kind !== 'flat' ? Core.input(res.slope) : '';
+    field('overhang').value = res.overhang !== null && res.kind !== 'flat' ? Core.input(res.overhang) : '';
+    field('wall').value = res.wallHeight > 0 ? Core.input(Core.round(res.wallHeight, 1)) : '';
+    // Métré encore vide : les lignes de la mesure prennent la place des lignes vides.
+    field('replace').checked = !Array.prototype.some.call(document.querySelectorAll('[data-rows="surfaces"] [data-row] [name$="[a]"], [data-rows="lengths"] [data-row] [name$="[length]"]'), function (input) {
+      return input.value.trim() !== '';
+    });
+    autoFields.hidden = false;
+    autoPreview.textContent = '';
+    preview();
+  }
+
+  function choice() {
+    return {
+      kind: field('kind').value, slope: field('slope').value.trim(), overhang: field('overhang').value.trim(), wallHeight: field('wall').value.trim(),
+      roof: field('roof').checked, walls: field('walls').checked
+    };
+  }
+
+  // Ce qui sera ajouté (calcul du métré sur les lignes préparées).
+  function preview() {
+    if (!auto.result) { return null; }
+    var rows = Auto.rows(auto.result, choice(), Core);
+    autoProblems.hidden = !rows.problems.length;
+    autoProblems.textContent = rows.problems.join(' ');
+    if (rows.problems.length || (!rows.surfaces.length && !rows.lengths.length)) { autoPreview.textContent = ''; return rows; }
+    var calc = Core.calculate({ surfaces: rows.surfaces, lengths: rows.lengths, counts: rows.counts }, config);
+    var bits = [];
+    if (calc.by_surface.roof > 0) { bits.push('Toiture ≈ ' + Core.format(calc.by_surface.roof) + ' m²'); }
+    ['ridge', 'eaves', 'verge', 'hip', 'valley'].forEach(function (t) {
+      if (calc.by_length[t] > 0) { bits.push(((config.lengthTypes || {})[t] || t).toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); }
+    });
+    if (calc.by_surface.wall > 0) { bits.push('façades ' + Core.format(calc.by_surface.wall) + ' m²'); }
+    if (calc.by_surface.gable > 0) { bits.push('pignons ' + Core.format(calc.by_surface.gable) + ' m²'); }
+    autoPreview.textContent = bits.join(' · ');
+    return rows;
+  }
+
+  autoFields.addEventListener('input', preview);
+  autoFields.addEventListener('change', function (event) {
+    var t = event.target;
+    if (t.matches('input[type="text"]') && Core.isExpression(t.value) && Core.number(t.value) > 0) { t.value = Core.input(Core.number(t.value)); }
+    preview();
+  });
+
+  q('[data-auto-apply]').addEventListener('click', function () {
+    var rows = preview();
+    if (!rows || rows.problems.length) { return; }
+    if (!rows.surfaces.length && !rows.lengths.length) { autoProblems.hidden = false; autoProblems.textContent = 'Cochez la toiture, les façades, ou les deux.'; return; }
+    var replace = field('replace').checked;
+    dialog.dispatchEvent(new CustomEvent('measure:add-rows', { bubbles: true, detail: {
+      surfaces: rows.surfaces, lengths: rows.lengths, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
+      message: 'Mesure automatique ajoutée : vérifiez sur place, puis ajoutez portes et fenêtres dans « Ouvertures ».'
+    } }));
+    // Le bâtiment reste affiché en gris (et figure sur l'image gardée avec le métré).
+    var text = (autoPreview.textContent.split(' · ')[0] || 'Bâtiment') + ' (auto)';
+    auto.layer.setStyle({ color: '#5F6F7D', weight: 2, dashArray: '6 6', fillOpacity: 0.15 });
+    done.push({ kind: 'surface', points: auto.latlngs.slice(), text: text, layer: auto.layer });
+    auto.layer = null;
+    addedBox.textContent = 'Ajouté au métré : ' + done.map(function (d) { return d.text; }).join(' · ') + '. Touchez un autre bâtiment (garage…), ou « Terminer ».';
+    autoClear();
+    autoSay('Ajouté. Touchez un autre bâtiment pour le mesurer aussi.');
+  });
 
   // Tracé ajouté au métré : il reste affiché en gris pour la suite.
   function keep(kind, text) {
@@ -311,7 +486,11 @@
   }
 
   document.addEventListener('click', function (event) {
-    if (event.target.closest('[data-open-sheet="aerial-dialog"]')) {
+    var opener = event.target.closest('[data-open-sheet="aerial-dialog"]');
+    if (opener) {
+      // « Mesure automatique » ouvre la vue aérienne dans ce mode ; « Vue aérienne », en traçant.
+      var start = opener.getAttribute('data-aerial-start');
+      if (start && start !== mode) { setMode(start); } else if (!start && mode === 'auto') { setMode('surface'); }
       // La carte se dimensionne une fois la fenêtre ouverte, puis se place sur l'adresse du chantier.
       setTimeout(function () {
         setup();
@@ -321,6 +500,8 @@
         if (address && address !== searched) {
           q('#aerial-address').value = address;
           search(address);
+        } else if (mode === 'auto' && found && !auto.result) {
+          selectBuilding(found[0], found[1]);
         }
       }, 60);
     }
@@ -358,5 +539,5 @@
   q('[data-aerial-unit]').addEventListener('change', measure);
   q('[data-aerial-done]').addEventListener('click', function () { dialog.close(); });
   // Fermeture (Terminer, croix, retour) : l'image des tracés ajoutés est gardée si demandé.
-  dialog.addEventListener('close', function () { clear(); finish(); });
+  dialog.addEventListener('close', function () { clear(); autoClear(); finish(); });
 })();
