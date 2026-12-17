@@ -167,6 +167,30 @@ class MeasurementCraftTest extends TestCase
         $this->assertNull($this->calc($this->gable(['counts' => ['downpipes' => '0']]))['downpipe']);
     }
 
+    public function test_common_doors_and_windows_are_added_in_one_tap(): void
+    {
+        $this->actingAs($this->admin());
+        $this->get(route('measurements.create'))->assertOk()
+            ->assertSee("Ajouter d'un geste, déduit de", false)->assertSee('data-quick-surface', false)
+            ->assertSee('data-quick-opening data-kind="" data-label="Fenêtre" data-w="1,2" data-h="1,35"', false)
+            ->assertSee('data-kind="" data-label="Porte" data-w="0,9" data-h="2,15"', false)
+            ->assertSee('data-kind="" data-label="Porte-fenêtre" data-w="1,2" data-h="2,15"', false)
+            ->assertSee('data-kind="" data-label="Porte de garage" data-w="2,4" data-h="2"', false)
+            ->assertSee('data-kind="roof_window" data-label="Fenêtre de toit" data-w="0,78" data-h="0,98"', false)
+            ->assertSee('<span class="muted">120×135</span>', false);
+
+        // Ce que les boutons ajoutent : 2 fenêtres et une porte déduites de la façade (10 × 2,50 m).
+        $r = $this->calc([
+            'surfaces' => [['type' => 'wall', 'shape' => 'rect', 'label' => 'Façade sud', 'a' => '10', 'h' => '2,5', 'count' => '1']],
+            'openings' => [
+                ['kind' => '', 'label' => 'Fenêtre', 'w' => '1,2', 'h' => '1,35', 'count' => '2', 'surface' => '1'],
+                ['kind' => '', 'label' => 'Porte', 'w' => '0,9', 'h' => '2,15', 'count' => '1', 'surface' => '1'],
+            ],
+        ]);
+        $this->assertSame(5.18, $r['surfaces'][0]['openings']);   // 2 × 1,62 + 1,935
+        $this->assertSame(19.82, $r['by_surface']['wall']);
+    }
+
     public function test_a_difficult_site_adds_time_and_a_plus_value_in_the_quote(): void
     {
         $this->actingAs($this->admin());

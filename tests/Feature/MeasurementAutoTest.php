@@ -27,6 +27,15 @@ class MeasurementAutoTest extends TestCase
         return array_map(fn ($p) => [$cx + $p[0] * $c - $p[1] * $s, $cy + $p[0] * $s + $p[1] * $c], [[-$l / 2, -$w / 2], [$l / 2, -$w / 2], [$l / 2, $w / 2], [-$l / 2, $w / 2]]);
     }
 
+    /** Points tournés de $angle degrés autour de l'origine (les maisons ne suivent pas le quadrillage du relevé). */
+    private static function turn(array $points, float $angle): array
+    {
+        $c = cos(deg2rad($angle));
+        $s = sin(deg2rad($angle));
+
+        return array_map(fn ($p) => [$p[0] * $c - $p[1] * $s, $p[0] * $s + $p[1] * $c], $points);
+    }
+
     private function simulate(): array
     {
         if (self::$out !== null) {
@@ -47,9 +56,17 @@ class MeasurementAutoTest extends TestCase
             ]],
             // Maison de ville entre deux voisines : pignons mitoyens.
             ['name' => 'terrace', 'polygon' => self::rect(6, 9), 'neighbours' => [self::rect(6, 9, 0, -6, 0), self::rect(6, 9, 0, 6, 0)], 'roofs' => [['kind' => 'gable2', 'L' => 18, 'W' => 9, 'slope' => 40, 'overhang' => 0.35, 'wall' => 5.5]]],
-            ['name' => 'lshape', 'polygon' => [[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 'roofs' => [
-                ['kind' => 'gable2', 'L' => 12, 'W' => 7, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3],
-                ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 90, 'cx' => 2, 'cy' => -4.75],
+            // Maison en L : aile de 6 m de large sur le long pan sud (2 faîtages, 2 noues).
+            ['name' => 'lshape', 'polygon' => self::turn([[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 20), 'roofs' => [
+                ['kind' => 'gable2', 'L' => 12, 'W' => 7, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20],
+                ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 110, 'cx' => self::turn([[2, -4.75]], 20)[0][0], 'cy' => self::turn([[2, -4.75]], 20)[0][1]],
+            ]],
+            // Pignon à l'ouest, croupe à l'est : un faîtage, deux arêtiers.
+            ['name' => 'halfhip', 'polygon' => self::rect(12, 8, 20), 'roofs' => [['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20]]],
+            // Appentis plus bas contre le pignon est : une marche, pas d'arêtier ni de noue.
+            ['name' => 'step', 'polygon' => self::rect(18, 8, 20, ...self::turn([[3, 0]], 20)[0]), 'roofs' => [
+                ['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3.5, 'angle' => 20],
+                ['kind' => 'shed', 'L' => 8, 'W' => 6, 'slope' => 10, 'overhang' => 0.3, 'wall' => 2.4, 'angle' => -70, 'cx' => self::turn([[9, 0]], 20)[0][0], 'cy' => self::turn([[9, 0]], 20)[0][1]],
             ]],
             ['name' => 'nolidar', 'polygon' => self::rect(11, 8, 15), 'lidar' => false, 'props' => ['hauteur' => 5.5]],
             ['name' => 'nolidar-slope', 'polygon' => self::rect(11, 8, 15), 'lidar' => false, 'props' => ['hauteur' => 5.5], 'choice' => ['kind' => 'gable2', 'slope' => '35', 'overhang' => '0,3']],
@@ -153,7 +170,14 @@ class MeasurementAutoTest extends TestCase
         $this->assertEqualsWithDelta(66, $r['calc']['by_surface']['wall'], 2);
     }
 
-    public function test_l_shaped_house_gets_one_line_per_pan(): void
+    /** @return array<string, float> longueurs trouvées (repère du métré => mètres) */
+    private function lines(array $r): array
+    {
+        return collect($r['rows']['lengths'])->filter(fn ($l) => str_ends_with($l['label'], '(relevé)'))
+            ->mapWithKeys(fn ($l) => [$l['label'] => self::n($l['length'])])->all();
+    }
+
+    public function test_l_shaped_house_gets_one_line_per_pan_with_its_ridges_and_valleys(): void
     {
         $r = $this->roof('lshape');
 
@@ -164,10 +188,62 @@ class MeasurementAutoTest extends TestCase
         }
         $roofs = array_values(array_filter($r['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
         $this->assertCount(4, $roofs);
-        $this->assertEqualsWithDelta(158, $r['calc']['by_surface']['roof'], 158 * 0.06);
+        // (12,6 × 7,6 + 6,6 × 6) ÷ cos 35°, débords compris.
+        $this->assertEqualsWithDelta(165.2, $r['calc']['by_surface']['roof'], 165.2 * 0.03);
         $this->assertStringContainsString('un pan par ligne', $r['warnings'][0]);
+        $this->assertStringContainsString('faîtages (en rouge sur la photo)', $r['warnings'][0]);
         $this->assertGreaterThan(0, $r['calc']['by_length']['eaves']);
         $this->assertGreaterThan(0, $r['calc']['by_surface']['gable']);
+
+        // Faîtage du corps (12 m + 2 débords), faîtage de l'aile jusqu'au pan sud, une noue de chaque côté
+        // de l'aile (4,24 m vue du dessus + débord, en pente) ; 3 abouts de faîtage (pas à la rencontre).
+        $lines = $this->lines($r);
+        $this->assertSame(['Faîtage 1 (relevé)', 'Faîtage 2 (relevé)', 'Noue 1 (relevé)', 'Noue 2 (relevé)'], array_keys($lines));
+        $this->assertEqualsWithDelta(12.6, $lines['Faîtage 1 (relevé)'], 0.3);
+        $this->assertEqualsWithDelta(9.3, $lines['Faîtage 2 (relevé)'], 0.3);
+        $this->assertEqualsWithDelta(5.21, $lines['Noue 1 (relevé)'], 0.25);
+        $this->assertEqualsWithDelta(5.21, $lines['Noue 2 (relevé)'], 0.25);
+        $this->assertSame(['ridge_ends' => '3'], $r['rows']['counts']);
+        $this->assertEqualsWithDelta(21.9, $r['calc']['by_length']['ridge'], 0.5);
+        $this->assertEqualsWithDelta(10.42, $r['calc']['by_length']['valley'], 0.5);
+        // Lignes placées sur la photo : deux points (latitude, longitude) près de la maison.
+        foreach ($r['lines'] as $line) {
+            $this->assertCount(2, $line['latlngs']);
+            $this->assertEqualsWithDelta(48.7, $line['latlngs'][0][0], 0.001);
+            $this->assertEqualsWithDelta(2.25, $line['latlngs'][1][1], 0.001);
+        }
+    }
+
+    public function test_half_hipped_roof_gets_its_ridge_and_hips(): void
+    {
+        $r = $this->roof('halfhip');
+
+        $this->assertSame('complex', $r['kind']);
+        // Faîtage du pignon (débord compris) jusqu'à la croupe ; arêtiers de 4 × √2 m vue du dessus, plus le
+        // débord, en pente ; un about de faîtage (au pignon), un about d'arêtier en bas de chacun.
+        $lines = $this->lines($r);
+        $this->assertSame(['Faîtage (relevé)', 'Arêtier 1 (relevé)', 'Arêtier 2 (relevé)'], array_keys($lines));
+        $this->assertEqualsWithDelta(8.3, $lines['Faîtage (relevé)'], 0.25);
+        $this->assertEqualsWithDelta(6.78, $lines['Arêtier 1 (relevé)'], 0.25);
+        $this->assertEqualsWithDelta(6.78, $lines['Arêtier 2 (relevé)'], 0.25);
+        $this->assertSame(['ridge_ends' => '1', 'hip_ends' => '2'], $r['rows']['counts']);
+        $walls = $this->surfaces($r);
+        $this->assertSame('gable', $walls['Pignon ouest']['type']);
+        $this->assertArrayNotHasKey('Pignon est', $walls);
+    }
+
+    public function test_a_lower_lean_to_makes_no_false_hip_or_valley(): void
+    {
+        $r = $this->roof('step');
+
+        $this->assertSame('complex', $r['kind']);
+        $this->assertCount(3, $r['pans']);
+        // Seulement le faîtage de la maison : de son pignon ouest (débord compris) à son pignon est, au-dessus
+        // de l'appentis (un about de chaque côté).
+        $lines = $this->lines($r);
+        $this->assertSame(['Faîtage (relevé)'], array_keys($lines));
+        $this->assertEqualsWithDelta(12.5, $lines['Faîtage (relevé)'], 0.35);
+        $this->assertSame(['ridge_ends' => '2'], $r['rows']['counts']);
     }
 
     public function test_without_laser_survey_the_slope_is_asked(): void

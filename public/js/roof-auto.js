@@ -455,7 +455,7 @@
         var pts = g.cells.map(function (i) { return [X(i % w), Y(Math.floor(i / w))]; });
         pans.push({
           count: g.cells.length, slope: round(slope, 1), u: u, compass: compass(u[0], u[1]),
-          span: round(extent(pts, -u[1], u[0]) + px), depth: round(extent(pts, u[0], u[1]) + py)
+          span: round(extent(pts, -u[1], u[0]) + px), depth: round(extent(pts, u[0], u[1]) + py), cells: g.cells
         });
       });
       pans.sort(function (p1, p2) { return p2.count - p1.count; });
@@ -613,13 +613,207 @@
     result.dims = dimsFor(outer, rect, axis, footprint);
     result.open = openness(edges, axis);
     result.openRect = openness(edges, [-rect.dir[1], rect.dir[0]]);
+    result.lines = [];
     if (kind === 'complex') {
-      warnings.push('Toit à plusieurs pans : un pan par ligne ; faîtages, arêtiers et noues à mesurer (mode « Longueur »).');
+      var latlng = function (p) { return [round(fr.lat0 + p[1] / fr.kLat, 7), round(fr.lon0 + p[0] / fr.kLon, 7)]; };
+      result.lines = meetings(pans, { w: w, h: h, X: X, Y: Y, px: px, py: py, z: mns, outer: outer, overhang: overhang, shared: inNeighbour, latlng: latlng });
+      warnings.push(result.lines.length
+        ? 'Toit à plusieurs pans : un pan par ligne ; faîtages (en rouge sur la photo), arêtiers (jaune) et noues (bleu) calculés d\'après le relevé : vérifiez-les, et mesurez ceux qui manquent (mode « Longueur »).'
+        : 'Toit à plusieurs pans : un pan par ligne ; faîtages, arêtiers et noues à mesurer (mode « Longueur »).');
     }
     if (kind === 'flat') {
       warnings.push('Toit plat : surface du dessus du toit ; relevés d\'étanchéité et acrotères à vérifier.');
     }
     return result;
+  }
+
+  // ---------- Faîtages, arêtiers et noues d'un toit découpé ----------
+
+  // Plan d'un pan, z = a x + b y + c : moindres carrés sur ses points, puis une seconde fois sans les
+  // points trop écartés (cheminée, châssis, point à cheval sur deux pans).
+  function planeFit(pts) {
+    var fit = function (list) {
+      var n = list.length, mx = 0, my = 0, mz = 0;
+      list.forEach(function (p) { mx += p[0]; my += p[1]; mz += p[2]; });
+      mx /= n; my /= n; mz /= n;
+      var sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
+      list.forEach(function (p) {
+        var dx = p[0] - mx, dy = p[1] - my, dz = p[2] - mz;
+        sxx += dx * dx; sxy += dx * dy; syy += dy * dy; sxz += dx * dz; syz += dy * dz;
+      });
+      var det = sxx * syy - sxy * sxy;
+      if (Math.abs(det) < 1e-9) { return null; }
+      var a = (sxz * syy - syz * sxy) / det, b = (syz * sxx - sxz * sxy) / det;
+      return { a: a, b: b, c: mz - a * mx - b * my };
+    };
+    var first = pts.length >= 6 ? fit(pts) : null;
+    if (!first) { return first; }
+    var res = pts.map(function (p) { return p[2] - (first.a * p[0] + first.b * p[1] + first.c); });
+    var rms = Math.sqrt(res.reduce(function (s, r) { return s + r * r; }, 0) / res.length);
+    var kept = pts.filter(function (p, k) { return Math.abs(res[k]) <= Math.max(0.12, 2.5 * rms); });
+    return kept.length >= 6 ? fit(kept) || first : first;
+  }
+
+  // Lignes où deux pans voisins se rencontrent : leur trace en plan est là où les deux plans ont la même
+  // hauteur. Toit plus bas de part et d'autre (« en bosse ») : faîtage entre deux pans opposés, arêtier
+  // entre deux pans en angle ; toit plus haut de part et d'autre (« en creux ») : noue. Longueur vraie
+  // (avec sa pente), prolongée jusqu'au bord du toit, débord compris (les points près des murs ne sont
+  // pas mesurés). Résultat : { kind, length, ends (pièces de bout), latlngs (les deux bouts) }.
+  function meetings(pans, g) {
+    var w = g.w, h = g.h, lab = new Int16Array(w * h).fill(-1), part = new Int32Array(w * h).fill(-1);
+    pans.forEach(function (p, k) { p.cells.forEach(function (i) { lab[i] = k; }); });
+    // Pans d'un seul tenant (deux pans tournés vers le nord, de part et d'autre d'une noue, sont deux
+    // pans distincts ; un trou d'un point dans le relevé ne coupe pas un pan) ; les petits morceaux
+    // (moins de 3 m² mesurés) sont ignorés.
+    var parts = [];
+    pans.forEach(function (p, k) {
+      p.cells.forEach(function (start) {
+        if (part[start] !== -1) { return; }
+        var id = parts.length, list = [start], stack = [start];
+        part[start] = id;
+        while (stack.length) {
+          var i = stack.pop(), r = Math.floor(i / w), c = i % w;
+          for (var dr = -2; dr <= 2; dr++) {
+            for (var dc = -2; dc <= 2; dc++) {
+              var rr = r + dr, cc = c + dc, j = rr * w + cc;
+              if (rr < 0 || cc < 0 || rr >= h || cc >= w || lab[j] !== k || part[j] !== -1) { continue; }
+              part[j] = id;
+              list.push(j);
+              stack.push(j);
+            }
+          }
+        }
+        parts.push({ cells: list });
+      });
+    });
+    var planes = parts.map(function (q) {
+      if (q.cells.length * g.px * g.py < 3) { q.cells.forEach(function (i) { part[i] = -1; }); return null; }
+      return planeFit(q.cells.map(function (i) { return [g.X(i % w), g.Y(Math.floor(i / w)), g.z[i]]; }));
+    });
+    // Contacts entre pans (points à moins d'un mètre l'un de l'autre).
+    var pairs = {};
+    parts.forEach(function (q, k) {
+      if (!planes[k]) { return; }
+      q.cells.forEach(function (i) {
+        var r = Math.floor(i / w), c = i % w;
+        for (var dr = -2; dr <= 2; dr++) {
+          for (var dc = -2; dc <= 2; dc++) {
+            var rr = r + dr, cc = c + dc;
+            if (rr < 0 || cc < 0 || rr >= h || cc >= w) { continue; }
+            var m = part[rr * w + cc];
+            if (m <= k) { continue; }
+            var key = k + ':' + m, pair = pairs[key] || (pairs[key] = { a: k, b: m, pts: [], near: {} });
+            pair.pts.push([(g.X(c) + g.X(cc)) / 2, (g.Y(r) + g.Y(rr)) / 2]);
+            pair.near[i] = 1;
+          }
+        }
+      });
+    });
+    var ring = g.outer;
+    // Sortie du contour en partant de e dans la direction v (au plus 2 m) : distance, et mur collé au
+    // voisin (pas de débord, pas de pièce de bout : le toit continue chez lui) ; ou null.
+    var exit = function (e, v) {
+      var best = null;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        var p = ring[j], s = [ring[i][0] - p[0], ring[i][1] - p[1]];
+        var den = v[0] * s[1] - v[1] * s[0];
+        if (Math.abs(den) < 1e-9) { continue; }
+        var qx = p[0] - e[0], qy = p[1] - e[1];
+        var t = (qx * s[1] - qy * s[0]) / den, u = (qx * v[1] - qy * v[0]) / den;
+        if (t >= 0 && t <= 2 && u >= 0 && u <= 1 && (best === null || t < best)) { best = t; }
+      }
+      return best === null ? null : { d: best, shared: g.shared(e[0] + v[0] * (best + 0.35), e[1] + v[1] * (best + 0.35)) };
+    };
+    var lines = [];
+    Object.keys(pairs).forEach(function (key) {
+      var pair = pairs[key], A = planes[pair.a], B = planes[pair.b];
+      if (!A || !B || Object.keys(pair.near).length < 4) { return; }
+      var da = A.a - B.a, db = A.b - B.b, dc = A.c - B.c, gn = Math.sqrt(da * da + db * db);
+      // Sens de la pente de chaque pan (vers le bas) : tournés du même côté, ce n'est pas une ligne de
+      // faîtage, d'arêtier ou de noue (marche entre deux niveaux, ligne de bris).
+      var ga = Math.sqrt(A.a * A.a + A.b * A.b), gb = Math.sqrt(B.a * B.a + B.b * B.b);
+      if (gn < 0.05 || ga < 0.05 || gb < 0.05) { return; }
+      var facing = (A.a * B.a + A.b * B.b) / (ga * gb);
+      if (facing > 0.7) { return; }
+      var dir = [-db / gn, da / gn];
+      // La zone de contact doit s'allonger dans le sens de la trace (à 25° près), et presque tous ses points
+      // être sur la trace (à 75 cm près) : sinon les deux pans ne se rejoignent pas vraiment (marche, mur,
+      // toit plus bas qui vient buter).
+      var n = pair.pts.length, mx = 0, my = 0, sxx = 0, sxy = 0, syy = 0;
+      pair.pts.forEach(function (p) { mx += p[0]; my += p[1]; });
+      mx /= n; my /= n;
+      pair.pts.forEach(function (p) { var ex = p[0] - mx, ey = p[1] - my; sxx += ex * ex; sxy += ex * ey; syy += ey * ey; });
+      var spread = Math.sqrt((sxx - syy) * (sxx - syy) / 4 + sxy * sxy), along = (sxx + syy) / 2 + spread, across = (sxx + syy) / 2 - spread;
+      var th = Math.atan2(2 * sxy, sxx - syy) / 2;
+      if (along < 2 * across || Math.abs(Math.cos(th) * dir[0] + Math.sin(th) * dir[1]) < Math.cos(25 * DEG)) { return; }
+      var off = (da * mx + db * my + dc) / gn, p0 = [mx - off * da / gn, my - off * db / gn];
+      var ts = [];
+      pair.pts.forEach(function (p) {
+        if (Math.abs((da * p[0] + db * p[1] + dc) / gn) <= 0.75) { ts.push((p[0] - p0[0]) * dir[0] + (p[1] - p0[1]) * dir[1]); }
+      });
+      if (ts.length < 4 || ts.length < n * 0.8) { return; }
+      var t0 = Math.min.apply(null, ts) - g.px / 2, t1 = Math.max.apply(null, ts) + g.px / 2;
+      // Chaque pan s'étend de part et d'autre de la ligne (90 % de ses points le long de la ligne à moins de
+      // 90 cm : bande étroite le long d'une marche ou d'un mur, pas un pan).
+      var depth = function (q) {
+        var ds = [];
+        q.cells.forEach(function (i) {
+          var x = g.X(i % w), y = g.Y(Math.floor(i / w)), t = (x - p0[0]) * dir[0] + (y - p0[1]) * dir[1];
+          if (t >= t0 && t <= t1) { ds.push(Math.abs((da * x + db * y + dc) / gn)); }
+        });
+        return ds.length >= 4 ? quantile(ds, 0.9) : 0;
+      };
+      if (depth(parts[pair.a]) < 0.9 || depth(parts[pair.b]) < 0.9) { return; }
+      // En bosse ou en creux : à côté de la ligne, côté A, le toit suit le plus bas (bosse) ou le plus haut (creux) des deux plans.
+      var cx = 0, cy = 0, near = Object.keys(pair.near).map(Number);
+      near.forEach(function (i) { cx += g.X(i % w); cy += g.Y(Math.floor(i / w)); });
+      cx /= near.length; cy /= near.length;
+      var convex = (B.a * cx + B.b * cy + B.c) - (A.a * cx + A.b * cy + A.c) > 0;
+      // Faîtage : pans opposés (ligne horizontale) ; arêtier : pans en angle ; noue : en creux.
+      var kind = !convex ? 'valley' : facing < -0.7 ? 'ridge' : 'hip';
+      var tanLine = kind === 'ridge' ? 0 : Math.abs(A.a * dir[0] + A.b * dir[1]);
+      lines.push({ kind: kind, p0: p0, dir: dir, raw: [t0, t1], t: [t0, t1], end: [null, null], tan: tanLine });
+    });
+    // Bouts de chaque ligne : d'abord là où elle rencontre une autre ligne (faîtage et arêtiers d'une
+    // croupe, faîtage d'une aile et ses noues), à 1,2 m près, la première rencontrée en partant du milieu
+    // de la ligne (une noue s'arrête au faîtage de l'aile, avant celui du corps de la maison) ; sinon, près
+    // du bord, prolongée jusqu'au mur puis du débord (en biais pour arêtiers et noues), sauf contre un mur
+    // collé au voisin.
+    var point = function (l, t) { return [l.p0[0] + l.dir[0] * t, l.p0[1] + l.dir[1] * t]; };
+    lines.forEach(function (l) {
+      [0, 1].forEach(function (k) {
+        var tk = l.raw[k], best = null;
+        lines.forEach(function (o) {
+          if (o === l) { return; }
+          var den = l.dir[0] * o.dir[1] - l.dir[1] * o.dir[0];
+          if (Math.abs(den) < 0.05) { return; }
+          var qx = o.p0[0] - l.p0[0], qy = o.p0[1] - l.p0[1];
+          var t = (qx * o.dir[1] - qy * o.dir[0]) / den, u = (qx * l.dir[1] - qy * l.dir[0]) / den;
+          if (Math.abs(t - tk) > 1.2 || u < o.raw[0] - 1.2 || u > o.raw[1] + 1.2) { return; }
+          if (best === null || (k ? t < best : t > best)) { best = t; }
+        });
+        if (best !== null) { l.t[k] = best; l.end[k] = 'line'; return; }
+        var sign = k ? 1 : -1, e = point(l, tk);
+        if (ringDist(e[0], e[1], ring) > 1.6) { return; }
+        var wall = exit(e, [l.dir[0] * sign, l.dir[1] * sign]);
+        if (wall === null) { return; }
+        l.t[k] = tk + sign * (wall.d + (wall.shared ? 0 : g.overhang * (l.kind === 'ridge' ? 1 : Math.SQRT2)));
+        l.end[k] = wall.shared ? 'shared' : 'edge';
+      });
+    });
+    // Ligne gardée si elle tient au moins par un bout (par les deux si elle fait moins de 2 m) : un bout de
+    // ligne isolé vient d'une cheminée, d'un châssis ou d'une lucarne. Pièces de bout (abouts) : aux bouts
+    // qui ne rejoignent ni une autre ligne ni le toit du voisin.
+    var out = [];
+    lines.forEach(function (l) {
+      var length = Math.abs(l.t[1] - l.t[0]) * Math.sqrt(1 + l.tan * l.tan);
+      var held = (l.end[0] ? 1 : 0) + (l.end[1] ? 1 : 0);
+      if (length < 0.8 || !held || (length < 2 && held < 2)) { return; }
+      var free = l.end.filter(function (e) { return e === null || e === 'edge'; }).length;
+      out.push({ kind: l.kind, length: round(length, 2), ends: free, latlngs: [g.latlng(point(l, l.t[0])), g.latlng(point(l, l.t[1]))] });
+    });
+    var order = { ridge: 0, hip: 1, valley: 2 };
+    return out.sort(function (l1, l2) { return order[l1.kind] - order[l2.kind] || l2.length - l1.length; });
   }
 
   // Dimensions pour les modèles de toiture : 4 pans selon le rectangle, 2 pans et appentis selon la pente
@@ -705,6 +899,19 @@
         });
         if (eaves > 0) { out.lengths.push({ type: 'eaves', label: 'Égouts (murs sans pignon)', length: Core.input(eaves), count: '1' }); }
         if (verges > 0) { out.lengths.push({ type: 'verge', label: 'Rives (pignons)', length: Core.input(verges), count: '1' }); }
+        // Faîtages, arêtiers et noues trouvés : une ligne chacun (les pièces de bout en dépendent).
+        var names = { ridge: 'Faîtage', hip: 'Arêtier', valley: 'Noue' };
+        var totals = { ridge: 0, hip: 0, valley: 0 }, rank = { ridge: 0, hip: 0, valley: 0 };
+        (res.lines || []).forEach(function (l) { totals[l.kind]++; });
+        var ridgeEnds = 0, hipEnds = 0;
+        (res.lines || []).forEach(function (l) {
+          rank[l.kind]++;
+          out.lengths.push({ type: l.kind, label: names[l.kind] + (totals[l.kind] > 1 ? ' ' + rank[l.kind] : '') + ' (relevé)', length: Core.input(l.length), count: '1' });
+          if (l.kind === 'ridge') { ridgeEnds += l.ends; }
+          if (l.kind === 'hip') { hipEnds += l.ends; }
+        });
+        if (totals.ridge) { out.counts.ridge_ends = String(ridgeEnds); }
+        if (totals.hip) { out.counts.hip_ends = String(hipEnds); }
       }
     }
 

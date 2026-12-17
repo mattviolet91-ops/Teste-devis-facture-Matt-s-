@@ -53,6 +53,7 @@
   var TAX = ' ' + (config.tax || 'HT');
   var resultBox = form.querySelector('[data-measure-result]');
   var statusBox = form.querySelector('[data-measure-status]');
+  var quickSurface = form.querySelector('[data-quick-surface]');
   var counter = 1000;
   var last = null;
 
@@ -408,18 +409,27 @@
     Object.keys(NAMES).forEach(function (kind) {
       rows(kind).forEach(function (row, i) { row.querySelector('[data-row-number]').textContent = NAMES[kind] + ' ' + (i + 1); });
     });
-    rows('openings').forEach(function (row) {
-      var select = row.querySelector('[data-surface-ref]');
-      // Valeur demandée (ligne copiée, ou enregistrée) en priorité, une seule fois.
-      var current = select.getAttribute('data-selected') || select.value || '1';
-      select.removeAttribute('data-selected');
+    var fill = function (select, current) {
       select.replaceChildren();
       names.forEach(function (name, n) {
         var option = new Option(name, String(n + 1));
         option.selected = String(n + 1) === current;
         select.appendChild(option);
       });
+    };
+    rows('openings').forEach(function (row) {
+      var select = row.querySelector('[data-surface-ref]');
+      // Valeur demandée (ligne copiée, ou enregistrée) en priorité, une seule fois.
+      var current = select.getAttribute('data-selected') || select.value || '1';
+      select.removeAttribute('data-selected');
+      fill(select, current);
     });
+    // « Ajouter d'un geste » : la surface choisie, sinon la première façade ou le premier pignon.
+    if (quickSurface) {
+      var chosen = quickSurface.getAttribute('data-chosen');
+      var wall = rows('surfaces').map(function (row) { return read(field(row, 'type')); }).map(function (t) { return t === 'wall' || t === 'gable'; }).indexOf(true);
+      fill(quickSurface, chosen && Number(chosen) <= names.length ? chosen : String(wall + 1 || 1));
+    }
     rows('services').forEach(refreshService);
     keyboard();
   }
@@ -488,6 +498,50 @@
   form.addEventListener('input', function (event) {
     if (event.target.matches('[name$="[label]"]')) { renumber(); }
     schedule();
+  });
+
+  // ---------- Portes et fenêtres courantes ajoutées d'un geste (déduites de la surface choisie) ----------
+  function surfaceName(n) {
+    var row = rows('surfaces')[n - 1];
+    var label = row ? read(field(row, 'label')).trim() : '';
+    return 'Surface ' + n + (label ? ' — ' + label : '');
+  }
+  if (quickSurface) {
+    quickSurface.addEventListener('change', function () { quickSurface.setAttribute('data-chosen', quickSurface.value); });
+  }
+  form.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-quick-opening]');
+    if (!button) { return; }
+    var surfaces = rows('surfaces');
+    if (!surfaces.length) { say('Ajoutez d\'abord la façade ou le pan de toit (« Surfaces »), puis ses portes et fenêtres.'); return; }
+    var values = {
+      kind: button.getAttribute('data-kind'), label: button.getAttribute('data-label'),
+      w: button.getAttribute('data-w'), h: button.getAttribute('data-h'), count: '1', surface: quickSurface.value || '1'
+    };
+    // Fenêtre de toit : sur le premier pan de toiture si la surface choisie est un mur.
+    var typeOf = function (n) { return surfaces[n - 1] ? read(field(surfaces[n - 1], 'type')) : ''; };
+    if (values.kind === 'roof_window' && typeOf(Number(values.surface)) !== 'roof') {
+      for (var n = 1; n <= surfaces.length; n++) { if (typeOf(n) === 'roof') { values.surface = String(n); break; } }
+    }
+    // La même déjà sur cette surface : une de plus.
+    var same = rows('openings').filter(function (row) {
+      var o = pick(row, KEYS.openings);
+      return o.kind === values.kind && o.label === values.label && o.surface === values.surface
+        && Core.number(o.w) === Core.number(values.w) && Core.number(o.h) === Core.number(values.h);
+    })[0];
+    var total = 1;
+    if (same) {
+      total = Math.max(1, Math.floor(Core.number(read(field(same, 'count'))))) + 1;
+      write(field(same, 'count'), String(total));
+    } else {
+      removeEmpty('openings', ['kind', 'label', 'w', 'h']);
+      addRow('openings', values);
+    }
+    renumber();
+    recalc();
+    var size = button.querySelector('.muted') ? button.querySelector('.muted').textContent + ' cm' : values.w + ' × ' + values.h + ' m';
+    say(values.label + ' ' + size + (total > 1 ? ' : ' + total + ' déduites de ' : ' déduite de ') + surfaceName(Number(values.surface))
+      + '. Dimensions à corriger dans sa ligne si besoin.');
   });
 
   // ---------- Calculs dans les cases : « 4,20+3,15 » devient « 7,35 » en quittant la case ----------

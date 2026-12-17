@@ -125,6 +125,22 @@
         <div class="card">
             <div class="card-head"><h2>Ouvertures</h2></div>
             <p class="small muted" style="margin-top:0">Fenêtres, portes, fenêtres de toit, cheminée… déduites de la surface choisie. Fenêtre de toit, cheminée et sortie de toit : leurs raccords sont comptés (raccord d'étanchéité, abergement et solin, tuile à douille).</p>
+            {{-- Portes et fenêtres courantes ajoutées d'un geste ; une de plus à chaque touche. --}}
+            <div class="quick-openings">
+                <div class="field">
+                    <label for="quick-surface">Ajouter d'un geste, déduit de</label>
+                    <select id="quick-surface" data-quick-surface>
+                        @foreach ($surfaces as $n => $s)
+                            <option value="{{ $n + 1 }}">Surface {{ $n + 1 }}{{ ($s['label'] ?? '') !== '' ? ' — '.$s['label'] : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="chips chips-wrap" aria-label="Tailles courantes, largeur × hauteur en cm">
+                    @foreach (MaterialLibrary::QUICK_OPENINGS as $q)
+                        <button type="button" class="chip" data-quick-opening data-kind="{{ $q['kind'] }}" data-label="{{ $q['label'] }}" data-w="{{ str_replace('.', ',', (string) ($q['w'] / 100)) }}" data-h="{{ str_replace('.', ',', (string) ($q['h'] / 100)) }}"><x-icon name="plus" /> {{ $q['label'] }} <span class="muted">{{ $q['w'] }}×{{ $q['h'] }}</span></button>
+                    @endforeach
+                </div>
+            </div>
             <div data-rows="openings">
                 @foreach ($openings as $i => $o)
                     @include('measurements._opening', ['i' => $i, 'o' => $o, 'surfaces' => $surfaces])

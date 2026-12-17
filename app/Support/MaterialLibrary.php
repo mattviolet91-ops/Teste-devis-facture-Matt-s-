@@ -127,6 +127,19 @@ final class MaterialLibrary
     public const OPENING_COUNTS = ['roof_window' => 'roof_windows', 'chimney' => 'chimneys', 'vent' => 'vents'];
 
     /**
+     * Portes et fenêtres courantes, ajoutées d'un geste au métré (largeur × hauteur en cm, à corriger si besoin).
+     *
+     * @var list<array{label: string, kind: string, w: int, h: int}>
+     */
+    public const QUICK_OPENINGS = [
+        ['label' => 'Fenêtre', 'kind' => '', 'w' => 120, 'h' => 135],
+        ['label' => 'Porte', 'kind' => '', 'w' => 90, 'h' => 215],
+        ['label' => 'Porte-fenêtre', 'kind' => '', 'w' => 120, 'h' => 215],
+        ['label' => 'Porte de garage', 'kind' => '', 'w' => 240, 'h' => 200],
+        ['label' => 'Fenêtre de toit', 'kind' => 'roof_window', 'w' => 78, 'h' => 98],
+    ];
+
+    /**
      * Fixation des tuiles en partie courante (rives, égout, faîtage, arêtiers et noues toujours fixés) :
      * libellé du choix, part des autres tuiles fixées, texte du détail.
      *

@@ -1020,8 +1020,10 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 /* Métré : ensembles de matériaux, catégories repliables, « En option » sous un matériau coché, résumé en bas. */
 .material-packs { margin: .25rem 0 1rem; }
 .material-packs p { margin: 0 0 .5rem; }
-.material-packs .chip { display: inline-flex; align-items: center; gap: .25rem; }
-.material-packs .chip .icon { width: 16px; height: 16px; }
+.material-packs .chip, .quick-openings .chip { display: inline-flex; align-items: center; gap: .25rem; }
+.material-packs .chip .icon, .quick-openings .chip .icon { width: 16px; height: 16px; }
+.quick-openings { margin: 0 0 1rem; }
+.quick-openings .field { max-width: 22rem; margin-bottom: .5rem; }
 .material-fold { border: 1px solid var(--border); border-radius: var(--radius); padding: 0 .75rem; margin: 0 0 .625rem; background: var(--surface); }
 .material-fold > summary { display: flex; align-items: center; gap: .5rem; min-height: 48px; cursor: pointer; font-weight: 700; list-style: none; }
 .material-fold > summary::-webkit-details-marker { display: none; }

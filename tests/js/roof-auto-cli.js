@@ -25,6 +25,7 @@ function roofHeight(t, x, y) {
   if (Math.abs(x) > L / 2 + d || Math.abs(y) > W / 2 + d) { return null; }
   if (t.kind === 'gable2') { return t.wall + (W / 2 - Math.abs(y)) * tan; }
   if (t.kind === 'hip4') { return t.wall + Math.min(W / 2 - Math.abs(y), L / 2 - Math.abs(x)) * tan; }
+  if (t.kind === 'halfhip') { return t.wall + Math.min(W / 2 - Math.abs(y), L / 2 - x) * tan; }   // pignon à l'ouest, croupe à l'est
   if (t.kind === 'shed') { return t.wall + (W / 2 - y) * tan; }   // haut du pan côté y = -W/2 (contre la maison)
   return null;
 }
@@ -72,6 +73,7 @@ function run(s, config) {
   return {
     name: s.name, kind: res.kind, lidar: res.lidar, slope: res.slope, overhang: res.overhang, wallHeight: res.wallHeight, ridgeHeight: res.ridgeHeight,
     footprint: res.footprint, roofArea: res.roofArea, sharedLength: res.sharedLength, dims: res.dims, pans: res.pans.map((p) => p.slope), warnings: res.warnings,
+    lines: res.lines || [],
     rows: { surfaces: rows.surfaces, lengths: rows.lengths, counts: rows.counts, problems: rows.problems },
     calc: calc && { by_surface: calc.by_surface, by_length: calc.by_length, problems: calc.problems },
   };

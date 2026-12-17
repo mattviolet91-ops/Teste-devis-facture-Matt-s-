@@ -148,7 +148,7 @@
 
   // ---------- Mesure automatique : bâtiment touché, contour et relevé laser de l'IGN ----------
   var found = null;      // point de l'adresse trouvée
-  var auto = { seq: 0, layer: null, result: null, latlngs: null };
+  var auto = { seq: 0, layer: null, lines: null, result: null, latlngs: null };
   var autoBox = q('[data-auto-result]');
   var autoFields = q('[data-auto-fields]');
   var autoProblems = q('[data-auto-problems]');
@@ -167,6 +167,7 @@
     auto.seq++;
     auto.result = null;
     if (auto.layer) { auto.layer.remove(); auto.layer = null; }
+    if (auto.lines) { auto.lines.remove(); auto.lines = null; }
     autoFields.hidden = true;
     autoProblems.hidden = true;
     autoPreview.textContent = '';
@@ -216,6 +217,16 @@
 
   function showResult(res) {
     auto.result = res;
+    // Faîtages (rouge), arêtiers (jaune) et noues (bleu) trouvés, sur la photo, avec un liseré blanc.
+    var colors = { ridge: '#E53935', hip: '#FDD835', valley: '#1E88E5' };
+    if ((res.lines || []).length) {
+      auto.lines = window.L.layerGroup(res.lines.reduce(function (all, l) {
+        return all.concat([
+          window.L.polyline(l.latlngs, { color: '#FFFFFF', weight: 7, opacity: 0.9, interactive: false }),
+          window.L.polyline(l.latlngs, { color: colors[l.kind], weight: 4, interactive: false })
+        ]);
+      }, [])).addTo(map);
+    }
     autoBox.textContent = '';
     var list = document.createElement('ul');
     list.className = 'auto-summary';
@@ -298,7 +309,7 @@
     var replace = field('replace').checked;
     dialog.dispatchEvent(new CustomEvent('measure:add-rows', { bubbles: true, detail: {
       surfaces: rows.surfaces, lengths: rows.lengths, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
-      message: 'Mesure automatique ajoutée : vérifiez sur place, puis ajoutez portes et fenêtres dans « Ouvertures ».'
+      message: 'Mesure automatique ajoutée : vérifiez sur place, puis ajoutez portes et fenêtres d\'un geste dans « Ouvertures ».'
     } }));
     // Le bâtiment reste affiché en gris (et figure sur l'image gardée avec le métré).
     var text = (autoPreview.textContent.split(' · ')[0] || 'Bâtiment') + ' (auto)';
