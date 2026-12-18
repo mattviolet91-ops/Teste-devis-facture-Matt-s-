@@ -16,6 +16,8 @@
             <h2>Votre nouvelle clé</h2>
             @if ($newTokenScope === 'argent')
                 <p class="small">Copiez-la maintenant et collez-la dans l'app Argent : Réglages → Lien avec l'app de devis, avec l'adresse <strong>{{ rtrim((string) config('app.url'), '/') }}</strong>. <strong>Elle ne sera plus jamais affichée.</strong> Ne l'envoyez jamais dans une conversation, un email ou un SMS.</p>
+            @elseif ($newTokenScope === 'widget')
+                <p class="small">Copiez-la maintenant et collez-la dans le formulaire sécurisé que Claude vous ouvre pour le widget. <strong>Elle ne sera plus jamais affichée.</strong> Ne l'envoyez jamais dans une conversation, un email ou un SMS.</p>
             @else
                 <p class="small">Copiez-la maintenant et collez-la dans les réglages de votre environnement Claude (voir ci-dessous). <strong>Elle ne sera plus jamais affichée.</strong> Ne l'envoyez jamais dans une conversation, un email ou un SMS.</p>
             @endif
@@ -34,8 +36,8 @@
             <ul class="stat-list">
                 @foreach ($tokens as $token)
                     <li>
-                        <span>{{ $token->name }} <span class="badge">{{ ($token->scope ?? 'claude') === 'argent' ? 'App Argent' : 'Claude' }}</span> <span class="muted small">· créée le {{ $token->created_at->format('d/m/Y') }} · {{ $token->last_used_at ? 'utilisée le '.$token->last_used_at->format('d/m/Y à H:i') : 'jamais utilisée' }}</span></span>
-                        <form method="POST" action="{{ route('settings.api.destroy', $token) }}" data-confirm="Révoquer la clé « {{ $token->name }} » ? {{ ($token->scope ?? 'claude') === 'argent' ? 'L\'app Argent ne recevra plus les paiements et frais.' : 'Claude ne pourra plus créer de devis avec.' }}">
+                        <span>{{ $token->name }} <span class="badge">{{ $token->badge() }}</span> <span class="muted small">· créée le {{ $token->created_at->format('d/m/Y') }} · {{ $token->last_used_at ? 'utilisée le '.$token->last_used_at->format('d/m/Y à H:i') : 'jamais utilisée' }}</span></span>
+                        <form method="POST" action="{{ route('settings.api.destroy', $token) }}" data-confirm="Révoquer la clé « {{ $token->name }} » ? {{ $token->revokeNote() }}">
                             @csrf
                             @method('DELETE')
                             <button class="link-danger" type="submit">Révoquer</button>
@@ -59,6 +61,16 @@
             <input type="hidden" name="scope" value="argent">
             <input type="hidden" name="name" value="App Argent">
             <button class="btn" type="submit">Créer la clé de l'app Argent</button>
+        </form>
+    </div>
+    <div class="card">
+        <h2>Widget iPhone « Mon activité »</h2>
+        <p class="small">Le widget de votre iPhone lit chaque matin ce qui <strong>reste à encaisser</strong>, les <strong>factures en retard</strong>, les <strong>devis en attente</strong> et l'<strong>agenda du jour</strong>. Sa clé ne permet que cette lecture : ni modifier, ni créer, ni envoyer.</p>
+        <form method="POST" action="{{ route('settings.api.store') }}">
+            @csrf
+            <input type="hidden" name="scope" value="widget">
+            <input type="hidden" name="name" value="Widget iPhone">
+            <button class="btn" type="submit">Créer la clé du widget iPhone</button>
         </form>
     </div>
 

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ArgentApiController;
 use App\Http\Controllers\Api\QuoteApiController;
+use App\Http\Controllers\Api\WidgetApiController;
 use App\Http\Middleware\AuthenticateApiToken;
 use Illuminate\Support\Facades\Route;
 
@@ -17,4 +18,9 @@ Route::prefix('v1')->middleware([AuthenticateApiToken::class, 'throttle:30,1'])-
 // App Argent (application séparée) : lecture seule des paiements reçus, des frais et des montants en attente.
 Route::prefix('v1')->middleware([AuthenticateApiToken::class.':argent', 'throttle:30,1'])->group(function () {
     Route::get('/argent', ArgentApiController::class);
+});
+
+// Widget iPhone « Mon activité » : lecture seule de ce qui reste à encaisser, des retards, des devis en attente et de l'agenda du jour.
+Route::prefix('v1')->middleware([AuthenticateApiToken::class.':widget', 'throttle:30,1'])->group(function () {
+    Route::get('/widget', WidgetApiController::class);
 });

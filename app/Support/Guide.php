@@ -396,6 +396,7 @@ final class Guide
                     'Réglages → Accès Claude → créez une clé. Elle ne s\'affiche qu\'une fois : enregistrez-la directement dans les réglages de Claude, jamais dans une conversation.',
                     'Demandez ensuite à Claude un devis en une phrase : il vous montre l\'aperçu puis crée le brouillon.',
                     'Ouvrez le brouillon dans l\'application, vérifiez-le et envoyez-le vous-même.',
+                    'Widget iPhone « Mon activité » : « Créer la clé du widget iPhone », puis collez-la dans le formulaire sécurisé que Claude vous ouvre. Chaque matin, le widget montre ce qui reste à encaisser, les factures en retard, les devis en attente et l\'agenda du jour. Sa clé ne permet que cette lecture.',
                 ],
                 'tips' => ['Claude ne peut que préparer des brouillons : il n\'envoie rien au client. Une clé se révoque en un clic.'],
             ],

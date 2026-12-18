@@ -13,6 +13,7 @@ class ApiToken extends Model
     public const SCOPES = [
         'claude' => 'Claude (devis brouillons)',
         'argent' => 'App Argent (lecture des paiements et frais)',
+        'widget' => 'Widget iPhone (lecture du tableau de bord)',
     ];
 
     protected $fillable = ['name', 'scope'];
@@ -36,6 +37,22 @@ class ApiToken extends Model
         $token->forceFill(['token_hash' => hash('sha256', $plain)])->save();
 
         return $plain;
+    }
+
+    /** Nom court affiché à côté de la clé. */
+    public function badge(): string
+    {
+        return ['argent' => 'App Argent', 'widget' => 'Widget iPhone'][$this->scope ?: 'claude'] ?? 'Claude';
+    }
+
+    /** Ce qui s'arrête quand on révoque la clé. */
+    public function revokeNote(): string
+    {
+        return match ($this->scope ?: 'claude') {
+            'argent' => 'L\'app Argent ne recevra plus les paiements et frais.',
+            'widget' => 'Le widget iPhone ne sera plus mis à jour.',
+            default => 'Claude ne pourra plus créer de devis avec.',
+        };
     }
 
     public static function findByPlain(string $plain): ?self
