@@ -16,6 +16,8 @@ use App\Services\ProposalService;
 use App\Services\QuoteService;
 use App\Services\Settings;
 use App\Services\UrbanismService;
+use App\Support\ListSort;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -35,6 +37,15 @@ class QuoteController extends Controller
         'sent' => 'En attente',
         'accepted' => 'Acceptés',
         'closed' => 'Refusés / expirés',
+    ];
+
+    /** Tris de la liste : libellé, sens au premier choix, ordre décrit dans chaque sens. */
+    public const SORTS = [
+        'recent' => ['label' => 'Récents', 'dir' => 'desc', 'desc' => 'derniers modifiés d\'abord', 'asc' => 'plus anciennes modifications d\'abord'],
+        'date' => ['label' => 'Date du devis', 'dir' => 'desc', 'desc' => 'plus récents d\'abord', 'asc' => 'plus anciens d\'abord'],
+        'montant' => ['label' => 'Montant', 'dir' => 'desc', 'desc' => 'du plus élevé au plus faible', 'asc' => 'du plus faible au plus élevé'],
+        'client' => ['label' => 'Client A → Z', 'labels' => ['asc' => 'Client A → Z', 'desc' => 'Client Z → A'], 'dir' => 'asc', 'asc' => 'clients de A à Z', 'desc' => 'clients de Z à A'],
+        'validite' => ['label' => 'Fin de validité', 'dir' => 'asc', 'asc' => 'fin de validité la plus proche d\'abord', 'desc' => 'fin de validité la plus lointaine d\'abord'],
     ];
 
     public function __construct(private readonly QuoteService $quotes) {}
@@ -57,6 +68,7 @@ class QuoteController extends Controller
             'status' => ['nullable', Rule::in(array_keys(self::FILTERS))],
         ]);
         $filters['status'] ??= 'all';
+        $sort = ListSort::from($request, 'quotes', self::SORTS);
 
         $quotes = Quote::query()
             ->visibleTo($request->user())
@@ -64,7 +76,18 @@ class QuoteController extends Controller
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->search($q))
             ->when($filters['status'] === 'closed', fn ($query) => $query->whereIn('status', ['refused', 'expired', 'replaced', 'not_chosen']))
             ->when(! in_array($filters['status'], ['all', 'closed'], true), fn ($query) => $query->where('status', $filters['status']))
-            ->latest('updated_at')
+            ->tap(function (Builder $query) use ($sort) {
+                // Sans date (brouillon) : la date de modification, comme dans la liste. Sans client ou sans
+                // fin de validité : en dernier.
+                match ($sort->key) {
+                    'date' => $query->orderByRaw('COALESCE(issue_date, updated_at) '.$sort->dir),
+                    'montant' => $query->orderBy('total_ttc', $sort->dir),
+                    'client' => $query->orderByRaw('client_id IS NULL')->orderBy(Client::sortNameOf('quotes.client_id'), $sort->dir),
+                    'validite' => $query->orderByRaw('valid_until IS NULL')->orderBy('valid_until', $sort->dir),
+                    default => $query->orderBy('updated_at', $sort->dir),
+                };
+                $query->orderBy('id', $sort->dir);
+            })
             ->paginate(25)
             ->withQueryString();
 
@@ -83,7 +106,7 @@ class QuoteController extends Controller
                 });
         }
 
-        return view('quotes.index', compact('quotes', 'filters', 'proposals'));
+        return view('quotes.index', compact('quotes', 'filters', 'proposals', 'sort'));
     }
 
     public function create(Request $request, Settings $settings): View

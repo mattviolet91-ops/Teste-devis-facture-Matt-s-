@@ -13,8 +13,10 @@ use App\Services\ActivityLogger;
 use App\Services\InvoiceService;
 use App\Services\JobCostService;
 use App\Services\Settings;
+use App\Support\ListSort;
 use App\Support\Money;
 use App\Support\Percent;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -34,6 +36,16 @@ class InvoiceController extends Controller
         'cancelled' => 'Annulées',
     ];
 
+    /** Tris de la liste : libellé, sens au premier choix, ordre décrit dans chaque sens. */
+    public const SORTS = [
+        'recent' => ['label' => 'Récentes', 'dir' => 'desc', 'desc' => 'dernières modifiées d\'abord', 'asc' => 'plus anciennes modifications d\'abord'],
+        'date' => ['label' => 'Date de facture', 'dir' => 'desc', 'desc' => 'plus récentes d\'abord', 'asc' => 'plus anciennes d\'abord'],
+        'echeance' => ['label' => 'Échéance', 'dir' => 'asc', 'asc' => 'échéance la plus proche d\'abord', 'desc' => 'échéance la plus lointaine d\'abord'],
+        'reste' => ['label' => 'Reste à payer', 'dir' => 'desc', 'desc' => 'le plus à encaisser d\'abord', 'asc' => 'le moins à encaisser d\'abord'],
+        'montant' => ['label' => 'Montant', 'dir' => 'desc', 'desc' => 'du plus élevé au plus faible', 'asc' => 'du plus faible au plus élevé'],
+        'client' => ['label' => 'Client A → Z', 'labels' => ['asc' => 'Client A → Z', 'desc' => 'Client Z → A'], 'dir' => 'asc', 'asc' => 'clients de A à Z', 'desc' => 'clients de Z à A'],
+    ];
+
     public function __construct(private readonly InvoiceService $invoices) {}
 
     public function index(Request $request): View
@@ -44,6 +56,7 @@ class InvoiceController extends Controller
             'status' => ['nullable', Rule::in(array_keys(self::FILTERS))],
         ]);
         $filters['status'] ??= 'all';
+        $sort = ListSort::from($request, 'invoices', self::SORTS);
 
         $invoices = Invoice::query()
             ->visibleTo($request->user())
@@ -60,11 +73,24 @@ class InvoiceController extends Controller
                 default => $query->where('status', '!=', 'cancelled')
                     ->where(fn ($q) => $q->where('kind', '!=', 'credit')->orWhereNull('cancels_id')),
             })
-            ->latest('updated_at')
+            ->tap(function (Builder $query) use ($sort) {
+                // Reste à payer : factures envoyées ou payées en partie (brouillons, payées, annulées et
+                // avoirs comptent pour 0). Sans date (brouillon) : la date de modification, comme dans la
+                // liste. Sans client ou sans échéance : en dernier.
+                match ($sort->key) {
+                    'date' => $query->orderByRaw('COALESCE(issue_date, updated_at) '.$sort->dir),
+                    'echeance' => $query->orderByRaw('due_date IS NULL')->orderBy('due_date', $sort->dir),
+                    'reste' => $query->orderByRaw('CASE WHEN kind <> ? AND status IN (?, ?) THEN total_ttc - amount_paid ELSE 0 END '.$sort->dir, ['credit', ...Invoice::OPEN]),
+                    'montant' => $query->orderBy('total_ttc', $sort->dir),
+                    'client' => $query->orderByRaw('client_id IS NULL')->orderBy(Client::sortNameOf('invoices.client_id'), $sort->dir),
+                    default => $query->orderBy('updated_at', $sort->dir),
+                };
+                $query->orderBy('id', $sort->dir);
+            })
             ->paginate(25)
             ->withQueryString();
 
-        return view('invoices.index', compact('invoices', 'filters'));
+        return view('invoices.index', compact('invoices', 'filters', 'sort'));
     }
 
     public function create(Request $request, Settings $settings): View

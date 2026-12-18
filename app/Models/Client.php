@@ -120,10 +120,19 @@ class Client extends Model
         return $query;
     }
 
+    /** Nom de tri (société, sinon nom de famille, sinon prénom), en SQL. */
+    public const SORT_NAME = "LOWER(COALESCE(NULLIF(company_name, ''), last_name, first_name, ''))";
+
     /** Tri alphabétique sur le nom affiché (société ou nom de famille). */
     public function scopeAlphabetical(Builder $query): Builder
     {
-        return $query->orderByRaw("LOWER(COALESCE(NULLIF(company_name, ''), last_name, first_name, '')) asc")->orderBy('first_name');
+        return $query->orderByRaw(self::SORT_NAME.' asc')->orderBy('first_name');
+    }
+
+    /** Nom de tri du client d'un document (devis, facture) : sous-requête pour trier la liste de A à Z. */
+    public static function sortNameOf(string $foreignKey): Builder
+    {
+        return self::query()->withTrashed()->selectRaw(self::SORT_NAME)->whereColumn('clients.id', $foreignKey);
     }
 
     /**

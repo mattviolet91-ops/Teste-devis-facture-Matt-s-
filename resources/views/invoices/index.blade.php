@@ -15,11 +15,14 @@
             <input id="q" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="N° de facture ou de devis, client, adresse…" autocomplete="off">
         </label>
         <input type="hidden" name="status" value="{{ $filters['status'] }}">
+        <input type="hidden" name="tri" value="{{ $sort->key }}">
+        <input type="hidden" name="sens" value="{{ $sort->dir }}">
         <div class="chips" role="group" aria-label="Statut">
             @foreach (\App\Http\Controllers\InvoiceController::FILTERS as $key => $label)
-                <a class="chip {{ $filters['status'] === $key ? 'is-active' : '' }}" href="{{ route('invoices.index', array_filter(['status' => $key, 'q' => $filters['q'] ?? null])) }}">{{ $label }}</a>
+                <a class="chip {{ $filters['status'] === $key ? 'is-active' : '' }}" href="{{ route('invoices.index', array_filter(['status' => $key, 'q' => $filters['q'] ?? null] + $sort->current())) }}">{{ $label }}</a>
             @endforeach
         </div>
+        @include('documents._sort', ['route' => 'invoices.index'])
     </form>
 
     @if ($invoices->isEmpty())
@@ -46,6 +49,8 @@
                             <strong>{{ $invoice->client?->displayName() ?? 'Sans client' }}</strong>
                             <span class="muted small">{{ $invoice->displayNumber() }} · {{ $invoice->kindLabel() }}{{ $invoice->title ? ' · '.$invoice->title : '' }} · {{ ($invoice->issue_date ?? $invoice->updated_at)->format('d/m/Y') }}</span>
                             @if (auth()->user()->isAdmin() && $invoice->creator && ! $invoice->creator->isAdmin())<span class="badge list-badge">{{ $invoice->creator->name }}</span>@endif
+                            @if ($sort->key === 'echeance' && $invoice->due_date && ! $invoice->isCredit())<span class="badge list-badge">Échéance le {{ $invoice->due_date->format('d/m/Y') }}</span>@endif
+                            @if ($sort->key === 'reste' && $open && $invoice->balance() > 0)<span class="badge list-badge">Reste {{ Money::format($invoice->balance()) }}</span>@endif
                         </span>
                         <span class="list-meta">
                             <strong class="amount">{{ $invoice->isCredit() ? '− ' : '' }}{{ Money::format($invoice->total_ttc) }}</strong>

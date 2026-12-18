@@ -18,11 +18,14 @@
             <input id="q" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="N° de devis, client, objet, adresse…" autocomplete="off">
         </label>
         <input type="hidden" name="status" value="{{ $filters['status'] }}">
+        <input type="hidden" name="tri" value="{{ $sort->key }}">
+        <input type="hidden" name="sens" value="{{ $sort->dir }}">
         <div class="chips" role="group" aria-label="Statut">
             @foreach (\App\Http\Controllers\QuoteController::FILTERS as $key => $label)
-                <a class="chip {{ $filters['status'] === $key ? 'is-active' : '' }}" href="{{ route('quotes.index', array_filter(['status' => $key, 'q' => $filters['q'] ?? null])) }}">{{ $label }}</a>
+                <a class="chip {{ $filters['status'] === $key ? 'is-active' : '' }}" href="{{ route('quotes.index', array_filter(['status' => $key, 'q' => $filters['q'] ?? null] + $sort->current())) }}">{{ $label }}</a>
             @endforeach
         </div>
+        @include('documents._sort', ['route' => 'quotes.index'])
     </form>
 
     @if ($quotes->isEmpty())
@@ -45,6 +48,7 @@
                             <span class="muted small">{{ $quote->displayNumber() }} · {{ $quote->title ?: 'Sans objet' }} · {{ ($quote->issue_date ?? $quote->updated_at)->format('d/m/Y') }}</span>
                             @if (isset($proposals[$quote->id]))<span class="badge badge-info list-badge">Proposition {{ $proposals[$quote->id]['letter'] }}/{{ $proposals[$quote->id]['count'] }}{{ $quote->proposal_label ? ' · '.$quote->proposal_label : '' }}</span>@endif
                             @if (auth()->user()->isAdmin() && $quote->creator && ! $quote->creator->isAdmin())<span class="badge list-badge">{{ $quote->creator->name }}</span>@endif
+                            @if ($sort->key === 'validite' && $quote->valid_until)<span class="badge list-badge">Valable jusqu'au {{ $quote->valid_until->format('d/m/Y') }}</span>@endif
                         </span>
                         <span class="list-meta">
                             <strong class="amount">{{ Money::format($quote->total_ttc) }}</strong>
