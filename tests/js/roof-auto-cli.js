@@ -12,12 +12,6 @@ const kLat = 6371008.8 * DEG, kLon = kLat * Math.cos(LAT * DEG);
 const toLatLon = ([x, y]) => [LAT + y / kLat, LON + x / kLon];
 const toXY = (lat, lon) => [(lon - LON) * kLon, (lat - LAT) * kLat];
 
-// Rectangle L × W centré en (cx, cy), côté L tourné de « angle » degrés depuis l'est.
-function rectangle(L, W, angle, cx = 0, cy = 0) {
-  const c = Math.cos(angle * DEG), s = Math.sin(angle * DEG);
-  return [[-L / 2, -W / 2], [L / 2, -W / 2], [L / 2, W / 2], [-L / 2, W / 2]].map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
-}
-
 // Hauteur d'un toit au-dessus du sol en (x, y) (repère du bâtiment : x le long du faîtage), null hors toit.
 function roofHeight(t, x, y) {
   const tan = Math.tan((t.slope || 0) * DEG), d = t.overhang || 0, L = t.L, W = t.W;

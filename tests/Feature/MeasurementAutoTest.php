@@ -68,6 +68,11 @@ class MeasurementAutoTest extends TestCase
                 ['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3.5, 'angle' => 20],
                 ['kind' => 'shed', 'L' => 8, 'W' => 6, 'slope' => 10, 'overhang' => 0.3, 'wall' => 2.4, 'angle' => -70, 'cx' => self::turn([[9, 0]], 20)[0][0], 'cy' => self::turn([[9, 0]], 20)[0][1]],
             ]],
+            // Toit en deux niveaux (même pente, 1 m de marche) : un seul pan, la marche est un mur avec son solin.
+            ['name' => 'levels', 'polygon' => self::rect(14, 8, 20), 'roofs' => [
+                ['kind' => 'shed', 'L' => 9, 'W' => 8, 'slope' => 9, 'overhang' => 0.3, 'wall' => 3.8, 'angle' => 20, 'cx' => self::turn([[-2.5, 0]], 20)[0][0], 'cy' => self::turn([[-2.5, 0]], 20)[0][1]],
+                ['kind' => 'shed', 'L' => 5, 'W' => 8, 'slope' => 9, 'overhang' => 0.3, 'wall' => 2.8, 'angle' => 20, 'cx' => self::turn([[4.5, 0]], 20)[0][0], 'cy' => self::turn([[4.5, 0]], 20)[0][1]],
+            ]],
             ['name' => 'nolidar', 'polygon' => self::rect(11, 8, 15), 'lidar' => false, 'props' => ['hauteur' => 5.5]],
             ['name' => 'nolidar-slope', 'polygon' => self::rect(11, 8, 15), 'lidar' => false, 'props' => ['hauteur' => 5.5], 'choice' => ['kind' => 'gable2', 'slope' => '35', 'overhang' => '0,3']],
             // Terrain en pente (12 cm par mètre vers le nord) : murs plus hauts au sud.
@@ -244,6 +249,38 @@ class MeasurementAutoTest extends TestCase
         $this->assertSame(['Faîtage (relevé)'], array_keys($lines));
         $this->assertEqualsWithDelta(12.5, $lines['Faîtage (relevé)'], 0.35);
         $this->assertSame(['ridge_ends' => '2'], $r['rows']['counts']);
+
+        // Le pignon est de la maison dépasse au-dessus de l'appentis : 8 m de large, de l'égout (3,50 m) au
+        // faîtage (6,30 m), moins le haut de l'appentis (3,46 m) ≈ 11,5 m² ; solin tout le long.
+        $walls = $this->surfaces($r);
+        $gable = $walls['Pignon est au-dessus du toit bas'];
+        $this->assertSame(['gable', 'gable'], [$gable['type'], $gable['shape']]);
+        $this->assertEqualsWithDelta(8, self::n($gable['a']), 0.6);
+        $this->assertEqualsWithDelta(2.84, self::n($gable['h2']), 0.2);
+        $this->assertEqualsWithDelta(11.5, self::n($gable['a']) * (self::n($gable['h']) + self::n($gable['h2'])) / 2, 1.2);
+        $solin = collect($r['rows']['lengths'])->firstWhere('label', 'Solin contre le mur est');
+        $this->assertSame('flashing', $solin['type']);
+        $this->assertEqualsWithDelta(8, self::n($solin['length']), 0.6);
+    }
+
+    public function test_a_roof_on_two_levels_is_one_pan_and_its_step_a_wall(): void
+    {
+        $r = $this->roof('levels');
+
+        // Pas de faux pan raide le long de la marche : un seul pan à 9°, toit à 1 pan.
+        $this->assertSame(['shed', [9.0]], [$r['kind'], array_map(fn ($s) => round($s), $r['pans'])]);
+        $this->assertEqualsWithDelta(127.1, $r['calc']['by_surface']['roof'], 127.1 * 0.03);   // 14,6 × 8,6 ÷ cos 9°
+        $walls = $this->surfaces($r);
+        $step = $walls['Mur est au-dessus du toit bas'];
+        $this->assertSame(['wall', 'rect'], [$step['type'], $step['shape']]);
+        $this->assertEqualsWithDelta(8, self::n($step['a']), 0.6);
+        $this->assertEqualsWithDelta(1, self::n($step['h']), 0.12);
+        $this->assertEqualsWithDelta(8, self::n(collect($r['rows']['lengths'])->firstWhere('label', 'Solin contre le mur est')['length']), 0.6);
+
+        // Ailleurs, aucun mur au-dessus d'un toit bas (noues, arêtiers et pignons ne sont pas des marches).
+        foreach (['gable2', 'hip4', 'lshape', 'halfhip', 'terrace', 'sloped', 'flat'] as $name) {
+            $this->assertSame([], array_values(array_filter(array_keys($this->surfaces($this->roof($name))), fn ($l) => str_contains($l, 'au-dessus'))), $name);
+        }
     }
 
     public function test_without_laser_survey_the_slope_is_asked(): void

@@ -6,6 +6,7 @@ use App\Http\Middleware\PreventDuplicateSubmission;
 use App\Http\Middleware\RestoreExpiredForm;
 use App\Http\Middleware\RestrictByRole;
 use App\Http\Middleware\SecurityHeaders;
+use App\Services\ErrorAlert;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -36,6 +37,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo(fn () => route('dashboard'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Erreur d'une page ou d'une tâche automatique : alerte sur le téléphone du gérant (ErrorAlert),
+        // en plus du journal du serveur.
+        $exceptions->report(function (Throwable $e): void {
+            app(ErrorAlert::class)->report($e);
+        });
+
         // Adresse d'un envoi de formulaire ouverte comme une page (page d'aperçu rechargée,
         // rouverte par le téléphone après une pause, retour arrière…) : au lieu d'une erreur,
         // on revient à la page la plus proche qui existe (ex. /devis/express/apercu → /devis/express).

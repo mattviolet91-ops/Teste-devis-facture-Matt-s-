@@ -217,10 +217,12 @@
 
   function showResult(res) {
     auto.result = res;
-    // Faîtages (rouge), arêtiers (jaune) et noues (bleu) trouvés, sur la photo, avec un liseré blanc.
-    var colors = { ridge: '#E53935', hip: '#FDD835', valley: '#1E88E5' };
-    if ((res.lines || []).length) {
-      auto.lines = window.L.layerGroup(res.lines.reduce(function (all, l) {
+    // Faîtages (rouge), arêtiers (jaune), noues (bleu) et murs au-dessus d'un toit plus bas (violet) trouvés,
+    // sur la photo, avec un liseré blanc.
+    var colors = { ridge: '#E53935', hip: '#FDD835', valley: '#1E88E5', step: '#AB47BC' };
+    var drawn = (res.lines || []).concat((res.steps || []).map(function (st) { return { kind: 'step', latlngs: st.latlngs }; }));
+    if (drawn.length) {
+      auto.lines = window.L.layerGroup(drawn.reduce(function (all, l) {
         return all.concat([
           window.L.polyline(l.latlngs, { color: '#FFFFFF', weight: 7, opacity: 0.9, interactive: false }),
           window.L.polyline(l.latlngs, { color: colors[l.kind], weight: 4, interactive: false })

@@ -275,7 +275,7 @@ final class Guide
                 'intro' => 'Les surfaces de toiture, pignons et façades, les longueurs et les quantités de matériaux, calculées dans le téléphone (même sans réseau).',
                 'steps' => [
                     '« + Nouveau » → Métré, ou « + Métré » sur la fiche du client.',
-                    '« Mesure automatique » : la maison du chantier est trouvée sur la photo aérienne (sinon, touchez-la) et mesurée avec le relevé laser de l\'IGN : forme du toit, pente, débord, hauteur des murs, façades et pignons (murs mitoyens non comptés). Toit découpé (en L, avec croupe…) : un pan par ligne, et les faîtages, arêtiers et noues trouvés sont tracés sur la photo (rouge, jaune, bleu) avec leur longueur. Corrigez si besoin, puis « Ajouter au métré » ; ajoutez portes et fenêtres d\'un geste dans « Ouvertures ». Estimation pour un premier chiffrage : vérifiez sur place.',
+                    '« Mesure automatique » : la maison du chantier est trouvée sur la photo aérienne (sinon, touchez-la) et mesurée avec le relevé laser de l\'IGN : forme du toit, pente, débord, hauteur des murs, façades et pignons (murs mitoyens non comptés). Toit découpé (en L, avec croupe…) : un pan par ligne, et les faîtages, arêtiers et noues trouvés sont tracés sur la photo (rouge, jaune, bleu) avec leur longueur. Un mur de la maison qui dépasse au-dessus d\'un toit plus bas (appentis, garage, étage en retrait) est compté en façade, avec son solin (tracé en violet). Corrigez si besoin, puis « Ajouter au métré » ; ajoutez portes et fenêtres d\'un geste dans « Ouvertures ». Estimation pour un premier chiffrage : vérifiez sur place.',
                     '« Modèle de toiture » : 2 pans, 4 pans, toit en L, mansarde, appentis ou auvent, lucarne ; donnez les dimensions et la pente, les pans et les longueurs sont créés (descentes comprises : une par égout, à la hauteur des murs).',
                     'La pente : « Mesurer avec le téléphone » sous la case, puis posez le téléphone à plat sur la couverture, un chevron ou un liteau ; « Utiliser cette pente » la reporte.',
                     '« Vue aérienne » : la photo aérienne de l\'IGN s\'ouvre sur l\'adresse du chantier. « Surface » : touchez les coins du toit, indiquez la pente, la surface est créée ; « Longueur » : gouttière, faîtage, rive… Plusieurs tracés à la suite, puis « Terminer » : l\'image des tracés est gardée avec le métré et imprimée avec le devis. À vérifier sur place.',
@@ -402,6 +402,7 @@ final class Guide
                 'intro' => 'Votre mot de passe et vos notifications.',
                 'steps' => [
                     'Mon compte : changez votre mot de passe et activez les notifications sur ce téléphone (nouvelle demande, devis accepté…).',
+                    'Alerte d\'erreur : si l\'application rencontre une erreur, le téléphone du gérant le signale, avec la page en cause et l\'heure (la même erreur au plus une fois par heure, sans détail de vos clients). Si elle revient, signalez-la à votre développeur.',
                     '« Mot de passe oublié » sur la page de connexion pour en recevoir un nouveau par email.',
                     'Déconnectez-vous si vous prêtez votre téléphone.',
                 ],

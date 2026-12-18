@@ -438,6 +438,8 @@
       cents.forEach(function (c, m) {
         var share = groups[m].cells.length / vecs.length;
         if (slopeOf(c) < 15 && share < 0.12 && steepest > 25) { keep[m] = false; }
+        // Bande étroite le long d'une marche entre deux niveaux de toit : pas un pan.
+        if (share < 0.2 && thinBand(groups[m].cells, w, h, px, py)) { keep[m] = false; }
         cents.forEach(function (o, k) {
           if (k !== m && keep[k] && keep[m] && dot(c, o) >= Math.cos(12 * DEG) && groups[k].cells.length >= groups[m].cells.length) { keep[m] = false; }
         });
@@ -613,18 +615,154 @@
     result.dims = dimsFor(outer, rect, axis, footprint);
     result.open = openness(edges, axis);
     result.openRect = openness(edges, [-rect.dir[1], rect.dir[0]]);
+    var latlng = function (p) { return [round(fr.lat0 + p[1] / fr.kLat, 7), round(fr.lon0 + p[0] / fr.kLon, 7)]; };
+    var roofMap = new Uint8Array(n);
+    roof.forEach(function (i) { roofMap[i] = 1; });
+    result.steps = steps({
+      w: w, h: h, X: X, Y: Y, px: px, py: py, z: mns, roof: roofMap, ground: ground,
+      bilinear: function (x, y) { return bilinear(mns, x, y); }, inside: function (x, y) { return inside(x, y, rings); }, latlng: latlng,
+      ringDist: function (x, y) { return ringDist(x, y, outer); }
+    });
     result.lines = [];
     if (kind === 'complex') {
-      var latlng = function (p) { return [round(fr.lat0 + p[1] / fr.kLat, 7), round(fr.lon0 + p[0] / fr.kLon, 7)]; };
       result.lines = meetings(pans, { w: w, h: h, X: X, Y: Y, px: px, py: py, z: mns, outer: outer, overhang: overhang, shared: inNeighbour, latlng: latlng });
       warnings.push(result.lines.length
         ? 'Toit à plusieurs pans : un pan par ligne ; faîtages (en rouge sur la photo), arêtiers (jaune) et noues (bleu) calculés d\'après le relevé : vérifiez-les, et mesurez ceux qui manquent (mode « Longueur »).'
         : 'Toit à plusieurs pans : un pan par ligne ; faîtages, arêtiers et noues à mesurer (mode « Longueur »).');
     }
+    if (result.steps.length) {
+      warnings.push('Mur au-dessus d\'un toit plus bas (en violet sur la photo) : compté en façade, avec un solin le long ; vérifiez sur place.');
+    }
     if (kind === 'flat') {
       warnings.push('Toit plat : surface du dessus du toit ; relevés d\'étanchéité et acrotères à vérifier.');
     }
     return result;
+  }
+
+  // ---------- Morceaux et formes dans le relevé ----------
+
+  // Morceaux d'un seul tenant d'un ensemble de points du relevé (voisins à 2 points près : un trou d'un
+  // point dans le relevé ne coupe pas un morceau).
+  function pieces(cells, w, h) {
+    var set = {}, seen = {}, out = [];
+    cells.forEach(function (i) { set[i] = 1; });
+    cells.forEach(function (start) {
+      if (seen[start]) { return; }
+      var part = [start], stack = [start];
+      seen[start] = 1;
+      while (stack.length) {
+        var i = stack.pop(), r = Math.floor(i / w), c = i % w;
+        for (var dr = -2; dr <= 2; dr++) {
+          for (var dc = -2; dc <= 2; dc++) {
+            var rr = r + dr, cc = c + dc, j = rr * w + cc;
+            if (rr < 0 || cc < 0 || rr >= h || cc >= w || !set[j] || seen[j]) { continue; }
+            seen[j] = 1;
+            part.push(j);
+            stack.push(j);
+          }
+        }
+      }
+      out.push(part);
+    });
+    return out;
+  }
+
+  // Forme d'un nuage de points (en mètres) : centre, direction principale, écarts-types le long et en travers.
+  function spread(pts) {
+    var n = pts.length || 1, mx = 0, my = 0, sxx = 0, sxy = 0, syy = 0;
+    pts.forEach(function (p) { mx += p[0]; my += p[1]; });
+    mx /= n; my /= n;
+    pts.forEach(function (p) { var ex = p[0] - mx, ey = p[1] - my; sxx += ex * ex; sxy += ex * ey; syy += ey * ey; });
+    sxx /= n; sxy /= n; syy /= n;
+    var d = Math.sqrt((sxx - syy) * (sxx - syy) / 4 + sxy * sxy), th = Math.atan2(2 * sxy, sxx - syy) / 2;
+    return { c: [mx, my], dir: [Math.cos(th), Math.sin(th)], major: Math.sqrt((sxx + syy) / 2 + d), minor: Math.sqrt(Math.max(0, (sxx + syy) / 2 - d)) };
+  }
+
+  // Bande étroite (marche entre deux niveaux de toit) : son plus grand morceau fait moins de 1,15 m de large
+  // (écart-type de 33 cm en travers) et s'allonge (2,5 fois plus long que large).
+  function thinBand(cells, w, h, px, py) {
+    var main = pieces(cells, w, h).sort(function (a, b) { return b.length - a.length; })[0] || [];
+    var shape = spread(main.map(function (i) { return [(i % w) * px, -Math.floor(i / w) * py]; }));
+    return main.length > 0 && shape.minor < 0.33 && shape.major >= 2.5 * shape.minor;
+  }
+
+  // ---------- Murs au-dessus d'un toit plus bas (pignon au-dessus d'un appentis, étage en retrait) ----------
+
+  // Marche dans le toit : d'un point du relevé à son voisin, le toit tombe d'un coup (au moins 50 cm de plus
+  // que la pente autour : un pan raide, lui, descend régulièrement). Les marches alignées forment un mur ;
+  // hauteur visible = toit haut prolongé jusqu'au mur moins toit bas au même endroit, tous les 50 cm.
+  // Résultat : [{ length, area, compass (côté du toit bas), gable, h, h2 }], le plus grand d'abord.
+  function steps(g) {
+    var w = g.w, h = g.h, z = g.z, size = w * h, high = {}, cells = [];
+    var isRoof = function (i) { return i >= 0 && i < size && g.roof[i] === 1; };
+    for (var i = 0; i < size; i++) {
+      if (!isRoof(i)) { continue; }
+      [i % w + 1 < w ? 1 : 0, w].forEach(function (d) {
+        var j = i + d;
+        if (!d || !isRoof(j)) { return; }
+        var hi = z[i] >= z[j] ? i : j, lo = hi === i ? j : i, step = lo - hi, drop = z[hi] - z[lo];
+        var before = isRoof(hi - step) ? z[hi - step] - z[hi] : 0, after = isRoof(lo + step) ? z[lo] - z[lo + step] : 0;
+        if (drop < 0.5 || drop < Math.max(0, before, after) + 0.4) { return; }
+        if (!high[hi]) { high[hi] = [0, 0]; cells.push(hi); }
+        // Sens de la descente (est, nord), vers le toit bas.
+        high[hi][0] += step === 1 ? 1 : step === -1 ? -1 : 0;
+        high[hi][1] += step === w ? -1 : step === -w ? 1 : 0;
+      });
+    }
+    var out = [];
+    pieces(cells, w, h).forEach(function (part) {
+      if (part.length < 4) { return; }
+      var down = [0, 0];
+      var pts = part.map(function (i) {
+        var v = high[i], l = Math.sqrt(v[0] * v[0] + v[1] * v[1]) || 1;
+        down[0] += v[0] / l;
+        down[1] += v[1] / l;
+        return [g.X(i % w) + v[0] / l * g.px / 2, g.Y(Math.floor(i / w)) + v[1] / l * g.py / 2];
+      });
+      // En ligne droite seulement (pas un arbre, une cheminée ou le tour d'une lucarne), et à l'intérieur de
+      // la maison : une marche le long d'un mur extérieur vient d'un contour un peu décalé (toit du voisin,
+      // haie ou auvent sous l'égout).
+      var line = spread(pts);
+      var fromWall = pts.map(function (p) { return g.ringDist(p[0], p[1]); });
+      if (line.minor > 0.35 || quantile(fromWall, 0.5) < 1.5) { return; }
+      var e = line.dir, n = [-e[1], e[0]];
+      if (n[0] * down[0] + n[1] * down[1] < 0) { n = [-n[0], -n[1]]; }
+      var along = pts.map(function (p) { return (p[0] - line.c[0]) * e[0] + (p[1] - line.c[1]) * e[1]; });
+      var s0 = Math.min.apply(null, along), s1 = Math.max.apply(null, along);
+      var height = function (t) {
+        var x = line.c[0] + e[0] * t, y = line.c[1] + e[1] * t;
+        var at = function (d) { return g.bilinear(x + n[0] * d, y + n[1] * d); };
+        var h1 = at(-0.6), h2 = at(-1.2), h3 = at(-1.8), l1 = at(0.6), l2 = at(1.2), l3 = at(1.8);
+        // De part et d'autre, un toit qui continue à plat ou en pente régulière sur près de 2 m (une cheminée
+        // ou une lucarne, elles, s'arrêtent avant) ; le bas est bien un toit.
+        if (isNaN(h1 + h2 + h3 + l1 + l2 + l3) || l1 - g.ground < ROOF_ABOVE || !g.inside(x + n[0] * 0.6, y + n[1] * 0.6)
+          || Math.min(h1, h2) - l1 < 0.3 || Math.abs(h1 - 2 * h2 + h3) > 0.25 || Math.abs(l1 - 2 * l2 + l3) > 0.25) { return null; }
+        return (2 * h1 - h2) - (2 * l1 - l2);
+      };
+      var hs = [];
+      for (var t = s0; t <= s1 + 1e-9; t += 0.5) { hs.push(height(t)); }
+      // Au-delà des marches nettes, tant que le mur dépasse encore (bouts d'un pignon), 3 m au plus.
+      [[s0, -1], [s1, 1]].forEach(function (end) {
+        for (var k = 1; k <= 6; k++) {
+          var v = height(end[0] + end[1] * 0.5 * k);
+          if (v === null || v < 0.15) { break; }
+          if (end[1] < 0) { hs.unshift(v); } else { hs.push(v); }
+        }
+      });
+      var hv = hs.map(function (v) { return v === null ? 0 : Math.max(0, v); });
+      var length = hv.filter(function (v) { return v >= 0.1; }).length * 0.5;
+      var area = hv.reduce(function (sum, v) { return sum + v * 0.5; }, 0);
+      if (length < 2.5 || area < 2) { return; }
+      // Pignon : plus haut au milieu qu'aux bouts ; sinon mur de hauteur moyenne.
+      var top = Math.max.apply(null, hv), peak = hv.indexOf(top), ends = (hv[0] + hv[hv.length - 1]) / 2;
+      var gable = top - ends >= 0.6 && peak >= hv.length * 0.2 && peak <= hv.length * 0.8;
+      out.push({
+        length: round(length), area: round(area, 1), compass: compass(n[0], n[1]), gable: gable,
+        h: round(gable ? Math.max(0, 2 * area / length - top) : area / length), h2: gable ? round(top) : null,
+        latlngs: [g.latlng([line.c[0] + e[0] * s0, line.c[1] + e[1] * s0]), g.latlng([line.c[0] + e[0] * s1, line.c[1] + e[1] * s1])]
+      });
+    });
+    return out.sort(function (a, b) { return b.area - a.area; });
   }
 
   // ---------- Faîtages, arêtiers et noues d'un toit découpé ----------
@@ -660,32 +798,12 @@
   // (avec sa pente), prolongée jusqu'au bord du toit, débord compris (les points près des murs ne sont
   // pas mesurés). Résultat : { kind, length, ends (pièces de bout), latlngs (les deux bouts) }.
   function meetings(pans, g) {
-    var w = g.w, h = g.h, lab = new Int16Array(w * h).fill(-1), part = new Int32Array(w * h).fill(-1);
-    pans.forEach(function (p, k) { p.cells.forEach(function (i) { lab[i] = k; }); });
+    var w = g.w, h = g.h, part = new Int32Array(w * h).fill(-1);
     // Pans d'un seul tenant (deux pans tournés vers le nord, de part et d'autre d'une noue, sont deux
-    // pans distincts ; un trou d'un point dans le relevé ne coupe pas un pan) ; les petits morceaux
-    // (moins de 3 m² mesurés) sont ignorés.
+    // pans distincts) ; les petits morceaux (moins de 3 m² mesurés) sont ignorés.
     var parts = [];
-    pans.forEach(function (p, k) {
-      p.cells.forEach(function (start) {
-        if (part[start] !== -1) { return; }
-        var id = parts.length, list = [start], stack = [start];
-        part[start] = id;
-        while (stack.length) {
-          var i = stack.pop(), r = Math.floor(i / w), c = i % w;
-          for (var dr = -2; dr <= 2; dr++) {
-            for (var dc = -2; dc <= 2; dc++) {
-              var rr = r + dr, cc = c + dc, j = rr * w + cc;
-              if (rr < 0 || cc < 0 || rr >= h || cc >= w || lab[j] !== k || part[j] !== -1) { continue; }
-              part[j] = id;
-              list.push(j);
-              stack.push(j);
-            }
-          }
-        }
-        parts.push({ cells: list });
-      });
-    });
+    pans.forEach(function (p) { pieces(p.cells, w, h).forEach(function (cells) { parts.push({ cells: cells }); }); });
+    parts.forEach(function (q, id) { q.cells.forEach(function (i) { part[i] = id; }); });
     var planes = parts.map(function (q) {
       if (q.cells.length * g.px * g.py < 3) { q.cells.forEach(function (i) { part[i] = -1; }); return null; }
       return planeFit(q.cells.map(function (i) { return [g.X(i % w), g.Y(Math.floor(i / w)), g.z[i]]; }));
@@ -739,13 +857,8 @@
       // La zone de contact doit s'allonger dans le sens de la trace (à 25° près), et presque tous ses points
       // être sur la trace (à 75 cm près) : sinon les deux pans ne se rejoignent pas vraiment (marche, mur,
       // toit plus bas qui vient buter).
-      var n = pair.pts.length, mx = 0, my = 0, sxx = 0, sxy = 0, syy = 0;
-      pair.pts.forEach(function (p) { mx += p[0]; my += p[1]; });
-      mx /= n; my /= n;
-      pair.pts.forEach(function (p) { var ex = p[0] - mx, ey = p[1] - my; sxx += ex * ex; sxy += ex * ey; syy += ey * ey; });
-      var spread = Math.sqrt((sxx - syy) * (sxx - syy) / 4 + sxy * sxy), along = (sxx + syy) / 2 + spread, across = (sxx + syy) / 2 - spread;
-      var th = Math.atan2(2 * sxy, sxx - syy) / 2;
-      if (along < 2 * across || Math.abs(Math.cos(th) * dir[0] + Math.sin(th) * dir[1]) < Math.cos(25 * DEG)) { return; }
+      var n = pair.pts.length, zone = spread(pair.pts), mx = zone.c[0], my = zone.c[1];
+      if (zone.major * zone.major < 2 * zone.minor * zone.minor || Math.abs(zone.dir[0] * dir[0] + zone.dir[1] * dir[1]) < Math.cos(25 * DEG)) { return; }
       var off = (da * mx + db * my + dc) / gn, p0 = [mx - off * da / gn, my - off * db / gn];
       var ts = [];
       pair.pts.forEach(function (p) {
@@ -913,6 +1026,10 @@
         if (totals.ridge) { out.counts.ridge_ends = String(ridgeEnds); }
         if (totals.hip) { out.counts.hip_ends = String(hipEnds); }
       }
+      // Toit plus bas contre un mur de la maison : un solin le long du mur.
+      stepRows(res.steps, function (st, name) {
+        out.lengths.push({ type: 'flashing', label: 'Solin contre le mur ' + name, length: Core.input(st.length), count: '1' });
+      });
     }
 
     if (choice.walls) {
@@ -943,12 +1060,30 @@
           a: Core.input(g.a), b: '', h: Core.input(g.h), h2: g.gable ? Core.input(g.h + g.top) : '', slope: '', slope_unit: 'deg', count: '1'
         });
       });
+      // Mur ou pignon de la maison qui dépasse au-dessus d'un toit plus bas (appentis, véranda, garage).
+      stepRows(res.steps, function (st, name) {
+        out.surfaces.push({
+          type: st.gable ? 'gable' : 'wall', shape: st.gable ? 'gable' : 'rect',
+          label: (st.gable ? 'Pignon ' : 'Mur ') + name + ' au-dessus du toit bas',
+          a: Core.input(st.length), b: '', h: Core.input(st.h), h2: st.gable ? Core.input(st.h2) : '', slope: '', slope_unit: 'deg', count: '1'
+        });
+      });
     }
     return out;
   }
 
+  // Murs au-dessus d'un toit plus bas, nommés par leur côté (« est », « est (2) »…).
+  function stepRows(list, add) {
+    var seen = {}, total = {};
+    (list || []).forEach(function (st) { total[st.compass] = (total[st.compass] || 0) + 1; });
+    (list || []).forEach(function (st) {
+      seen[st.compass] = (seen[st.compass] || 0) + 1;
+      add(st, st.compass + (total[st.compass] > 1 ? ' (' + seen[st.compass] + ')' : ''));
+    });
+  }
+
   return {
-    LAYERS: LAYERS, KINDS: KINDS, buildingsUrl: buildingsUrl, gridUrl: gridUrl, grid: grid, buildings: buildings,
-    pick: pick, frame: frame, analyse: analyse, rows: rows, simplify: simplify, minRect: minRect, inside: inside
+    KINDS: KINDS, buildingsUrl: buildingsUrl, gridUrl: gridUrl, grid: grid, buildings: buildings,
+    pick: pick, frame: frame, analyse: analyse, rows: rows
   };
 }));
