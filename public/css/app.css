@@ -1345,7 +1345,12 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 .photo-sim:hover { background: #fff; }
 
 .sim { display: grid; gap: .625rem; grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "view" "hint" "zones" "palette" "toolbar" "settings" "actions"; }
+    grid-template-areas: "modes" "view" "hint" "zones" "palette" "toolbar" "settings" "actions"; }
+.sim-modes { grid-area: modes; }
+.sim-modes .chip { display: inline-flex; align-items: center; gap: .375rem; }
+.sim-modes .icon { width: 18px; height: 18px; }
+.sim-3d { grid-area: view; min-width: 0; }
+.sim-3d .h3d-tools select { flex: 1 1 12rem; min-width: 0; }
 .sim-head { margin-bottom: .5rem; }
 .sim-head h1 { font-size: 1.375rem; }
 .sim-where { font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1417,6 +1422,21 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 .sim-free input::-webkit-color-swatch-wrapper { padding: 0; }
 .sim-free input::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .sim-free input::-moz-color-swatch { border: 0; border-radius: 50%; }
+.sim-add select { flex: 1 1 9rem; min-width: 0; }
+/* Nuancier Unikalo : titre, recherche, familles de teintes (séparateur vertical dans la bande, ligne pleine sur grand écran). */
+.sim-palette-head { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; margin-bottom: .375rem; }
+.sim-palette-title { margin: 0; font-size: 1rem; }
+.sim-search { flex: 1 1 11rem; min-width: 0; min-height: 40px; }
+.sim-family { flex: none; align-self: stretch; display: grid; place-items: center; padding: 0 .125rem; color: var(--text-muted); font-size: .6875rem; font-weight: 700;
+    letter-spacing: .02em; writing-mode: vertical-rl; transform: rotate(180deg); border-right: 1px solid var(--border); }
+.sim-no-match { margin: .25rem 0; }
+.sim-palette-note { margin: .25rem 0 0; }
+.sim-pick h2 { margin: 0 0 .25rem; font-size: 1.125rem; }
+.sim-pick-stage { overflow: auto; max-height: 58vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.sim-pick-stage canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: manipulation; }
+.sim-pick-result { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sim-pick-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sim-pick-buttons [data-sim-pick-use] { flex: 1 1 100%; }
 
 .sim-toolbar .btn { flex: none; }
 .sim-toolbar .btn.is-active { border-color: var(--brand-accent); background: var(--accent-soft); color: var(--accent-strong); }
@@ -1432,7 +1452,25 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 .sim-settings > p { flex-basis: 100%; margin: 0; }
 
 @media (min-width: 1024px) {
-    .sim { grid-template-columns: minmax(0, 1fr) 22rem; grid-template-rows: auto 1fr auto auto auto; align-items: start;
-        grid-template-areas: "view zones" "view palette" "hint actions" "toolbar actions" "settings actions"; }
+    .sim { grid-template-columns: minmax(0, 1fr) 22rem; grid-template-rows: auto auto 1fr auto auto auto; align-items: start;
+        grid-template-areas: "modes modes" "view zones" "view palette" "hint actions" "toolbar actions" "settings actions"; }
     .sim-zones, .sim-tabs, .sim-swatches { flex-wrap: wrap; overflow: visible; }
+    .sim-family { flex-basis: 100%; writing-mode: horizontal-tb; transform: none; border-right: 0; border-bottom: 1px solid var(--border); padding: .25rem 0 .125rem; place-items: start; }
+    .sim-swatches { max-height: 26rem; overflow-y: auto; }
 }
+
+/* ---------- Maison en 3D (métré et simulation de couleur) ---------- */
+.h3d-sheet { max-width: 760px; }
+.h3d-view { position: relative; height: min(56vh, 440px); min-height: 15rem; overflow: hidden; border-radius: var(--radius);
+    background: linear-gradient(#B9D3EA 0%, #EAF0F4 55%, #EAF0F4 100%); touch-action: none; user-select: none; -webkit-user-select: none; }
+.h3d-view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.h3d-view canvas:active { cursor: grabbing; }
+.h3d-view .h3d-overlay { pointer-events: none; }
+.h3d-empty { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; color: #1F2A33; font-weight: 600; background: rgba(255, 255, 255, .6); }
+.h3d-info { margin: .5rem 0 .25rem; font-weight: 600; }
+.h3d-notes { margin: 0 0 .25rem; }
+.h3d-tools { align-items: center; margin: .25rem 0; }
+.h3d-tools .check { margin: 0; }
+.h3d-dims { margin-top: .5rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.h3d-dims summary { font-weight: 600; cursor: pointer; }
+.h3d-dims[open] summary { margin-bottom: .5rem; }

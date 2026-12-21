@@ -17,6 +17,7 @@ use App\Services\Settings;
 use App\Support\MaterialLibrary;
 use App\Support\MeasurementQuote;
 use App\Support\Money;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -678,6 +679,10 @@ class MeasurementController extends Controller
             }
         }
         $data['extras'] = array_values(array_map(fn ($row) => ['keep' => ''] + $row, $data['extras']));
+        // Maison en 3D : un ancien formulaire (hors ligne) ne l'envoie pas, elle reste alors celle du métré.
+        if (! $request->has('house') && ! empty($measurement->data['house'])) {
+            $data['house'] = $measurement->data['house'];
+        }
         // Quantités réelles (page du métré) et images de la vue aérienne : gardées.
         foreach (['actuals', 'aerial_photos', 'copied_from'] as $kept) {
             if (! empty($measurement->data[$kept])) {
@@ -736,6 +741,67 @@ class MeasurementController extends Controller
                     // Fixation des tuiles : règle choisie (partie courante), seulement pour ce matériau.
                     + (($library[$m['key']]['follow'] ?? null) === 'fixing' && ($m['fixing'] ?? '') !== '' && array_key_exists((string) $m['fixing'], MaterialLibrary::FIXING) ? ['fixing' => (string) $m['fixing']] : []))
                 ->values()->all(),
+            // Dimensions de la maison pour la 3D (modèle de toiture, mesure automatique ou saisie dans la 3D).
+            'house' => self::house($request->input('house')),
         ];
+    }
+
+    /**
+     * Maison en 3D (page du métré) : les dimensions saisies dans la 3D sont gardées avec le métré,
+     * sans toucher à ses lignes.
+     */
+    public function saveHouse(Request $request, Measurement $measurement): JsonResponse
+    {
+        $house = self::house($request->input('house'));
+        abort_if($house === null || empty($house['kind']), 422, 'Dimensions de la maison incomplètes.');
+        $data = $measurement->data;
+        $data['house'] = $house;
+        $measurement->data = $data;
+        $measurement->save();
+
+        return response()->json(['house' => $house]);
+    }
+
+    /**
+     * Dimensions de la maison, nettoyées : forme connue, nombres bornés (mètres, degrés), lucarnes.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function house(mixed $value): ?array
+    {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+        if (! is_array($value)) {
+            return null;
+        }
+        $n = fn (mixed $v, float $max) => is_numeric($v) ? max(0.0, min($max, round((float) $v, 3))) : 0.0;
+        $unit = fn (mixed $v) => in_array($v, ['deg', 'pct', 'rise'], true) ? $v : 'deg';
+        $house = [];
+        if (in_array($value['kind'] ?? null, ['gable2', 'hip4', 'shed', 'lshape', 'mansard', 'flat'], true)) {
+            $house = [
+                'kind' => $value['kind'],
+                'length' => $n($value['length'] ?? 0, 200), 'width' => $n($value['width'] ?? 0, 200),
+                'overhang' => $n($value['overhang'] ?? 0, 3), 'wallHeight' => $n($value['wallHeight'] ?? 0, 40),
+                'slope' => $n($value['slope'] ?? 0, 400), 'slopeUnit' => $unit($value['slopeUnit'] ?? 'deg'),
+                'wingLength' => $n($value['wingLength'] ?? 0, 200), 'wingWidth' => $n($value['wingWidth'] ?? 0, 200),
+                'brisisSlope' => $n($value['brisisSlope'] ?? 0, 89), 'brisisHeight' => $n($value['brisisHeight'] ?? 0, 20),
+                'source' => in_array($value['source'] ?? null, ['modele', 'auto', 'saisie'], true) ? $value['source'] : 'saisie',
+            ];
+            if (! empty($value['approx'])) {
+                $house['approx'] = true;
+            }
+        }
+        $dormers = $value['dormers'] ?? null;
+        if (is_array($dormers) && (int) ($dormers['count'] ?? 0) > 0) {
+            $house['dormers'] = [
+                'count' => min(6, (int) $dormers['count']),
+                'width' => $n($dormers['width'] ?? 0, 10), 'depth' => $n($dormers['depth'] ?? 0, 10),
+                'frontHeight' => $n($dormers['frontHeight'] ?? 0, 6),
+                'slope' => $n($dormers['slope'] ?? 0, 400), 'slopeUnit' => $unit($dormers['slopeUnit'] ?? 'deg'),
+            ];
+        }
+
+        return $house ?: null;
     }
 }

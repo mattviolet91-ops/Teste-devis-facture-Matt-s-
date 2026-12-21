@@ -132,15 +132,37 @@ class PhotoController extends Controller
     {
         $quote = $request->filled('devis') ? Quote::query()->with(['client', 'worksite'])->findOrFail($request->integer('devis')) : null;
         abort_if($quote && (! $quote->client || ! $request->user()->canSee($quote)), 403);
-        $client = $quote?->client ?? ($request->filled('client') ? Client::query()->findOrFail($request->integer('client')) : null);
+        // Depuis un métré (« Mettre en couleurs ») : sa maison en 3D, chez son client.
+        $measurement = $request->filled('metre') ? Measurement::query()->visibleTo($request->user())->find($request->integer('metre')) : null;
+        $client = $quote?->client ?? ($request->filled('client') ? Client::query()->findOrFail($request->integer('client')) : $measurement?->client);
         $client?->load('worksites');
-        // Chantier proposé : celui du devis, sinon le seul chantier du client.
-        $worksite = $quote?->worksite ?? ($client && $client->worksites->count() === 1 ? $client->worksites->first() : null);
+        // Chantier proposé : celui du devis (ou du métré), sinon le seul chantier du client.
+        $worksite = $quote?->worksite ?? $measurement?->worksite ?? ($client && $client->worksites->count() === 1 ? $client->worksites->first() : null);
 
         return view('photos.simulate', $this->simulatorView($settings) + [
             'photo' => null, 'client' => $client, 'worksite' => $worksite, 'quote' => $quote,
             'clients' => $client ? collect() : Client::query()->alphabetical()->with('worksites')->get(),
+            'houses' => $client ? $this->houses($request, $client) : [],
+            'house' => $measurement && ! empty($measurement->data['house']['kind']) ? $measurement->id : null,
+            'mode' => $measurement || $request->query('mode') === '3d' ? '3d' : 'photo',
         ]);
+    }
+
+    /**
+     * Maisons des métrés du client (visibles par la personne connectée) : forme, dimensions,
+     * portes et fenêtres, pour la simulation en 3D.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function houses(Request $request, Client $client): array
+    {
+        return Measurement::query()->where('client_id', $client->id)->visibleTo($request->user())->latest('id')->limit(20)->get()
+            ->filter(fn (Measurement $m) => ! empty($m->data['house']['kind']))
+            ->map(fn (Measurement $m) => [
+                'id' => $m->id, 'title' => $m->title, 'house' => $m->data['house'],
+                'openings' => array_values(array_filter((array) ($m->data['openings'] ?? []), 'is_array')),
+                'surfaces' => array_map(fn ($s) => ['type' => $s['type'] ?? '', 'label' => $s['label'] ?? ''], array_values(array_filter((array) ($m->data['surfaces'] ?? []), 'is_array'))),
+            ])->values()->all();
     }
 
     /** Enregistre l'image simulée comme nouvelle photo du client (l'originale ne change pas). */
@@ -170,9 +192,11 @@ class PhotoController extends Controller
     public function storeSimulator(Request $request): JsonResponse|RedirectResponse
     {
         $new = $request->boolean('new_client');
+        // Maison 3D en couleurs : pas de photo d'origine, et l'image ne va pas dans le PDF d'un devis.
+        $is3d = $request->input('mode') === '3d';
         $data = $request->validate([
             'image' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
-            'original' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
+            'original' => [$is3d ? 'nullable' : 'required', 'file', 'mimes:jpg,jpeg,png', 'max:20480'],
             'caption' => ['nullable', 'string', 'max:255'],
             'client_id' => [$new ? 'nullable' : 'required', 'integer', Rule::exists('clients', 'id')->whereNull('deleted_at')],
             'civility' => ['nullable', Rule::in(Client::CIVILITIES)],
@@ -204,10 +228,10 @@ class PhotoController extends Controller
                 throw ValidationException::withMessages(['worksite_id' => 'Ce chantier n\'est pas celui du client choisi.']);
             }
         }
-        $quote = $client ? $this->quoteFrom($request, $data['quote_id'] ?? null, $client) : null;
+        $quote = $client && ! $is3d ? $this->quoteFrom($request, $data['quote_id'] ?? null, $client) : null;
 
         try {
-            [$original, $copy] = DB::transaction(function () use ($data, &$client, $worksite) {
+            [$original, $copy] = DB::transaction(function () use ($data, &$client, $worksite, $is3d) {
                 if (! $client) {
                     $client = Client::query()->create(['type' => 'particulier', 'status' => 'prospect', 'civility' => $data['civility'] ?? null,
                         'last_name' => trim($data['last_name']), 'phone' => $data['phone'] ?? null]);
@@ -215,14 +239,20 @@ class PhotoController extends Controller
                 }
 
                 return [
-                    $this->photos->store($data['original'], $client, $worksite, 'avant', 'Photo d\'origine de la simulation'),
-                    $this->photos->store($data['image'], $client, $worksite, 'simulation', $data['caption'] ?? 'Simulation de couleur'),
+                    $is3d ? null : $this->photos->store($data['original'], $client, $worksite, 'avant', 'Photo d\'origine de la simulation'),
+                    $this->photos->store($data['image'], $client, $worksite, 'simulation', $data['caption'] ?? ($is3d ? 'Maison 3D en couleurs' : 'Simulation de couleur')),
                 ];
             });
         } catch (RuntimeException $e) {
             return $this->fail($request, $e->getMessage());
         }
-        ActivityLogger::log('photo.simulation', 'Simulation de couleur enregistrée'.($copy->caption ? ' : '.$copy->caption : ''), $worksite ?? $client);
+        ActivityLogger::log('photo.simulation', ($is3d ? 'Maison 3D en couleurs enregistrée' : 'Simulation de couleur enregistrée').($copy->caption ? ' : '.$copy->caption : ''), $worksite ?? $client);
+        if ($original === null) {
+            $url = $copy->worksite_id ? route('photos.worksite', $copy->worksite_id).'#photo-'.$copy->id : route('photos.index', ['categorie' => 'simulation']);
+            $request->session()->flash('status', 'Maison 3D en couleurs enregistrée dans les photos de '.$copy->client->displayName().'.');
+
+            return $request->expectsJson() ? response()->json(['id' => $copy->id, 'url' => $url], 201) : redirect()->to($url);
+        }
 
         return $this->simulationSaved($request, $copy, $original, $quote, true);
     }
@@ -282,10 +312,10 @@ class PhotoController extends Controller
     /** @return array<string, mixed> */
     private function simulatorView(Settings $settings): array
     {
-        return [
-            'groups' => ColorPalette::groups(),
-            'myColors' => array_values((array) $settings->get('simulation.colors', [])),
-        ];
+        $mine = array_values((array) $settings->get('simulation.colors', []));
+        $groups = ColorPalette::groups($mine);
+
+        return ['groups' => $groups, 'zoneGroups' => ColorPalette::zoneGroups($groups), 'myColors' => $mine];
     }
 
     /** « Mes couleurs » : ajout d'une couleur au nuancier de l'équipe. */
@@ -295,11 +325,17 @@ class PhotoController extends Controller
             'name' => ['required', 'string', 'max:40'],
             'ref' => ['nullable', 'string', 'max:40'],
             'hex' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-        ], ['hex.regex' => 'Couleur attendue au format #RRGGBB.'], ['name' => 'nom', 'ref' => 'référence', 'hex' => 'couleur']);
+            'card' => ['nullable', Rule::in(array_keys(ColorPalette::CARDS))],
+        ], ['hex.regex' => 'Couleur attendue au format #RRGGBB.'], ['name' => 'nom', 'ref' => 'référence', 'hex' => 'couleur', 'card' => 'carte']);
+        $color = ['name' => trim($data['name']), 'ref' => trim((string) ($data['ref'] ?? '')) ?: null, 'hex' => strtoupper($data['hex'])];
+        // Rangée dans une carte Unikalo (Façade K'220, Unik'Colors…) : elle y apparaît aussi.
+        if (! empty($data['card'])) {
+            $color['card'] = $data['card'];
+        }
         $colors = collect((array) $settings->get('simulation.colors', []))
-            ->reject(fn ($c) => strcasecmp((string) ($c['name'] ?? ''), trim($data['name'])) === 0)
-            ->push(['name' => trim($data['name']), 'ref' => trim((string) ($data['ref'] ?? '')) ?: null, 'hex' => strtoupper($data['hex'])])
-            ->take(-40)->values()->all();
+            ->reject(fn ($c) => strcasecmp((string) ($c['name'] ?? ''), $color['name']) === 0)
+            ->push($color)
+            ->take(-ColorPalette::TEAM_MAX)->values()->all();
         $settings->set(['simulation.colors' => $colors]);
 
         return $request->expectsJson() ? response()->json(['colors' => $colors], 201) : back()->with('status', 'Couleur ajoutée à « Mes couleurs ».');

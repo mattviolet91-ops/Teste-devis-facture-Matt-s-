@@ -309,7 +309,16 @@
     if (!rows || rows.problems.length) { return; }
     if (!rows.surfaces.length && !rows.lengths.length) { autoProblems.hidden = false; autoProblems.textContent = 'Cochez la toiture, les façades, ou les deux.'; return; }
     var replace = field('replace').checked;
+    // La maison mesurée, pour la voir en 3D : forme, dimensions, pente, débord, hauteur des murs.
+    var ch = choice(), res = auto.result, kind = ch.kind || res.kind;
+    var model = ['gable2', 'hip4', 'shed', 'flat'].indexOf(kind) !== -1 ? kind : 'gable2';
+    var dims = (res.dims && (res.dims[model] || res.dims.gable2)) || { L: 0, W: 0 };
+    var house = ch.roof && dims.L > 0 && dims.W > 0 ? {
+      kind: model, length: Core.round(dims.L), width: Core.round(dims.W), slope: ch.slope, slopeUnit: 'deg', overhang: ch.overhang,
+      wallHeight: Core.number(ch.wallHeight) > 0 ? ch.wallHeight : Core.round(res.wallHeight || 0), source: 'auto', approx: model !== kind
+    } : null;
     dialog.dispatchEvent(new CustomEvent('measure:add-rows', { bubbles: true, detail: {
+      house: house,
       surfaces: rows.surfaces, lengths: rows.lengths, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
       message: 'Mesure automatique ajoutée : vérifiez sur place, puis ajoutez portes et fenêtres d\'un geste dans « Ouvertures ».'
     } }));

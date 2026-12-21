@@ -71,6 +71,7 @@
         <button class="btn" type="button" data-open-sheet="quote-dialog"><x-icon name="file" /> Créer un devis</button>
         <a class="btn btn-secondary" href="{{ route('measurements.edit', $measurement) }}"><x-icon name="edit" /> Modifier</a>
         <a class="btn btn-secondary" href="{{ route('measurements.order', $measurement) }}"><x-icon name="truck" /> Liste de commande</a>
+        <button class="btn btn-secondary" type="button" data-open-sheet="house3d-dialog"><x-icon name="cube" /> Voir en 3D</button>
         <form method="POST" action="{{ route('measurements.duplicate', $measurement) }}">
             @csrf
             <button class="btn btn-secondary" type="submit"><x-icon name="copy" /> Dupliquer</button>
@@ -247,6 +248,17 @@
             <div class="form-actions"><button class="btn" type="submit">Préparer le devis</button></div>
         </form>
     </dialog>
+
+    @include('measurements._house3d-dialog', [
+        'house' => $measurement->data['house'] ?? null,
+        'openingRows' => array_values(array_filter((array) ($measurement->data['openings'] ?? []), 'is_array')),
+        'surfaceRows' => array_map(fn ($s) => ['type' => $s['type'] ?? '', 'label' => $s['label'] ?? ''], array_values(array_filter((array) ($measurement->data['surfaces'] ?? []), 'is_array'))),
+        'saveUrl' => route('measurements.house', $measurement),
+        'colorsUrl' => $measurement->client_id ? route('photos.simulator', ['client' => $measurement->client_id, 'metre' => $measurement->id]) : null,
+    ])
+    <script src="{{ asset('js/house3d-core.js') }}?v={{ filemtime(public_path('js/house3d-core.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d.js') }}?v={{ filemtime(public_path('js/house3d.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d-ui.js') }}?v={{ filemtime(public_path('js/house3d-ui.js')) }}" defer></script>
 
     @if ($measurement->photos->isNotEmpty())
         @include('photos._annotator')

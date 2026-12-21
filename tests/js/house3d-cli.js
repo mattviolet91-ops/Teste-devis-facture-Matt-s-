@@ -1,0 +1,43 @@
+// Maison 3D par house3d-core.js : lit { houses: [...], openings: [...] } en JSON sur l'entrée standard et
+// écrit pour chaque maison un résumé vérifiable (surfaces, faces par partie, découpe en triangles).
+// Utilisé par tests/Feature/House3DTest.php.
+'use strict';
+const path = require('path');
+const Core = require(path.join(__dirname, '..', '..', 'public', 'js', 'house3d-core.js'));
+
+function triArea(a, b, c) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0];
+  return Math.sqrt(x * x + y * y + z * z) / 2;
+}
+
+let input = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { input += chunk; });
+process.stdin.on('end', () => {
+  const { houses, openings } = JSON.parse(input);
+  const out = {
+    houses: (houses || []).map((h) => {
+      const r = Core.build(h);
+      const parts = {};
+      let bad = 0, cut = 0;
+      r.faces.forEach((f) => {
+        parts[f.part] = (parts[f.part] || 0) + 1;
+        const finite = f.pts.every((p) => p.every((x) => Number.isFinite(x)));
+        const nlen = Math.hypot(f.normal[0], f.normal[1], f.normal[2]);
+        if (!finite || f.pts.length < 3 || Math.abs(nlen - 1) > 1e-6) { bad++; }
+        // Les triangles couvrent tout le polygone, sans trou ni recouvrement.
+        const sum = f.tris.reduce((s, t) => s + triArea(f.pts[t[0]], f.pts[t[1]], f.pts[t[2]]), 0);
+        if (Math.abs(sum - Core.area(f.pts)) > 1e-6 * Math.max(1, sum) || f.tris.length !== f.pts.length - 2) { cut++; }
+      });
+      // Les pans de toiture regardent vers le ciel, les murs vers l'extérieur.
+      const upward = r.faces.filter((f) => f.part === 'toiture').every((f) => f.normal[2] > 0);
+      return {
+        kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes,
+        parts, faces: r.faces.length, bad, cut, upward, cotes: r.cotes.map((c) => c.text), bounds: r.bounds || null,
+      };
+    }),
+    openings: (openings || []).map((rows) => Core.openingsFrom(rows)),
+  };
+  process.stdout.write(JSON.stringify(out));
+});

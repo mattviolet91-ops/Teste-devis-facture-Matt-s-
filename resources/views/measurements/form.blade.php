@@ -102,7 +102,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog" data-aerial-start="auto"><x-icon name="scan" /> Mesure automatique</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="roof-template-dialog"><x-icon name="house" /> Modèle de toiture</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="aerial-dialog"><x-icon name="map-trifold" /> Vue aérienne</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-open-sheet="house3d-dialog"><x-icon name="cube" /> Voir en 3D</button>
             </div>
+            {{-- Dimensions de la maison pour la 3D : posées par le modèle de toiture, la mesure automatique ou la 3D. --}}
+            <input type="hidden" name="house" value="{{ old('house', json_encode($measurement->data['house'] ?? null)) }}" data-measure-house>
             @php $aerialImages = array_values(array_filter((array) old('aerial_images', []), fn ($img) => is_array($img) && str_starts_with((string) ($img['data'] ?? ''), 'data:image/jpeg;base64,'))); @endphp
             <div class="aerial-images" data-aerial-images @if (! $aerialImages) hidden @endif>
                 @foreach ($aerialImages as $n => $img)
@@ -320,6 +323,9 @@
     @include('measurements._template-dialog')
     @include('measurements._aerial-dialog')
     @include('measurements._slope-meter')
+    @include('measurements._house3d-dialog', [
+        'colorsUrl' => $measurement->exists && $measurement->client_id ? route('photos.simulator', ['client' => $measurement->client_id, 'metre' => $measurement->id]) : null,
+    ])
 
     <template id="tpl-surfaces">@include('measurements._surface', ['i' => '__i__', 's' => ['type' => 'roof', 'shape' => 'rect', 'count' => '1', 'slope_unit' => 'deg']])</template>
     <template id="tpl-openings">@include('measurements._opening', ['i' => '__i__', 'o' => ['count' => '1', 'kind' => ''], 'surfaces' => $surfaces])</template>
@@ -336,4 +342,7 @@
     <script src="{{ asset('js/roof-auto.js') }}?v={{ filemtime(public_path('js/roof-auto.js')) }}" defer></script>
     <script src="{{ asset('js/aerial.js') }}?v={{ filemtime(public_path('js/aerial.js')) }}" defer></script>
     <script src="{{ asset('js/measure.js') }}?v={{ filemtime(public_path('js/measure.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d-core.js') }}?v={{ filemtime(public_path('js/house3d-core.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d.js') }}?v={{ filemtime(public_path('js/house3d.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d-ui.js') }}?v={{ filemtime(public_path('js/house3d-ui.js')) }}" defer></script>
 @endsection

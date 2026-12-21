@@ -302,6 +302,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/commande.pdf', [MeasurementController::class, 'orderPdf'])->name('order.pdf');
         Route::post('/commande/envoyer', [MeasurementController::class, 'sendOrder'])->middleware('throttle:10,1')->name('order.send');
         Route::put('/reel', [MeasurementController::class, 'actuals'])->name('actuals');
+        Route::put('/maison', [MeasurementController::class, 'saveHouse'])->name('house');
         Route::post('/photos', [PhotoController::class, 'uploadToMeasurement'])->middleware('throttle:60,1')->name('photos.upload');
     });
     Route::put('/devis/{quote}/metre', [MeasurementController::class, 'annex'])->whereNumber('quote')->name('quotes.measurement');

@@ -43,8 +43,10 @@ class ColorSimulationTest extends TestCase
 
         $this->get(route('photos.simulate', $this->photo))->assertOk()
             ->assertSee('Simulation de couleur')
-            ->assertSee(['Toiture', 'Façade', 'Menuiseries / volets', 'Zinguerie'])
-            ->assertSee(['RAL 7016', 'Gris anthracite', 'Terre cuite naturelle', 'Zinc naturel', 'Ton pierre', 'Mes couleurs'])
+            ->assertSee(['Toiture', 'Façade', 'Soubassement', 'Menuiseries / volets', 'Zinguerie'])
+            // Nuancier Unikalo : les teintes RAL qu'Unikalo fabrique, rangées par famille ; plus de couleurs génériques.
+            ->assertSee(['Nuancier Unikalo', 'RAL 7016', 'Gris anthracite', 'RAL 9010', 'Blanc pur', 'Jaunes et beiges', 'Blancs et noirs', 'Mes couleurs', 'Prendre sur une photo'])
+            ->assertDontSee(['Terre cuite naturelle', 'Zinc naturel', 'Ton pierre', 'RAL 1026', 'RAL 9022'])
             ->assertSee(route('photos.file', [$this->photo, 'original']), false)
             ->assertSee(route('photos.simulation', $this->photo), false)
             ->assertSee('Simulation non contractuelle')
@@ -119,5 +121,27 @@ class ColorSimulationTest extends TestCase
         $this->postJson(route('photos.simulation', $this->photo), ['image' => UploadedFile::fake()->image('s.jpg', 800, 600), 'caption' => 'Simulation — Volets : Volets bleu'])
             ->assertCreated();
         $this->assertSame(1, Photo::query()->where('category', 'simulation')->count());
+    }
+
+    public function test_a_tint_filed_in_a_unikalo_card_shows_in_that_card(): void
+    {
+        // Sans teinte, la carte Façade K'220 n'est pas proposée ; la zone Façade s'ouvre sur le RAL.
+        $this->get(route('photos.simulate', $this->photo))->assertOk()
+            ->assertDontSee('data-sim-tab="facade"', false)
+            ->assertSee('data-zone="facade" data-group="ral"', false);
+
+        $this->postJson(route('photos.colors.store'), ['name' => 'Galet', 'ref' => 'UNIK-F2150', 'hex' => '#b8ad9c', 'card' => 'facade'])
+            ->assertCreated()->assertJson(['colors' => [['name' => 'Galet', 'ref' => 'UNIK-F2150', 'hex' => '#B8AD9C', 'card' => 'facade']]]);
+        $this->postJson(route('photos.colors.store'), ['name' => 'Tuile', 'hex' => '#8E402A', 'card' => 'tuiles'])->assertUnprocessable()->assertJsonValidationErrors('card');
+
+        $this->get(route('photos.simulate', $this->photo))->assertOk()
+            ->assertSee('data-sim-tab="facade"', false)
+            ->assertSee(['Façade [K&#039;]220', 'UNIK-F2150', 'Galet'], false)
+            ->assertSee('data-zone="facade" data-group="facade"', false)
+            ->assertSee('data-zone="soubassement" data-group="facade"', false);
+
+        // Plus de limite à 40 teintes : les teintes Unikalo d'une carte entière tiennent.
+        app(Settings::class)->set(['simulation.colors' => array_map(fn ($i) => ['name' => 'Teinte '.$i, 'ref' => null, 'hex' => '#112233', 'card' => 'unikcolors'], range(1, 60))]);
+        $this->postJson(route('photos.colors.store'), ['name' => 'Teinte 61', 'hex' => '#445566', 'card' => 'unikcolors'])->assertCreated()->assertJsonCount(61, 'colors');
     }
 }

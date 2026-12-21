@@ -846,6 +846,7 @@
       }
       res.surfaces.forEach(function (values) { addRow('surfaces', values); });
       res.lengths.forEach(function (values) { addRow('lengths', values); });
+      keepHouse(params(), tpl('replace').checked);
       renumber();
       recalc();
       dialog.close();
@@ -854,9 +855,34 @@
     });
   }
 
+  // ---------- Maison en 3D : dimensions gardées avec le métré (champ caché « house ») ----------
+  // Un modèle qui remplace le métré, ou le premier modèle, devient la maison ; une lucarne s'y ajoute.
+  var houseInput = form.querySelector('[data-measure-house]');
+  function currentHouse() { try { return JSON.parse(houseInput.value || 'null'); } catch (e) { return null; } }
+  function keepHouse(p, replace) {
+    if (!houseInput || !p) { return; }
+    var n = function (v) { return Core.number(v); };
+    var house = currentHouse();
+    if (p.kind === 'dormer') {
+      house = house || {};
+      house.dormers = { count: Math.max(1, Math.round(n(p.count) || 1)), width: n(p.length), depth: n(p.width), frontHeight: n(p.frontHeight), slope: n(p.slope), slopeUnit: p.slopeUnit || 'deg' };
+    } else if (replace || !house || !house.kind) {
+      house = {
+        kind: p.kind, length: n(p.length), width: n(p.width), overhang: n(p.overhang), wallHeight: n(p.wallHeight),
+        slope: n(p.slope), slopeUnit: p.slopeUnit || 'deg', wingLength: n(p.wingLength), wingWidth: n(p.wingWidth),
+        brisisSlope: n(p.brisisSlope), brisisHeight: n(p.brisisHeight), source: p.source || 'modele'
+      };
+      if (p.approx) { house.approx = true; }
+    } else {
+      return;
+    }
+    houseInput.value = JSON.stringify(house);
+  }
+
   // ---------- Vue aérienne : surfaces et longueurs mesurées sur la photo (ou automatiquement) ----------
   document.addEventListener('measure:add-rows', function (event) {
     var detail = event.detail || {};
+    if (detail.house) { keepHouse(detail.house, !!detail.replace); }
     if (detail.replace) {
       ['surfaces', 'openings', 'lengths'].forEach(function (kind) { rows(kind).forEach(function (r) { r.remove(); }); });
       setCounts(detail.counts || {}, true);

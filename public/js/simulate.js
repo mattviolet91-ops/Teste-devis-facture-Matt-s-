@@ -15,7 +15,7 @@
   var HIGHLIGHT = [60, 189, 232]; // zone sélectionnée sans couleur : bleu de la marque
   // Tolérance de départ de la baguette selon la zone : les tuiles ont beaucoup de relief,
   // une façade ou une gouttière sont plus unies et touchent des zones proches (encadrements, ciel).
-  var TOLERANCE = { toiture: 24, facade: 12, menuiseries: 16, zinguerie: 18, autre: 16 };
+  var TOLERANCE = { toiture: 24, facade: 12, soubassement: 12, menuiseries: 16, zinguerie: 18, autre: 16 };
 
   var canvas = root.querySelector('[data-sim-canvas]');
   var ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -34,7 +34,12 @@
 
   var state = { zone: 0, tool: 'wand', size: 32, relief: 1, zoom: 0, before: false };
   var ready = false, saving = false, dirty = false;
+  var mode = 'photo';
+  function is3d() { return mode === '3d'; }
+  function zoneKey(z) { return zoneButtons[z].getAttribute('data-zone'); }
   var W = 0, H = 0, N = 0;
+  function imageW() { return W; }
+  function imageH() { return H; }
   var orig, out;            // ImageData : photo d'origine et image affichée
   var Lq, A, B;             // clarté L* (×2,55) et teintes a*, b* de chaque pixel
   var Ls, As, Bs;           // les mêmes adoucies (moyenne 5 × 5) : la baguette ignore le grain de la photo
@@ -428,7 +433,7 @@
     root.querySelector('[data-sim-undo]').disabled = !undo.length;
     root.querySelector('[data-sim-clear]').disabled = !counts[state.zone];
     root.querySelector('[data-sim-before]').disabled = !ready;
-    var none = !ready || saving || !used().length;
+    var none = !(is3d() ? root.sim3d && root.sim3d.ready() : ready) || saving || !used().length;
     root.querySelector('[data-sim-save]').disabled = none;
     root.querySelector('[data-sim-share]').disabled = none;
     root.querySelector('[data-sim-download]').disabled = none;
@@ -437,6 +442,13 @@
   // Zones colorées pour la légende : « Toiture : RAL 7016 Gris anthracite ».
   function used() {
     var list = [];
+    // Maison 3D : chaque partie colorée (toute la partie change d'un coup).
+    if (is3d()) {
+      for (var p = 0; p < ZONES; p++) {
+        if (colors[p] && zoneKey(p) !== 'autre') { list.push(zoneLabels[p] + ' : ' + colorLabel(colors[p])); }
+      }
+      return list;
+    }
     for (var z = 0; z < ZONES; z++) {
       if (colors[z] && counts[z] > 0) { list.push(zoneLabels[z] + ' : ' + colorLabel(colors[z])); }
     }
@@ -444,6 +456,11 @@
   }
 
   function guide() {
+    if (is3d()) {
+      say(colors[state.zone] ? 'Tournez la maison d\'un doigt pour la voir sous tous les angles ; choisissez une autre partie (façade, menuiseries…) et sa teinte.'
+        : 'Choisissez la teinte Unikalo de la partie « ' + zoneLabels[state.zone] + ' » : toute la ' + zoneName(state.zone) + ' change d\'un coup.');
+      return;
+    }
     if (!ready) { return; }
     if (state.before) { say('Photo d\'origine. Touchez « Voir l\'après » pour revenir à la simulation.'); return; }
     var zone = zoneName(state.zone), c = colors[state.zone], has = counts[state.zone] > 0;
@@ -459,6 +476,7 @@
   function setColor(c) {
     var rgb = hexToRgb(c.hex), lab = rgbToLab(rgb[0], rgb[1], rgb[2]);
     colors[state.zone] = { hex: c.hex.toUpperCase(), name: c.name, ref: c.ref || '', L: lab[0], a: lab[1], b: lab[2] };
+    root.dispatchEvent(new CustomEvent('sim:color', { detail: { zone: zoneKey(state.zone), hex: colors[state.zone].hex } }));
     buildLut(state.zone);
     if (counts[state.zone]) { dirty = true; }
     renderAll();
@@ -499,6 +517,7 @@
 
   zoneButtons.forEach(function (b, z) {
     b.addEventListener('click', function () {
+      clearSearch();
       state.zone = z;
       var c = colors[z];
       // Le nuancier de la zone (ou celui de sa couleur déjà choisie).
@@ -514,7 +533,52 @@
     });
   });
   root.querySelectorAll('[data-sim-tab]').forEach(function (t) {
-    t.addEventListener('click', function () { showTab(t.getAttribute('data-sim-tab')); });
+    t.addEventListener('click', function () { clearSearch(); showTab(t.getAttribute('data-sim-tab')); });
+  });
+
+  // ---------- Recherche dans le nuancier : référence (7016) ou mot du nom (anthracite) ----------
+
+  var searchInput = root.querySelector('[data-sim-search]');
+  var searchPanel = root.querySelector('[data-sim-panel="search"]');
+  var noMatch = root.querySelector('[data-sim-no-match]');
+  var tabBeforeSearch = null;
+  function plain(text) { return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function currentTab() {
+    var open = root.querySelector('[data-sim-panel]:not([hidden])');
+    return open ? open.getAttribute('data-sim-panel') : 'mine';
+  }
+  function dropResults() {
+    Array.prototype.slice.call(searchPanel.querySelectorAll('.sim-swatch')).forEach(function (sw) { sw.remove(); });
+  }
+  function clearSearch() {
+    if (!searchInput.value && tabBeforeSearch === null) { return; }
+    searchInput.value = '';
+    dropResults();
+    noMatch.hidden = true;
+    tabBeforeSearch = null;
+  }
+  searchInput.addEventListener('input', function () {
+    var terms = plain(searchInput.value).replace(/\bral\b/g, ' ').split(/[\s,;]+/).filter(Boolean);
+    dropResults();
+    if (!terms.length) {
+      noMatch.hidden = true;
+      if (tabBeforeSearch !== null) { showTab(tabBeforeSearch); tabBeforeSearch = null; }
+      return;
+    }
+    if (tabBeforeSearch === null) { tabBeforeSearch = currentTab(); }
+    var seen = {}, found = 0;
+    root.querySelectorAll('[data-sim-panel] .sim-swatch').forEach(function (sw) {
+      if (searchPanel.contains(sw)) { return; }
+      var key = sw.getAttribute('data-hex') + '|' + sw.getAttribute('data-name');
+      var hay = plain(sw.getAttribute('data-ref') + ' ' + sw.getAttribute('data-name'));
+      if (seen[key] || !terms.every(function (t) { return hay.indexOf(t) !== -1; })) { return; }
+      seen[key] = true;
+      // 60 teintes au plus : au-delà, le mot est trop vague.
+      if (++found <= 60) { searchPanel.insertBefore(sw.cloneNode(true), noMatch); }
+    });
+    noMatch.hidden = found > 0;
+    showTab('search');
+    refresh();
   });
   root.addEventListener('click', function (e) {
     var s = e.target.closest('.sim-swatch');
@@ -733,6 +797,129 @@
   });
   renderMine();
 
+  // ---------- Couleur prise sur une photo de la carte de teintes ----------
+  // Le blanc de la carte, touché d'abord, sert de référence : la lumière (jaune, bleutée, sombre)
+  // est corrigée canal par canal avant de lire la teinte.
+
+  var PAPER = 0.9; // blanc d'une carte de teintes (valeur linéaire visée)
+  var pickDialog = root.querySelector('[data-sim-pick-dialog]');
+  var pickFile = root.querySelector('[data-sim-pick-file]');
+  var pickCanvas = pickDialog.querySelector('[data-sim-pick-canvas]');
+  var pickCtx = pickCanvas.getContext('2d', { willReadFrequently: true });
+  var pickStep = pickDialog.querySelector('[data-sim-pick-step]');
+  var pickChip = pickDialog.querySelector('[data-sim-pick-chip]');
+  var pickHex = pickDialog.querySelector('[data-sim-pick-hex]');
+  var pickUse = pickDialog.querySelector('[data-sim-pick-use]');
+  var pickSkip = pickDialog.querySelector('[data-sim-pick-skip]');
+  var pickWhite = null, pickColor = null;
+
+  function pickReset() {
+    pickWhite = null;
+    pickColor = null;
+    pickStep.textContent = '1. Touchez le blanc de la carte (à côté de la teinte).';
+    pickChip.style.background = '';
+    pickChip.classList.add('is-empty');
+    pickHex.textContent = 'Couleur : —';
+    pickUse.disabled = true;
+    pickSkip.hidden = false;
+  }
+  // Moyenne (en lumière linéaire) d'un petit carré autour du point touché : le grain de la photo s'efface.
+  function pickSample(x, y) {
+    var r = Math.max(2, Math.round(Math.min(pickCanvas.width, pickCanvas.height) / 150));
+    var x0 = Math.max(0, x - r), y0 = Math.max(0, y - r);
+    var w = Math.min(pickCanvas.width, x + r + 1) - x0, h = Math.min(pickCanvas.height, y + r + 1) - y0;
+    var d = pickCtx.getImageData(x0, y0, Math.max(1, w), Math.max(1, h)).data, sum = [0, 0, 0], n = 0;
+    for (var i = 0; i < d.length; i += 4) { sum[0] += toLinear[d[i]]; sum[1] += toLinear[d[i + 1]]; sum[2] += toLinear[d[i + 2]]; n++; }
+    return [sum[0] / n, sum[1] / n, sum[2] / n];
+  }
+  function pickHexOf(lin) {
+    return '#' + lin.map(function (c) { var v = gamma(c); return (v < 16 ? '0' : '') + v.toString(16); }).join('').toUpperCase();
+  }
+  function pickSecond(text) {
+    pickStep.textContent = text;
+    pickSkip.hidden = true;
+  }
+  pickCanvas.addEventListener('click', function (e) {
+    var rect = pickCanvas.getBoundingClientRect();
+    var x = Math.round((e.clientX - rect.left) * pickCanvas.width / rect.width);
+    var y = Math.round((e.clientY - rect.top) * pickCanvas.height / rect.height);
+    var lin = pickSample(x, y);
+    if (!pickWhite) {
+      if (Math.max(lin[0], lin[1], lin[2]) < 0.08) { pickStep.textContent = 'C\'est trop sombre pour du blanc : touchez le blanc de la carte.'; return; }
+      pickWhite = lin;
+      pickSecond('2. Touchez maintenant la teinte.');
+      return;
+    }
+    pickColor = pickHexOf(lin.map(function (c, k) {
+      var gain = Math.max(0.6, Math.min(2.5, PAPER / Math.max(0.001, pickWhite[k])));
+      return Math.min(1, c * gain);
+    }));
+    pickChip.style.background = pickColor;
+    pickChip.classList.remove('is-empty');
+    pickHex.textContent = 'Couleur : ' + pickColor;
+    pickUse.disabled = false;
+    pickSecond('Touchez une autre partie de la teinte pour changer, ou « Utiliser cette couleur ».');
+  });
+  root.querySelector('[data-sim-pick]').addEventListener('click', function () { pickFile.value = ''; pickFile.click(); });
+  pickFile.addEventListener('change', function () {
+    var file = pickFile.files && pickFile.files[0];
+    if (!file) { return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+      pickCanvas.width = Math.max(1, Math.round(img.naturalWidth * k));
+      pickCanvas.height = Math.max(1, Math.round(img.naturalHeight * k));
+      pickCtx.drawImage(img, 0, 0, pickCanvas.width, pickCanvas.height);
+      URL.revokeObjectURL(url);
+      pickReset();
+      if (pickDialog.showModal) { pickDialog.showModal(); } else { pickDialog.setAttribute('open', ''); }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); window.alert('Cette image ne peut pas être lue. Essayez une photo JPEG ou PNG.'); };
+    img.src = url;
+  });
+  pickSkip.addEventListener('click', function () {
+    pickWhite = [PAPER, PAPER, PAPER];
+    pickSecond('2. Touchez la teinte (sans correction de la lumière).');
+  });
+  pickDialog.querySelector('[data-sim-pick-again]').addEventListener('click', pickReset);
+  pickDialog.querySelector('[data-sim-pick-cancel]').addEventListener('click', function () { pickDialog.close(); });
+  pickUse.addEventListener('click', function () {
+    if (!pickColor) { return; }
+    free.value = pickColor.toLowerCase();
+    free.dispatchEvent(new Event('input', { bubbles: true }));
+    pickDialog.close();
+    addForm.querySelector('[name=ref]').focus();
+  });
+
+  // ---------- Sur une photo, ou sur la maison en 3D (voir house3d-sim.js) ----------
+  function setMode(m) {
+    mode = m === '3d' && root.querySelector('[data-sim-3d]') ? '3d' : 'photo';
+    root.classList.toggle('is-3d', is3d());
+    root.querySelectorAll('[data-sim-mode]').forEach(function (b) {
+      var on = b.getAttribute('data-sim-mode') === mode;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    root.querySelectorAll('[data-sim-photo-only]').forEach(function (el) { el.hidden = is3d(); });
+    root.querySelectorAll('[data-sim-3d-only]').forEach(function (el) { el.hidden = !is3d(); });
+    // « Autre » n'est pas une partie de la maison 3D.
+    zoneButtons.forEach(function (b, z) { if (zoneKey(z) === 'autre') { b.hidden = is3d(); } });
+    if (is3d() && zoneKey(state.zone) === 'autre') { zoneButtons[0].click(); }
+    root.dispatchEvent(new CustomEvent('sim:mode', { detail: { mode: mode } }));
+    // Les teintes déjà choisies passent sur la maison.
+    if (is3d()) {
+      for (var z = 0; z < ZONES; z++) {
+        if (colors[z]) { root.dispatchEvent(new CustomEvent('sim:color', { detail: { zone: zoneKey(z), hex: colors[z].hex } })); }
+      }
+    }
+    refresh();
+    guide();
+  }
+  root.querySelectorAll('[data-sim-mode]').forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.getAttribute('data-sim-mode')); });
+  });
+  root.addEventListener('sim:3d-ready', function () { refresh(); guide(); });
+
   // ---------- Enregistrement ----------
 
   function fit(c2, text, max) {
@@ -741,7 +928,8 @@
     return text + '…';
   }
   // Photo simulée + bandeau sous la photo (rien n'est caché) : couleurs choisies et mention.
-  function finalImage(list) {
+  function finalImage(list, src) {
+    var W = src ? src.width : imageW(), H = src ? src.height : imageH();
     var size = Math.max(14, Math.round(W / 64)), pad = Math.round(size * 0.7), gap = Math.round(size * 0.45);
     var c = document.createElement('canvas'), x = c.getContext('2d');
     var font = '600 ' + size + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -761,7 +949,7 @@
     }
     var band = lines.length * size + (lines.length - 1) * gap + 2 * pad;
     c.width = W; c.height = H + band;
-    x.putImageData(out, 0, 0);
+    if (src) { x.drawImage(src, 0, 0); } else { x.putImageData(out, 0, 0); }
     x.fillStyle = '#1F2A33';
     x.fillRect(0, H, W, band);
     x.font = font;
@@ -794,6 +982,7 @@
   }
   // Image finale tout de suite (le partage doit partir dans le geste de l'utilisateur).
   function finalBlob(list) {
+    if (is3d()) { return toBlob(finalImage(list, root.sim3d.snapshot()).toDataURL('image/jpeg', 0.9)); }
     if (state.before) { setBefore(false); }
     render(0, 0, W, H);
     return toBlob(finalImage(list).toDataURL('image/jpeg', 0.9));
@@ -805,8 +994,8 @@
     c.getContext('2d').putImageData(orig, 0, 0);
     return toBlob(c.toDataURL('image/jpeg', 0.9));
   }
-  function caption(list) { return ('Simulation — ' + list.join(' · ')).slice(0, 250); }
-  function fileName() { return 'simulation-couleur-' + new Date().toISOString().slice(0, 10) + '.jpg'; }
+  function caption(list) { return ((is3d() ? 'Maison 3D — ' : 'Simulation — ') + list.join(' · ')).slice(0, 250); }
+  function fileName() { return (is3d() ? 'maison-3d-couleurs-' : 'simulation-couleur-') + new Date().toISOString().slice(0, 10) + '.jpg'; }
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -814,7 +1003,7 @@
     if (!list.length || saving) { return; }
     showError('');
     var data, url;
-    if (source === 'server') {
+    if (source === 'server' && !is3d()) {
       // Photo du client : la simulation la rejoint (et le PDF du devis, s'il y en a un).
       url = root.getAttribute('data-save');
       data = new FormData();
@@ -829,7 +1018,13 @@
         showError('Choisissez le client, ou cochez « Nouveau client ».');
         return;
       }
-      data.append('original', originalBlob(), 'photo-origine.jpg');
+      if (is3d()) {
+        // Maison 3D : pas de photo d'origine ; l'image ne va pas dans le PDF d'un devis.
+        data.append('mode', '3d');
+        data.delete('quote_id');
+      } else {
+        data.append('original', originalBlob(), 'photo-origine.jpg');
+      }
     }
     data.append('_token', token);
     data.append('image', finalBlob(list), 'simulation.jpg');
@@ -1019,4 +1214,5 @@
     load(root.getAttribute('data-src'), 'server', null);
   }
   refresh();
+  if (root.getAttribute('data-mode') === '3d') { setMode('3d'); }
 })();
