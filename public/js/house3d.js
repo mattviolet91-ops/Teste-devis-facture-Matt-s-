@@ -1,7 +1,7 @@
 // Afficheur de la maison en 3D (WebGL, sans bibliothèque) : la maison de house3d-core.js, éclairée,
 // avec le motif des tuiles, une ombre douce au sol et les cotes. Tourner : un doigt ; zoomer : deux
 // doigts ou la molette ; double toucher : vue de départ. Tout se passe dans le téléphone.
-// window.House3D.create(canvas, { onError }) → { setHouse, setColor, colors, setCotes, snapshot, reset, resize }.
+// window.House3D.create(canvas, { onError }) → { setHouse, setColor, setCovering, covering, colors, setCotes, snapshot, reset, resize }.
 // window.House3D.dormerFields(bloc) → { fill, read } : les lucarnes de « Dimensions de la maison ».
 (function () {
   'use strict';
@@ -9,6 +9,16 @@
   var Core = window.House3DCore;
   var PARTS = ['toiture', 'facade', 'soubassement', 'menuiseries', 'zinguerie', 'vitre', 'existant', 'sol'];
   var TEX = { tiles: 1, slats: 2, garage: 3, door: 4, flat: 5 };
+  // Couvertures : motif du toit (n° dans le dessin) et teinte de départ, avant tout choix de couleur.
+  var COVERINGS = {
+    mecanique: { id: 0, label: 'Tuiles mécaniques', color: '#8F4E35' },
+    plate: { id: 1, label: 'Tuiles plates', color: '#7A4530' },
+    canal: { id: 2, label: 'Tuiles canal', color: '#B8683F' },
+    ardoise: { id: 3, label: 'Ardoises', color: '#3C434B' },
+    bac_acier: { id: 4, label: 'Bac acier', color: '#4F5458' },
+    zinc: { id: 5, label: 'Zinc (joint debout)', color: '#8D9497' },
+    shingle: { id: 6, label: 'Bardeaux (shingle)', color: '#4B4B49' }
+  };
   // Teintes de départ, avant tout choix : RAL 8004, 1015, 7032, 9016, 9007.
   var DEFAULTS = { toiture: '#8F4E35', facade: '#E6D2B5', soubassement: '#B5B0A1', menuiseries: '#F7FBF5', zinguerie: '#8F8F8C', vitre: '#3A4A57', existant: '#C9C7C0', sol: '#A7B48E' };
   // Ciel : du bleu en haut au blanc bleuté de l'horizon, où le sol se fond (mêmes teintes dans la page : .h3d-view).
@@ -28,7 +38,7 @@
   var FRAGMENT = [
     'precision mediump float;',
     'varying vec3 vNormal; varying vec2 vUv; varying vec3 vColor; varying float vTex; varying vec3 vPos;',
-    'uniform vec3 uLight; uniform vec4 uFoot0; uniform vec4 uFoot1; uniform vec4 uFoot2; uniform vec3 uFog; uniform vec4 uCenter;',
+    'uniform vec3 uLight; uniform vec4 uFoot0; uniform vec4 uFoot1; uniform vec4 uFoot2; uniform vec3 uFog; uniform vec4 uCenter; uniform float uRoof;',
     'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
     'float box(vec2 p, vec4 b) { vec2 c = (b.xy + b.zw) * 0.5; vec2 h = abs(b.zw - b.xy) * 0.5; vec2 d = abs(p - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }',
     'void main() {',
@@ -38,12 +48,53 @@
     '  vec3 col = vColor;',
     '  float k = 1.0;',
     '  if (vTex > 0.5 && vTex < 1.5) {',
-    // Tuiles : rangs de 30 cm (ombre sous chaque rang), joints décalés d'un rang à l'autre, teinte qui varie un peu.
-    '    float s = -vUv.y / 0.30; float r = floor(s); float f = fract(s);',
-    '    float u = vUv.x / 0.21 + mod(r, 2.0) * 0.5; float c = fract(u);',
-    '    k = 1.0 - 0.26 * smoothstep(0.78, 0.98, f) + 0.07 * (1.0 - smoothstep(0.0, 0.07, f));',
-    '    k *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.05, c));',
-    '    k *= 0.94 + 0.12 * hash(vec2(floor(u), r));',
+    // Couverture (uRoof), en mètres : le long de l'égout (vUv.x) et en remontant la pente (-vUv.y).
+    '    float up = -vUv.y; float along = vUv.x;',
+    '    if (uRoof < 0.5) {',
+    // Tuiles mécaniques : rangs de 30 cm (ombre sous chaque rang), joints décalés, teinte qui varie un peu.
+    '      float s = up / 0.30; float r = floor(s); float f = fract(s);',
+    '      float u = along / 0.21 + mod(r, 2.0) * 0.5; float c = fract(u);',
+    '      k = 1.0 - 0.26 * smoothstep(0.78, 0.98, f) + 0.07 * (1.0 - smoothstep(0.0, 0.07, f));',
+    '      k *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.05, c));',
+    '      k *= 0.94 + 0.12 * hash(vec2(floor(u), r));',
+    '    } else if (uRoof < 1.5) {',
+    // Tuiles plates : petits rangs de 10,5 cm, 16,5 cm de large, teinte nuancée.
+    '      float s = up / 0.105; float r = floor(s); float f = fract(s);',
+    '      float u = along / 0.165 + mod(r, 2.0) * 0.5; float c = fract(u);',
+    '      k = 1.0 - 0.2 * smoothstep(0.82, 0.98, f);',
+    '      k *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.06, c));',
+    '      k *= 0.86 + 0.24 * hash(vec2(floor(u), r));',
+    '    } else if (uRoof < 2.5) {',
+    // Tuiles canal : tuiles courbes de 21 cm (creux et bosses), rangs de 35 cm.
+    '      float s = up / 0.35; float r = floor(s); float f = fract(s);',
+    '      float u = along / 0.21; float c = fract(u);',
+    '      k = 0.8 + 0.28 * (0.5 + 0.5 * cos(6.2832 * c));',
+    '      k *= 1.0 - 0.2 * smoothstep(0.85, 0.99, f);',
+    '      k *= 0.9 + 0.16 * hash(vec2(floor(u), r));',
+    '    } else if (uRoof < 3.5) {',
+    // Ardoises : rangs de 12 cm, 22 cm de large, joints fins et décalés.
+    '      float s = up / 0.12; float r = floor(s); float f = fract(s);',
+    '      float u = along / 0.22 + mod(r, 2.0) * 0.5; float c = fract(u);',
+    '      k = 1.0 - 0.18 * smoothstep(0.86, 0.99, f);',
+    '      k *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.035, c));',
+    '      k *= 0.93 + 0.1 * hash(vec2(floor(u), r));',
+    '    } else if (uRoof < 4.5) {',
+    // Bac acier : une nervure tous les 25 cm, dans le sens de la pente (un côté au soleil, l'autre à l'ombre).
+    '      float c = fract(along / 0.25);',
+    '      k = 1.0 + 0.12 * smoothstep(0.0, 0.03, c) * (1.0 - smoothstep(0.05, 0.08, c)) - 0.14 * smoothstep(0.08, 0.1, c) * (1.0 - smoothstep(0.12, 0.15, c));',
+    '    } else if (uRoof < 5.5) {',
+    // Zinc à joint debout : un joint tous les 53 cm, bacs de teinte très légèrement différente.
+    '      float u = along / 0.53; float c = fract(u);',
+    '      k = 1.0 + 0.14 * (1.0 - smoothstep(0.0, 0.015, c)) - 0.1 * smoothstep(0.015, 0.025, c) * (1.0 - smoothstep(0.025, 0.05, c));',
+    '      k *= 0.97 + 0.05 * hash(vec2(floor(u), 0.0));',
+    '    } else {',
+    // Bardeaux : rangs de 14 cm, languettes de 33 cm décalées d'un tiers.
+    '      float s = up / 0.143; float r = floor(s); float f = fract(s);',
+    '      float u = along / 0.333 + mod(r, 3.0) / 3.0; float c = fract(u);',
+    '      k = 1.0 - 0.22 * smoothstep(0.8, 0.98, f);',
+    '      k *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.03, c));',
+    '      k *= 0.9 + 0.18 * hash(vec2(floor(u), r));',
+    '    }',
     '  } else if (vTex > 1.5 && vTex < 2.5) {',
     '    k = 1.0 - 0.18 * smoothstep(0.75, 0.95, fract(-vUv.y / 0.075));',
     '  } else if (vTex > 2.5 && vTex < 3.5) {',
@@ -133,11 +184,14 @@
       part: gl.getAttribLocation(program, 'aPart'), tex: gl.getAttribLocation(program, 'aTex'),
       mvp: gl.getUniformLocation(program, 'uMvp'), colors: gl.getUniformLocation(program, 'uColors'), light: gl.getUniformLocation(program, 'uLight'),
       foot: [gl.getUniformLocation(program, 'uFoot0'), gl.getUniformLocation(program, 'uFoot1'), gl.getUniformLocation(program, 'uFoot2')],
-      fog: gl.getUniformLocation(program, 'uFog'), center: gl.getUniformLocation(program, 'uCenter')
+      fog: gl.getUniformLocation(program, 'uFog'), center: gl.getUniformLocation(program, 'uCenter'),
+      roof: gl.getUniformLocation(program, 'uRoof')
     };
     var buffer = gl.createBuffer(), count = 0;
     var colors = {};
     Object.keys(DEFAULTS).forEach(function (k) { colors[k] = DEFAULTS[k]; });
+    // Couverture montrée ; la teinte du toit suit la couverture tant qu'aucune couleur n'a été choisie.
+    var covering = 'mecanique', roofChosen = false;
     var house = null, showCotes = true, frame = 0;
     var view = { yaw: -125 * Math.PI / 180, pitch: 22 * Math.PI / 180, dist: 20, zoom: 1, target: [0, 0, 0], radius: 10 };
     var overlay = opts.overlay || null, octx = overlay ? overlay.getContext('2d') : null;
@@ -191,6 +245,7 @@
       var flat = [];
       PARTS.forEach(function (p) { flat.push.apply(flat, rgb(colors[p])); });
       gl.uniform3fv(loc.colors, new Float32Array(flat));
+      gl.uniform1f(loc.roof, COVERINGS[covering].id);
       // Soleil : devant à gauche, assez haut (la façade avant est éclairée).
       gl.uniform3fv(loc.light, new Float32Array(norm([-0.45, -0.75, 0.85])));
       var fp = house.footprint || [];
@@ -334,7 +389,20 @@
         redraw();
         return result;
       },
-      setColor: function (zone, hex) { if (colors[zone] !== undefined) { colors[zone] = hex || DEFAULTS[zone]; redraw(); } },
+      setColor: function (zone, hex) {
+        if (colors[zone] === undefined) { return; }
+        if (zone === 'toiture') { roofChosen = !!hex; }
+        colors[zone] = hex || (zone === 'toiture' ? COVERINGS[covering].color : DEFAULTS[zone]);
+        redraw();
+      },
+      // Couverture (mecanique, plate, canal, ardoise, bac_acier, zinc, shingle) : motif du toit, et sa teinte si
+      // aucune couleur de toiture n'a été choisie.
+      setCovering: function (name) {
+        covering = COVERINGS[name] ? name : 'mecanique';
+        if (!roofChosen) { colors.toiture = COVERINGS[covering].color; }
+        redraw();
+      },
+      covering: function () { return covering; },
       colors: function () { var c = {}; Object.keys(colors).forEach(function (k) { c[k] = colors[k]; }); return c; },
       setCotes: function (on) { showCotes = !!on; redraw(); },
       // Image de la vue (ciel, maison, cotes si elles sont affichées), pour l'enregistrer ou la partager.
@@ -416,5 +484,5 @@
     };
   }
 
-  window.House3D = { create: create, defaults: DEFAULTS, dormerFields: dormerFields };
+  window.House3D = { create: create, defaults: DEFAULTS, coverings: COVERINGS, dormerFields: dormerFields };
 }());

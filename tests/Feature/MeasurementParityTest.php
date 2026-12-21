@@ -383,9 +383,33 @@ class MeasurementParityTest extends TestCase
         // Chien-assis plus pentu que ce que permettent sa façade et sa profondeur : refusé, expliqué.
         $this->assertStringStartsWith('Chien-assis : avec cette pente', $generated[3]['problems'][0]);
 
+        // Le toit principal sous les lucarnes : une ouverture (largeur × longueur dans la pente du toit principal).
+        $this->assertSame(['kind' => '', 'label' => 'Sous les lucarnes (toit retiré)', 'w' => '1,5', 'h' => '3,06', 'count' => '2', 'surface' => ''], $generated[0]['openings'][0]);
+        $this->assertSame(['1,5', '2,78'], [$generated[1]['openings'][0]['w'], $generated[1]['openings'][0]['h']]);
+        $this->assertSame('2,17', $generated[2]['openings'][0]['h']);
+
         // Pente donnée par la hauteur du faîtage de la lucarne (0,75 m sur sa demi-largeur) : 45°.
         $this->assertSame('45', $generated[4]['surfaces'][0]['slope']);
         $this->assertSame(11.14, $calc($generated[4])['by_surface']['roof']);
+    }
+
+    public function test_the_main_roof_under_the_dormers_is_removed(): void
+    {
+        $generated = $this->node([], [
+            ['kind' => 'gable2', 'length' => '12', 'width' => '9', 'slope' => '45', 'slopeUnit' => 'deg', 'overhang' => ''],
+            ['kind' => 'dormer', 'dormerType' => 'gable', 'length' => '1,5', 'width' => '2', 'slope' => '45', 'slopeUnit' => 'deg', 'frontHeight' => '1,2', 'count' => '2'],
+        ])['templates'];
+        $calc = fn (array $data) => app(MeasurementCalculator::class)->calculate($data + ['lengths' => [], 'counts' => []]);
+        $main = $generated[0]['surfaces'];
+        $dormer = $generated[1];
+        $without = $calc(['surfaces' => array_merge($main, $dormer['surfaces'])]);
+        $openings = array_map(fn ($o) => ['surface' => '1'] + $o, $dormer['openings']);
+        $with = $calc(['surfaces' => array_merge($main, $dormer['surfaces']), 'openings' => $openings]);
+
+        // 2 × 1,5 × 3,06 = 9,18 m² de moins sur le toit principal (pan n° 1), rien d'autre ne change.
+        $this->assertSame(round($without['by_surface']['roof'] - 9.18, 2), $with['by_surface']['roof']);
+        $this->assertSame(9.18, $with['surfaces'][0]['openings']);
+        $this->assertSame($without['by_surface']['wall'], $with['by_surface']['wall']);
     }
 
     public function test_dictation_and_aerial_outline(): void

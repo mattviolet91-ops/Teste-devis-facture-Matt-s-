@@ -14,6 +14,7 @@ use App\Services\PdfService;
 use App\Services\PhotoService;
 use App\Services\Settings;
 use App\Support\ColorPalette;
+use App\Support\MaterialLibrary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -156,12 +157,16 @@ class PhotoController extends Controller
      */
     private function houses(Request $request, Client $client): array
     {
+        $library = app(MaterialLibrary::class);
+        $coverings = $library->coverings3d();
+
         return Measurement::query()->where('client_id', $client->id)->visibleTo($request->user())->latest('id')->limit(20)->get()
             ->filter(fn (Measurement $m) => ! empty($m->data['house']['kind']))
             ->map(fn (Measurement $m) => [
                 'id' => $m->id, 'title' => $m->title, 'house' => $m->data['house'],
                 'openings' => array_values(array_filter((array) ($m->data['openings'] ?? []), 'is_array')),
                 'surfaces' => $m->surfacesFor3d(),
+                'covering' => $library->coveringOf((array) $m->data, $coverings),
             ])->values()->all();
     }
 

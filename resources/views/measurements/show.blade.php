@@ -254,6 +254,7 @@
         'openingRows' => array_values(array_filter((array) ($measurement->data['openings'] ?? []), 'is_array')),
         'surfaceRows' => $measurement->surfacesFor3d(),
         'saveUrl' => route('measurements.house', $measurement),
+        'covering' => app(\App\Support\MaterialLibrary::class)->coveringOf((array) $measurement->data),
         'colorsUrl' => $measurement->client_id ? route('photos.simulator', ['client' => $measurement->client_id, 'metre' => $measurement->id]) : null,
     ])
     <script src="{{ asset('js/house3d-core.js') }}?v={{ filemtime(public_path('js/house3d-core.js')) }}" defer></script>

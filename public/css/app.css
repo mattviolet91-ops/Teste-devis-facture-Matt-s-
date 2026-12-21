@@ -986,6 +986,10 @@ input[type="radio"], input[type="checkbox"] { min-width: 20px; min-height: 20px;
 .shape-diagram .dim-text { fill: currentColor; font-size: 11px; font-weight: 700; text-anchor: middle; }
 .shape-diagram .small-text { font-size: 9px; font-weight: 600; }
 .shape-diagram .start { text-anchor: start; }
+.shape-diagram .roof { fill: color-mix(in srgb, currentColor 30%, transparent); stroke: currentColor; stroke-width: 1; }
+.dormer-diagrams { margin: .25rem 0 .5rem; }
+.dormer-diagram { width: 150px; height: 120px; }
+.dormer-diagram:nth-of-type(2n) { width: 120px; }
 .dim { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .25em; border-radius: .375rem; background: var(--brand-accent); color: var(--on-accent); font-size: .75rem; font-weight: 700; }
 .row-info { margin: .375rem 0 0; font-weight: 600; font-size: .875rem; }
 .row-info:empty { display: none; }

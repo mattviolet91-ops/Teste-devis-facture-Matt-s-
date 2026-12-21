@@ -33,7 +33,7 @@ process.stdin.on('end', () => {
       // Les pans de toiture regardent vers le ciel, les murs vers l'extérieur.
       const upward = r.faces.filter((f) => f.part === 'toiture').every((f) => f.normal[2] > 0);
       return {
-        kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes, dormers: r.dormers || 0,
+        kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes, dormers: r.dormers || 0, roofWindows: r.roofWindows || 0, vents: r.vents || 0, chimneys: r.chimneys || 0,
         parts, faces: r.faces.length, bad, cut, upward, cotes: r.cotes.map((c) => c.text), bounds: r.bounds || null,
       };
     }),

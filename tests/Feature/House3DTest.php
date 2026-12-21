@@ -179,6 +179,73 @@ class House3DTest extends TestCase
         $this->assertSame(['gable', 1], [$out['dormerGroups'][1][1]['type'], $out['dormerGroups'][1][1]['count']]);
     }
 
+    public function test_roof_windows_vents_and_chimneys_are_drawn_on_the_roof(): void
+    {
+        $windows = [['w' => 0.78, 'h' => 0.98, 'count' => 3], ['w' => 1.14, 'h' => 1.18, 'count' => 1]];
+        $out = $this->run3d([
+            ['kind' => 'gable2', 'length' => 12, 'width' => 9, 'slope' => 45, 'overhang' => 0.4, 'wallHeight' => 3, 'chimneys' => 1, 'vents' => 2,
+                'roofWindows' => $windows, 'dormers' => [['type' => 'gable', 'count' => 2, 'width' => 1.3, 'frontHeight' => 1.3, 'slope' => 45]]],
+            ['kind' => 'mansard', 'length' => 12, 'width' => 9, 'slope' => 30, 'brisisSlope' => 70, 'brisisHeight' => 2.6, 'wallHeight' => 3, 'chimneys' => 1,
+                'roofWindows' => [['w' => 0.78, 'h' => 0.98, 'count' => 2]]],
+            ['kind' => 'hip4', 'length' => 12, 'width' => 9, 'slope' => 40, 'wallHeight' => 3, 'roofWindows' => [['w' => 0.78, 'h' => 0.98, 'count' => 4]], 'vents' => 1],
+            ['kind' => 'gable2', 'length' => 4, 'width' => 4, 'slope' => 45, 'wallHeight' => 3, 'roofWindows' => [['w' => 1.4, 'h' => 1.6, 'count' => 6]]],
+            ['kind' => 'gable2', 'length' => 12, 'width' => 9, 'slope' => 45, 'overhang' => 0.4, 'wallHeight' => 3],
+        ], [[
+            ['type' => 'roof_window', 'a' => 78, 'b' => 98, 'count' => 2, 'surface' => '1'],
+            ['type' => 'vent', 'count' => 1],
+            ['type' => '', 'label' => 'Sous les lucarnes (toit retiré)', 'a' => '1,5', 'b' => '3,06', 'count' => 2, 'surface' => '1'],
+        ]])['houses'] ?? null;
+        $this->assertNotNull($out);
+
+        foreach ($out as $i => $house) {
+            $this->assertSame([], $house['problems'], "Maison $i");
+            $this->assertSame(0, $house['bad'], "Maison $i : faces invalides");
+            $this->assertSame(0, $house['cut'], "Maison $i : découpe en triangles");
+        }
+        $this->assertSame([4, 1, 2, 2], [$out[0]['roofWindows'], $out[0]['chimneys'], $out[0]['vents'], $out[0]['dormers']]);
+        // Mansarde : la cheminée (dans le terrasson) et les fenêtres de toit.
+        $this->assertSame([2, 1], [$out[1]['roofWindows'], $out[1]['chimneys']]);
+        $this->assertSame([4, 1], [$out[2]['roofWindows'], $out[2]['vents']]);
+        // Petit toit : celles qui tiennent, et un mot.
+        $this->assertLessThan(6, $out[3]['roofWindows']);
+        $this->assertStringStartsWith('Fenêtres de toit : ', implode(' ', $out[3]['notes']));
+        // Fenêtres de toit, sorties et cheminées : hors surface du toit.
+        $this->assertSame($out[4]['roofArea'], $out[0]['roofArea']);
+    }
+
+    public function test_roof_windows_and_vents_come_from_the_measurement_lines(): void
+    {
+        $out = $this->run3d([], [[
+            ['type' => 'roof_window', 'a' => 78, 'b' => 98, 'count' => 2, 'surface' => '1'],
+            ['type' => 'vent', 'count' => 3],
+            ['type' => '', 'label' => 'Sous les lucarnes (toit retiré)', 'a' => '1,5', 'b' => '3,06', 'count' => 2, 'surface' => '1'],
+            ['type' => '', 'label' => 'Fenêtre', 'a' => 120, 'b' => 135, 'count' => 1, 'surface' => '2'],
+        ]])['openings'][0];
+
+        $this->assertSame([['w' => 0.78, 'h' => 0.98, 'count' => 2]], $out['roofWindows']);
+        $this->assertSame(3, $out['vents']);
+        // Le dessous des lucarnes n'est pas une fenêtre de mur.
+        $this->assertSame(1, array_sum(array_column(array_merge(...array_values($out['openings'])), 'count')));
+    }
+
+    public function test_the_covering_of_the_measurement_comes_from_its_materials(): void
+    {
+        $library = app(MaterialLibrary::class);
+        $library->saveCustom(['perso_1' => ['name' => 'Zinc naturel joint debout', 'category' => 'couverture', 'rule' => 'per', 'base' => 'surface:roof', 'unit' => 'm²']]);
+        $map = $library->coverings3d();
+        $this->assertSame('ardoise', $map['ardoise']);
+        $this->assertSame('zinc', $map['perso_1']);
+        $this->assertArrayNotHasKey('tuiles_rive', $map, 'Les tuiles de rive ne sont pas une couverture.');
+
+        $this->assertSame('ardoise', $library->coveringOf(['materials' => [['key' => 'ecran'], ['key' => 'ardoise']]]));
+        // Une couverture en option passe après celle du devis.
+        $this->assertSame('bac_acier', $library->coveringOf(['materials' => [['key' => 'tuile_canal', 'option' => '1'], ['key' => 'bac_acier']]]));
+        $this->assertSame('canal', $library->coveringOf(['materials' => [['key' => 'tuile_canal', 'option' => '1']]]));
+        $this->assertSame('zinc', $library->coveringOf(['materials' => [['key' => 'perso_1']]]));
+        $this->assertNull($library->coveringOf(['materials' => [['key' => 'ecran']]]));
+        $this->assertNull($library->coveringOf([]));
+    }
+
     public function test_the_openings_of_the_measurement_go_on_the_walls(): void
     {
         $out = $this->run3d([], [[

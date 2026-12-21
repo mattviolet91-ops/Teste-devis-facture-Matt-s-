@@ -821,6 +821,8 @@
           : (dormerType === 'shed' || dormerType === 'reverse' ? 'hauteur entre le haut et le bas de son toit (m)' : 'hauteur de son faîtage au-dessus de ses égouts (m)');
       }
       dialog.querySelectorAll('[data-tpl-only]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-only').split(' ').indexOf(kind) !== -1); });
+      // Lucarne : le dessin des cotes de la sorte choisie.
+      dialog.querySelectorAll('[data-dormer-diagram]').forEach(function (svg) { svg.toggleAttribute('hidden', svg.getAttribute('data-dormer-diagram') !== dormerType); });
       dialog.querySelectorAll('[data-tpl-hide]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-hide').split(' ').indexOf(kind) === -1); });
     };
     var update = function () {
@@ -831,6 +833,8 @@
       var bits = ['Toiture ≈ ' + Core.format(calc.by_surface.roof) + ' m²'];
       ['ridge', 'eaves', 'verge', 'hip', 'valley', 'flashing'].forEach(function (t) { if (calc.by_length[t] > 0) { bits.push(config.lengthTypes[t].toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); } });
       if (calc.by_surface.wall > 0) { bits.push('murs ' + Core.format(calc.by_surface.wall) + ' m²'); }
+      var removed = (res.openings || []).reduce(function (sum, o) { return sum + Core.number(o.w) * Core.number(o.h) * Core.number(o.count); }, 0);
+      if (removed > 0) { bits.push('retiré du toit ≈ ' + Core.format(Math.round(removed * 100) / 100) + ' m²'); }
       if (calc.by_surface.gable > 0) { bits.push('pignons ' + Core.format(calc.by_surface.gable) + ' m²'); }
       preview.textContent = bits.join(' · ');
       problemsBox.hidden = true;
@@ -862,11 +866,26 @@
       }
       res.surfaces.forEach(function (values) { addRow('surfaces', values); });
       res.lengths.forEach(function (values) { addRow('lengths', values); });
+      // Lucarne : la partie du toit principal qu'elle couvre est retirée du premier pan de toit (ouverture).
+      var deducted = '', missing = false;
+      (res.openings || []).forEach(function (values) {
+        var main = 0;
+        rows('surfaces').some(function (row, i) {
+          if (read(field(row, 'type')) === 'roof' && !/lucarne|chien-assis/i.test(read(field(row, 'label')))) { main = i + 1; return true; }
+          return false;
+        });
+        if (!main) { missing = true; return; }
+        removeEmpty('openings', ['kind', 'label', 'w', 'h']);
+        addRow('openings', Object.assign({}, values, { surface: String(main) }));
+        deducted = surfaceName(main);
+      });
       keepHouse(params(), tpl('replace').checked);
       renumber();
       recalc();
       dialog.close();
-      say('Modèle appliqué : vérifiez les surfaces et les longueurs créées.');
+      say('Modèle appliqué : vérifiez les surfaces et les longueurs créées.'
+        + (deducted ? ' Le toit sous la lucarne est retiré de « ' + deducted + ' » (ouverture « Sous les lucarnes »).' : '')
+        + (missing ? ' Pas de pan de toit principal dans le métré : le toit sous la lucarne n\'est pas retiré.' : ''));
       goTo('surfaces');
     });
   }

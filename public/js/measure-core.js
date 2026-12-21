@@ -665,7 +665,7 @@
     if (kind === 'dormer' && dtype === 'reverse' && !problems.length && frontHeight / W - Math.tan(angle) < 0.05) {
       problems.push('Chien-assis : avec cette pente, son toit ne rejoint pas le toit principal. Vérifiez la hauteur de la façade, la profondeur et la pente.');
     }
-    if (problems.length) { return { surfaces: [], lengths: [], counts: {}, problems: problems }; }
+    if (problems.length) { return { surfaces: [], lengths: [], counts: {}, openings: [], problems: problems }; }
 
     var panSlope = unit === 'rise' ? input(angle * 180 / Math.PI) : input(slope);
     var panUnit = unit === 'rise' ? 'deg' : unit;
@@ -686,7 +686,7 @@
       if (hw > 0) { lengths.push(length('downpipe', 'Descentes', hw, n)); } else { counts.downpipes = String(n); }
     };
 
-    var surfaces = [], lengths = [], counts = {};
+    var surfaces = [], lengths = [], counts = {}, openings = [];
     if (kind === 'hip4') {
       surfaces.push(pan('trapeze', 'Long pans', L2, Math.max(0, L2 - W2), W2 / 2, 2));
       surfaces.push(pan('triangle', 'Croupes', W2, null, W2 / 2, 2));
@@ -749,6 +749,10 @@
       // fond) ; la pente du toit principal s'en déduit, et avec elle les noues et les solins des jouées.
       var hf = frontHeight, half = L / 2;
       var solin = function (tanMain) { return W * Math.sqrt(1 + tanMain * tanMain); };
+      // Le toit principal sous la lucarne (au sol : L × run), retiré de ce toit : une ouverture, dans sa pente.
+      var hole = function (run, tanMain) {
+        openings.push({ kind: '', label: 'Sous les lucarnes (toit retiré)', w: input(L), h: input(run * Math.sqrt(1 + tanMain * tanMain)), count: String(times), surface: '' });
+      };
       if (dtype === 'gable' || dtype === 'hip') {
         // 2 pans ou croupe : égouts horizontaux, ils rejoignent le toit au fond (W) ; le faîtage, plus haut, va
         // plus loin (W + e) ; les noues (noulets) vont du bout des égouts au bout du faîtage.
@@ -775,6 +779,7 @@
         }
         lengths.push(length('valley', 'Noues de lucarne (noulets)', valley, 2 * times));
         lengths.push(length('flashing', 'Solins des jouées', solin(tanMain), 2 * times));
+        hole(W + e / 2, tanMain);
       } else if (dtype === 'shed') {
         // Rampante : un pan dans le sens du toit, moins pentu ; il rejoint le toit en haut, au fond.
         surfaces.push(pan('rect', 'Toit de lucarne rampante', L, null, W, times));
@@ -784,6 +789,7 @@
         lengths.push(length('verge', 'Rives de lucarne rampante', W / cos, 2 * times));
         lengths.push(length('flashing', 'Raccord haut de lucarne (contre le toit)', L, times));
         lengths.push(length('flashing', 'Solins des jouées', solin(tan + hf / W), 2 * times));
+        hole(W, tan + hf / W);
       } else {
         // Chien-assis : un pan en pente inversée, haut devant ; l'eau descend vers le toit, au fond (noue).
         surfaces.push(pan('rect', 'Toit de chien-assis', L, null, W, times));
@@ -793,6 +799,7 @@
         lengths.push(length('verge', 'Rives de chien-assis', W / cos, 2 * times));
         lengths.push(length('valley', 'Noue arrière de chien-assis (raccord bas)', L, times));
         lengths.push(length('flashing', 'Solins des jouées', solin(hf / W - tan), 2 * times));
+        hole(W, hf / W - tan);
       }
     } else {
       surfaces.push(pan('rect', 'Pans de toiture', L2, null, W2 / 2, 2));
@@ -805,7 +812,7 @@
       lengths.push(length('verge', 'Rives', W2 / 2 / cos, 4));
       downpipes(2 * perEave(L2));
     }
-    return { surfaces: surfaces, lengths: lengths, counts: counts, problems: [] };
+    return { surfaces: surfaces, lengths: lengths, counts: counts, openings: openings, problems: [] };
   }
 
   // ---------- Dictée : « douze virgule cinq », « 3 fois 4 » → « 12,5 », « 3*4 » ----------

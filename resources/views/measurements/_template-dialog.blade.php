@@ -49,7 +49,8 @@
         <div class="field" data-tpl-hide="dormer"><label for="tpl-overhang">Débord de toit (m)</label><input id="tpl-overhang" type="text" inputmode="decimal" data-tpl="overhang" placeholder="ex. 0,30"></div>
         <div class="field" data-tpl-hide="dormer"><label for="tpl-wall">Hauteur des murs (m, facultatif)</label><input id="tpl-wall" type="text" inputmode="decimal" data-tpl="wall" placeholder="pour façades et pignons"></div>
     </div>
-    <p class="small muted" data-tpl-only="dormer">Hauteur de la façade : du toit à l'égout de la lucarne (ou au bord de son toit). Profondeur : au sol, de la façade de la lucarne jusqu'où son toit rejoint le toit. Noues, solins des jouées et raccords sont comptés. La partie du toit principal sous la lucarne n'est pas retirée : ajoutez-la en ouverture si besoin.</p>
+    @include('measurements._dormer-diagrams')
+    <p class="small muted" data-tpl-only="dormer">L : largeur de la façade de la lucarne. H : hauteur de sa façade, du toit à son égout (ou au bord de son toit). P : profondeur au sol, de sa façade jusqu'où elle rejoint le toit. Noues, solins des jouées et raccords sont comptés ; le toit principal sous la lucarne est retiré du premier pan de toit (ouverture « Sous les lucarnes »).</p>
     <label class="check small" style="margin:.5rem 0"><input type="checkbox" data-tpl="replace" checked> <span>Remplacer les surfaces, ouvertures et longueurs déjà saisies</span></label>
     <p class="alert alert-error small" data-tpl-problems role="alert" hidden></p>
     <p class="small" data-tpl-preview aria-live="polite"></p>

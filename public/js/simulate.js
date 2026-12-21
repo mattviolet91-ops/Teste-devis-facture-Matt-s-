@@ -445,7 +445,10 @@
     // Maison 3D : chaque partie colorée (toute la partie change d'un coup).
     if (is3d()) {
       for (var p = 0; p < ZONES; p++) {
-        if (colors[p] && zoneKey(p) !== 'autre') { list.push(zoneLabels[p] + ' : ' + colorLabel(colors[p])); }
+        if (!colors[p] || zoneKey(p) === 'autre') { continue; }
+        // Toiture : avec la couverture montrée (ardoises, bac acier…).
+        var cover = zoneKey(p) === 'toiture' && root.sim3d && root.sim3d.covering ? root.sim3d.covering() : '';
+        list.push(zoneLabels[p] + ' : ' + colorLabel(colors[p]) + (cover ? ' (' + cover.toLowerCase() + ')' : ''));
       }
       return list;
     }

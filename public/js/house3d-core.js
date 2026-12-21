@@ -420,8 +420,8 @@
     B.onWall('vitre', base0, s.dir, s.out, (wd - ww) / 2 + 0.06, wz + 0.06, ww - 0.12, wh - 0.12, 0.045);
   }
 
-  // Lucarnes réparties sur leur pan, à intervalles réguliers ; rend le nombre dessiné.
-  function dormers(B, c, groups, notes) {
+  // Lucarnes réparties sur leur pan, à intervalles réguliers ; rend le nombre dessiné. taken : place prise par pan.
+  function dormers(B, c, groups, notes, taken) {
     var note = function (text) { if (notes.indexOf(text) === -1) { notes.push(text); } };
     if (!groups.length) { return 0; }
     if (c.kind === 'flat') { note('Pas de lucarne sur un toit plat.'); return 0; }
@@ -450,10 +450,111 @@
       for (var k = 0; k < fit; k++) {
         var wd = Math.min(widthOf(list[k]), slot - 0.4), sh = dormerShape(s, list[k], wd, note);
         if (!sh) { note('Lucarne trop haute pour ce toit : non dessinée.'); continue; }
-        drawDormer(B, s, sh, s.from + slot * (k + 0.5), wd);
+        var cu = s.from + slot * (k + 0.5);
+        drawDormer(B, s, sh, cu, wd);
+        taken[side].push([cu - wd / 2 - 0.2, cu + wd / 2 + 0.2, sh.vf - 0.3, sh.deep + 0.2]);
         drawn++;
       }
     });
+    return drawn;
+  }
+
+  // ---------- Fenêtres de toit, sorties de toit, cheminées ----------
+
+  // Pente du pan en v (mansarde : brisis ou terrasson) et morceaux plans du pan [début, fin].
+  function planes(s) { return s.breaks.length ? [[s.breaks[0], s.top], [0, s.breaks[0]]] : [[0, s.top]]; }
+  function slopeAt(s, v) { return (s.z(v + 0.01) - s.z(v - 0.01)) / 0.02; }
+
+  // Place libre sur un pan pour un rectangle de w (le long du pan) sur h (dans la pente), d'abord vers u0 et à
+  // mi-hauteur : hors des lucarnes et des cheminées, entre les arêtiers (4 pans), dans un seul morceau plan.
+  function freeSpot(s, c, w, h, prefer, taken) {
+    var hits = function (b) {
+      return taken.some(function (t) { return b[0] < t[1] && b[1] > t[0] && b[2] < t[3] && b[3] > t[2]; });
+    };
+    var result = null;
+    planes(s).some(function (seg) {
+      var mid = (seg[0] + seg[1]) / 2, t = slopeAt(s, mid), dv = h / Math.sqrt(1 + t * t);
+      return [0.5, 0.35, 0.65, 0.25, 0.75].some(function (f) {
+        var v0 = seg[0] + (seg[1] - seg[0]) * f - dv / 2, v1 = v0 + dv;
+        if (v0 < seg[0] + 0.25 || v1 > seg[1] - 0.25) { return false; }
+        var from = s.from, to = s.to;
+        if (c.kind === 'hip4') { from = Math.max(from, v1 + 0.25); to = Math.min(to, c.L - v1 - 0.25); }
+        if (to - from < w) { return false; }
+        // Du point voulu vers les bords, par pas de 25 cm.
+        for (var step = 0; step < 200; step++) {
+          var off = (step % 2 ? -1 : 1) * Math.ceil(step / 2) * 0.25, u0 = Math.min(Math.max(prefer + off - w / 2, from), to - w);
+          if (Math.abs(off) > c.L) { break; }
+          var box = [u0 - 0.15, u0 + w + 0.15, v0 - 0.15, v1 + 0.15];
+          if (!hits(box)) { result = { u0: u0, v0: v0, v1: v1, t: t, box: box }; return true; }
+        }
+        return false;
+      });
+    });
+    return result;
+  }
+
+  // Rectangle posé sur le pan (u0 à u1, v0 à v1), soulevé de k le long de sa normale.
+  function onPan(B, s, part, t, u0, u1, v0, v1, k) {
+    var sn = t / Math.sqrt(1 + t * t), cs = 1 / Math.sqrt(1 + t * t);
+    var p = function (u, v) { return s.at(u, v - k * sn, s.z(v) + k * cs); };
+    var o = s.at(0, 0, 0), n = s.at(0, -sn, cs);
+    B.face(part, [p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)], [n[0] - o[0], n[1] - o[1], n[2] - o[2]]);
+  }
+
+  // Fenêtres de toit du métré (w × h, nombre), à tour de rôle sur le pan avant et arrière ; rend le nombre dessiné.
+  function roofWindows(B, c, items, notes, taken) {
+    if (!items.length || c.kind === 'flat') { return 0; }
+    var list = [];
+    items.forEach(function (it) { for (var k = 0; k < it.count && list.length < 12; k++) { list.push(it); } });
+    var sides = c.kind === 'shed' ? ['front'] : ['front', 'back'], drawn = 0;
+    var perSide = { front: 0, back: 0 }, nOf = { front: 0, back: 0 };
+    list.forEach(function (it, i) { nOf[sides[i % sides.length]]++; });
+    list.forEach(function (it, i) {
+      var side = sides[i % sides.length], s = roofSide(c, side);
+      var w = Math.min(Math.max(it.w, 0.4), 2), h = Math.min(Math.max(it.h, 0.4), 2.5);
+      var prefer = s.from + (s.to - s.from) * (perSide[side] + 0.5) / nOf[side];
+      perSide[side]++;
+      var spot = freeSpot(s, c, w, h, prefer, taken[side]);
+      if (!spot) { return; }
+      var u0 = spot.u0, u1 = u0 + w;
+      // Raccord d'étanchéité (zinguerie), cadre (menuiseries), vitre.
+      onPan(B, s, 'zinguerie', spot.t, u0 - 0.06, u1 + 0.06, spot.v0 - 0.06, spot.v1 + 0.06, 0.02);
+      onPan(B, s, 'menuiseries', spot.t, u0, u1, spot.v0, spot.v1, 0.05);
+      onPan(B, s, 'vitre', spot.t, u0 + 0.06, u1 - 0.06, spot.v0 + 0.06, spot.v1 - 0.06, 0.07);
+      taken[side].push(spot.box);
+      drawn++;
+    });
+    if (drawn < list.length) { notes.push('Fenêtres de toit : ' + drawn + ' dessinée' + (drawn > 1 ? 's' : '') + ' sur ' + list.length + ' (pas assez de place sur le toit).'); }
+    return drawn;
+  }
+
+  // Cheminées : sur le pan arrière (appentis : sur son pan), près du faîtage ; rend le nombre dessiné.
+  function chimneys(B, c, n, ridge, taken) {
+    if (c.kind === 'flat') { return 0; }
+    var side = c.kind === 'shed' ? 'front' : 'back', s = roofSide(c, side);
+    for (var i = 0; i < n; i++) {
+      var u = c.L * (i + 1) / (n + 1), v = c.kind === 'shed' ? c.W * 0.7 : s.top - 0.55, at = s.z(v), m = s.at(u, v, 0);
+      var top = Math.max(ridge, at) + 0.7;
+      B.box('facade', [m[0] - 0.3, m[1] - 0.25, at - 0.3], [m[0] + 0.3, m[1] + 0.25, top]);
+      B.box('zinguerie', [m[0] - 0.34, m[1] - 0.29, top], [m[0] + 0.34, m[1] + 0.29, top + 0.08]);
+      taken[side].push([u - 0.5, u + 0.5, v - 0.45, v + 0.45]);
+    }
+    return n;
+  }
+
+  // Sorties de toit (ventilation) : un petit tuyau sur le pan arrière, sous le faîtage.
+  function vents(B, c, n, taken) {
+    if (c.kind === 'flat' || !n) { return 0; }
+    var side = c.kind === 'shed' ? 'front' : 'back', s = roofSide(c, side), drawn = 0;
+    for (var i = 0; i < n; i++) {
+      var spot = freeSpot(s, c, 0.16, 0.16, s.from + (s.to - s.from) * (i + 0.5) / n, taken[side]);
+      if (!spot) { continue; }
+      var u = spot.u0 + 0.08, v = (spot.v0 + spot.v1) / 2, at = s.z(v), m = s.at(u, v, 0);
+      B.box('zinguerie', [m[0] - 0.07, m[1] - 0.07, at - 0.1], [m[0] + 0.07, m[1] + 0.07, at + 0.45]);
+      B.box('zinguerie', [m[0] - 0.1, m[1] - 0.1, at + 0.45], [m[0] + 0.1, m[1] + 0.1, at + 0.5]);
+      taken[side].push(spot.box);
+      drawn++;
+    }
     return drawn;
   }
 
@@ -462,7 +563,7 @@
    * house : kind (gable2, hip4, shed, lshape, mansard, flat), length, width, overhang, wallHeight,
    * slope, slopeUnit (deg, pct ou rise), wingLength, wingWidth, brisisSlope, brisisHeight,
    * dormers [{type, side, count, width, frontHeight, slope, slopeUnit}] (voir dormerGroups),
-   * openings {front, back, left, right : [{type, w, h, count}]}, chimneys.
+   * openings {front, back, left, right : [{type, w, h, count}]}, chimneys, roofWindows [{w, h, count}], vents.
    */
   function build(house) {
     var h = house || {}, kind = KINDS[h.kind] ? h.kind : 'gable2', problems = [], notes = [];
@@ -597,18 +698,17 @@
     }
 
     // Lucarnes (2 pans, croupe, rampante, chien-assis), sur le pan avant ou arrière ; hors surface du toit.
+    var roofCtx = { kind: kind, L: L, W: W, d: d, hw: hw, tan: tan, rb: rb, hb: hb, xw: xw }, taken = { front: [], back: [] };
     B.counting = false;
-    var nDormers = dormers(B, { kind: kind, L: L, W: W, d: d, hw: hw, tan: tan, rb: rb, hb: hb, xw: xw }, dormerGroups(h.dormers), notes);
+    var nChimneys = chimneys(B, roofCtx, Math.max(0, Math.min(3, Math.round(num(h.chimneys)))), ridge, taken);
+    var nDormers = dormers(B, roofCtx, dormerGroups(h.dormers), notes, taken);
+    // Fenêtres de toit et sorties de toit du métré, là où il reste de la place.
+    var windowList = (Array.isArray(h.roofWindows) ? h.roofWindows : []).map(function (it) {
+      return { w: num(it.w) || 0.78, h: num(it.h) || 0.98, count: Math.max(1, Math.round(num(it.count)) || 1) };
+    });
+    var nWindows = roofWindows(B, roofCtx, windowList, notes, taken);
+    var nVents = vents(B, roofCtx, Math.max(0, Math.min(6, Math.round(num(h.vents)))), taken);
     B.counting = true;
-
-    // Cheminées : sur le pan arrière, près du faîtage.
-    var nc = Math.max(0, Math.min(3, Math.round(num(h.chimneys))));
-    for (var c = 0; c < nc && kind !== 'flat' && kind !== 'mansard'; c++) {
-      var chx = L * (c + 1) / (nc + 1), chy = kind === 'shed' ? W * 0.7 : W / 2 + 0.55;
-      var roofAt = kind === 'shed' ? hw + chy * tan : hw + (W - chy) * tan;
-      B.box('facade', [chx - 0.3, chy - 0.25, roofAt - 0.3], [chx + 0.3, chy + 0.25, Math.max(ridge, roofAt) + 0.7]);
-      B.box('zinguerie', [chx - 0.34, chy - 0.29, Math.max(ridge, roofAt) + 0.7], [chx + 0.34, chy + 0.29, Math.max(ridge, roofAt) + 0.78]);
-    }
 
     // Soubassement, ouvertures, gouttières et descentes.
     var given = h.openings && typeof h.openings === 'object' ? h.openings : null;
@@ -663,7 +763,8 @@
 
     return {
       kind: kind, label: KINDS[kind], faces: B.faces, cotes: B.cotes, bounds: bounds, footprint: footprint,
-      roofArea: round(B.roofArea, 2), ridge: round(ridge, 2), wallHeight: hw, dormers: nDormers, problems: [], notes: notes
+      roofArea: round(B.roofArea, 2), ridge: round(ridge, 2), wallHeight: hw, dormers: nDormers, roofWindows: nWindows, vents: nVents,
+      chimneys: nChimneys, problems: [], notes: notes
     };
   }
 
@@ -673,24 +774,27 @@
    * surfaces : lignes « Surfaces » du métré ({type, label}), pour savoir de quel mur l'ouverture est déduite.
    */
   function openingsFrom(rows, surfaces) {
-    var plan = { front: [], back: [], left: [], right: [] }, chimneys = 0, n = 0, sides = 0;
+    var plan = { front: [], back: [], left: [], right: [] }, chimneys = 0, vents = 0, roofWindows = [], n = 0, sides = 0;
     var total = function (list) { return list.reduce(function (s, it) { return s + it.count; }, 0); };
     (rows || []).forEach(function (r) {
       var kind = String(r.kind || r.type || ''), count = Math.max(1, Math.round(num(r.count) || 1));
       if (kind === 'chimney') { chimneys += count; return; }
-      if (kind === 'roof_window' || kind === 'vent') { return; }
-      var label = String(r.label || '').toLowerCase();
-      var type = ['window', 'door', 'french', 'garage'].indexOf(kind) !== -1 ? kind
-        : (/garage/.test(label) ? 'garage' : (/porte.?fen/.test(label) ? 'french' : (/porte/.test(label) ? 'door' : 'window')));
+      if (kind === 'vent') { vents += count; return; }
       // Cotes en cm (ex. 120) : lues en mètres.
       var w = num(r.w !== undefined ? r.w : r.a), h = num(r.h !== undefined ? r.h : r.b);
       if (w > 10) { w = w / 100; }
       if (h > 10) { h = h / 100; }
+      if (kind === 'roof_window') { roofWindows.push({ w: w || 0.78, h: h || 0.98, count: count }); return; }
+      var label = String(r.label || '').toLowerCase();
+      // Déduite d'un pan de toit (dessous d'une lucarne…) ou d'une lucarne (déjà dessinée avec sa fenêtre) : pas une fenêtre de mur.
+      var ref = r.surface, target = surfaces && /^\d+$/.test(String(ref || '')) ? (surfaces[Number(ref) - 1] || {}) : null;
+      if (/lucarne|chien-assis/.test(label) || (target && (target.type === 'roof' || /lucarne|chien-assis/i.test(String(target.label || ''))))) { return; }
+      var type = ['window', 'door', 'french', 'garage'].indexOf(kind) !== -1 ? kind
+        : (/garage/.test(label) ? 'garage' : (/porte.?fen/.test(label) ? 'french' : (/porte/.test(label) ? 'door' : 'window')));
       var item = { type: type, w: w, h: h, count: count };
-      var ref = r.surface, where = '';
-      if (surfaces && /^\d+$/.test(String(ref || ''))) {
-        var s = surfaces[Number(ref) - 1] || {};
-        where = String(s.type || '') + ' ' + String(s.label || '');
+      var where = '';
+      if (target) {
+        where = String(target.type || '') + ' ' + String(target.label || '');
       } else {
         where = String(ref || '');
       }
@@ -700,7 +804,7 @@
       plan[side].push(item);
       n++;
     });
-    return { openings: n ? plan : null, chimneys: chimneys };
+    return { openings: n ? plan : null, chimneys: chimneys, roofWindows: roofWindows, vents: vents };
   }
 
   return {

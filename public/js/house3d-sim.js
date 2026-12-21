@@ -17,6 +17,17 @@
   var cotes = panel.querySelector('[data-h3d-cotes]');
   var pick = panel.querySelector('[data-h3d-pick]');
   var dormerUI = window.House3D.dormerFields(panel.querySelector('[data-h3d-dormers]'));
+  // Couverture montrée au client : celle du métré, ou une autre choisie ici.
+  var coverSelect = panel.querySelector('[data-h3d-covering]'), coverings = window.House3D.coverings || {};
+  if (coverSelect) {
+    Object.keys(coverings).forEach(function (key) {
+      var option = document.createElement('option');
+      option.value = key;
+      option.textContent = coverings[key].label;
+      coverSelect.appendChild(option);
+    });
+  }
+  function coverOf(h) { if (coverSelect) { coverSelect.value = h && coverings[h.covering] ? h.covering : 'mecanique'; } }
   // Maison type tant qu'aucun métré n'est choisi : 2 pans, 10 × 8 m, 35°.
   var TYPICAL = { kind: 'gable2', length: 10, width: 8, wallHeight: 3, slope: 35, slopeUnit: 'deg', overhang: 0.3 };
   var houses = [], current = null, typed = null, viewer = null, ready = false, colors = {};
@@ -33,6 +44,7 @@
   houses = parse(panel.getAttribute('data-houses')) || [];
   var selected = panel.getAttribute('data-house-selected');
   current = houses.filter(function (h) { return String(h.id) === String(selected); })[0] || houses[0] || null;
+  coverOf(current);
 
   function toggleFields() {
     var kind = field('kind').value;
@@ -65,11 +77,13 @@
     var groups = current ? (current.house.dormers !== undefined ? current.house.dormers : Core3.dormersFrom(current.surfaces)) : (source.dormers || []);
     fill(source);
     dormerUI.fill(groups);
-    var op = current ? Core3.openingsFrom(current.openings, current.surfaces) : { openings: null, chimneys: 0 };
+    var op = current ? Core3.openingsFrom(current.openings, current.surfaces) : { openings: null, chimneys: 0, roofWindows: [], vents: 0 };
     var params = {};
     Object.keys(source).forEach(function (k) { params[k] = source[k]; });
     params.openings = op.openings;
     params.chimneys = op.chimneys;
+    params.roofWindows = op.roofWindows;
+    params.vents = op.vents;
     params.dormers = groups;
     var res = viewer.setHouse(params);
     if (res.problems.length) {
@@ -80,10 +94,12 @@
     }
     problemsBox.hidden = true;
     say('');
+    viewer.setCovering(coverSelect ? coverSelect.value : 'mecanique');
     Object.keys(colors).forEach(function (zone) { viewer.setColor(zone, colors[zone]); });
     var where = current ? 'Métré « ' + current.title + ' »' : (typed ? 'Dimensions saisies' : 'Maison type (ses dimensions se changent ci-dessous)');
     info.textContent = where + ' · ' + res.label + ' · ' + Core3.metres(source.length || 0).replace(' m', '') + ' × ' + Core3.metres(source.width || 0)
-      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '');
+      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '')
+      + (res.roofWindows ? ' · ' + res.roofWindows + ' fenêtre' + (res.roofWindows > 1 ? 's' : '') + ' de toit' : '');
     ready = true;
     root.dispatchEvent(new CustomEvent('sim:3d-ready'));
   }
@@ -91,7 +107,9 @@
   // Pour simulate.js : la vue est prête, et son image (enregistrement, partage, téléchargement).
   root.sim3d = {
     ready: function () { return ready; },
-    snapshot: function () { return viewer.snapshot(); }
+    snapshot: function () { return viewer.snapshot(); },
+    // Couverture montrée (pour la légende de l'image).
+    covering: function () { return coverSelect && coverSelect.selectedIndex >= 0 ? coverSelect.options[coverSelect.selectedIndex].textContent : ''; }
   };
 
   root.addEventListener('sim:mode', function (event) {
@@ -108,11 +126,13 @@
   if (pick) {
     pick.addEventListener('change', function () {
       current = houses.filter(function (h) { return String(h.id) === pick.value; })[0] || null;
+      if (current) { coverOf(current); }
       if (!current) { dims.open = true; }
       show();
     });
   }
   field('kind').addEventListener('change', toggleFields);
+  if (coverSelect) { coverSelect.addEventListener('change', function () { if (viewer) { viewer.setCovering(coverSelect.value); } }); }
   cotes.addEventListener('change', function () { if (viewer) { viewer.setCotes(cotes.checked); } });
   panel.querySelector('[data-h3d-reset]').addEventListener('click', function () { if (viewer) { viewer.reset(); } });
   panel.querySelector('[data-h3d-apply]').addEventListener('click', function () {

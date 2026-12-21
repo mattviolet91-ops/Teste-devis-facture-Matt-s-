@@ -50,6 +50,7 @@
                             <option value="">Autres dimensions…</option>
                         </select>
                     @endif
+                    <select data-h3d-covering aria-label="Couverture du toit"></select>
                     <label class="check small"><input type="checkbox" data-h3d-cotes> <span>Cotes</span></label>
                     <button type="button" class="btn btn-secondary btn-sm" data-h3d-reset><x-icon name="refresh" /> Vue de départ</button>
                 </div>

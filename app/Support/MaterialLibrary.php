@@ -268,6 +268,60 @@ final class MaterialLibrary
 
     public function __construct(private Settings $settings) {}
 
+    /** Couverture montrée par la maison 3D (motif du toit) pour chaque matériau de couverture de la liste. */
+    public const COVERING_3D = [
+        'tuile_meca_gm' => 'mecanique', 'tuile_meca_pm' => 'mecanique', 'tuile_plate' => 'plate', 'tuile_canal' => 'canal',
+        'ardoise' => 'ardoise', 'bac_acier' => 'bac_acier', 'shingle' => 'shingle',
+    ];
+
+    /**
+     * Matériau → couverture de la maison 3D : ceux de la liste, et vos matériaux de couverture d'après leur nom
+     * (« ardoise », « zinc », « bac acier »…).
+     *
+     * @return array<string, string>
+     */
+    public function coverings3d(): array
+    {
+        $map = [];
+        foreach ($this->all() as $key => $m) {
+            if (isset(self::COVERING_3D[$key])) {
+                $map[$key] = self::COVERING_3D[$key];
+            } elseif (! empty($m['custom']) && ($m['category'] ?? '') === 'couverture') {
+                $name = mb_strtolower((string) ($m['name'] ?? ''));
+                $found = match (true) {
+                    str_contains($name, 'ardoise') => 'ardoise',
+                    str_contains($name, 'zinc') => 'zinc',
+                    (bool) preg_match('/\bbac\b|acier|t[ôo]le/u', $name) => 'bac_acier',
+                    (bool) preg_match('/canal|romane/u', $name) => 'canal',
+                    (bool) preg_match('/shingle|bardeau/u', $name) => 'shingle',
+                    str_contains($name, 'tuile') && str_contains($name, 'plate') => 'plate',
+                    (bool) preg_match('/^tuiles?\b/u', $name) => 'mecanique',
+                    default => null,
+                };
+                if ($found !== null) {
+                    $map[$key] = $found;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Couverture d'un métré pour la maison 3D : le premier matériau de couverture coché (hors options d'abord).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, string>|null  $map  coverings3d(), s'il est déjà connu
+     */
+    public function coveringOf(array $data, ?array $map = null): ?string
+    {
+        $map ??= $this->coverings3d();
+        $chosen = array_values(array_filter((array) ($data['materials'] ?? []), fn ($c) => is_array($c) && isset($map[$c['key'] ?? ''])));
+        usort($chosen, fn ($a, $b) => (int) ! empty($a['option']) <=> (int) ! empty($b['option']));
+
+        return $chosen ? $map[$chosen[0]['key']] : null;
+    }
+
     /**
      * Matériaux avec les réglages de l'entreprise appliqués.
      *

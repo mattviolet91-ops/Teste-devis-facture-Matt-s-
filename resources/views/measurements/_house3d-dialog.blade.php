@@ -5,11 +5,13 @@
 --}}
 @php
     $colorsUrl = $colorsUrl ?? null;
+    $coverings = app(\App\Support\MaterialLibrary::class)->coverings3d();
 @endphp
 <dialog class="sheet sheet-tall h3d-sheet" id="house3d-dialog" aria-labelledby="house3d-title" data-house3d
     @isset($house) data-house="{{ json_encode($house) }}" @endisset
     @isset($openingRows) data-openings="{{ json_encode($openingRows) }}" data-surfaces="{{ json_encode($surfaceRows ?? []) }}" @endisset
-    @isset($saveUrl) data-save-url="{{ $saveUrl }}" @endisset>
+    @isset($saveUrl) data-save-url="{{ $saveUrl }}" @endisset
+    data-coverings="{{ json_encode($coverings) }}" @isset($covering) data-covering="{{ $covering }}" @endisset>
     @isset($saveUrl) @csrf @endisset
     <div class="card-head">
         <h2 id="house3d-title">Maison en 3D</h2>

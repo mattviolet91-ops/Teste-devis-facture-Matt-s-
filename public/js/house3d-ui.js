@@ -46,6 +46,21 @@
     return list;
   }
 
+  // Couverture du métré (motif du toit) : dans le formulaire, le premier matériau de couverture coché (hors
+  // options d'abord) ; sur la page du métré, celle trouvée à l'enregistrement.
+  var coveringMap = parse(dialog.getAttribute('data-coverings')) || {};
+  function covering() {
+    if (!form) { return dialog.getAttribute('data-covering') || null; }
+    var on = [], options = [];
+    form.querySelectorAll('input[type="checkbox"][name$="[on]"]').forEach(function (box) {
+      var m = box.name.match(/^materials\[([^\]]+)\]\[on\]$/);
+      if (!m || !box.checked || !coveringMap[m[1]]) { return; }
+      var option = form.querySelector('input[name="materials[' + m[1] + '][option]"]');
+      (option && option.checked ? options : on).push(coveringMap[m[1]]);
+    });
+    return on[0] || options[0] || null;
+  }
+
   function surfaceRows() { return form ? rowsOf('surfaces') : parse(dialog.getAttribute('data-surfaces')); }
 
   // Lucarnes de la maison ; un ancien métré (maison sans lucarnes gardées) : celles de ses lignes « Façade de lucarne ».
@@ -100,6 +115,8 @@
     Object.keys(h).forEach(function (k) { params[k] = h[k]; });
     params.openings = op.openings;
     params.chimneys = op.chimneys;
+    params.roofWindows = op.roofWindows;
+    params.vents = op.vents;
     params.dormers = dormersOf(h);
     var res = viewer.setHouse(params);
     if (res.problems.length) {
@@ -111,8 +128,12 @@
     }
     say('');
     viewer.setCotes(cotes.checked);
+    var cov = covering(), names = window.House3D.coverings || {};
+    viewer.setCovering(cov || 'mecanique');
     info.textContent = res.label + ' · toiture ≈ ' + fr(res.roofArea) + ' m² · faîtage à ' + Core3.metres(res.ridge)
-      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '');
+      + (cov && names[cov] ? ' · ' + names[cov].label.toLowerCase() : '')
+      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '')
+      + (res.roofWindows ? ' · ' + res.roofWindows + ' fenêtre' + (res.roofWindows > 1 ? 's' : '') + ' de toit' : '');
     var list = res.notes.slice();
     if (h.approx) { list.unshift('Toit à plusieurs pans : montré avec le modèle le plus proche.'); }
     notes.textContent = list.join(' ');

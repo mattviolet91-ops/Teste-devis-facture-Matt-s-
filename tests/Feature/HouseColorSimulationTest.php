@@ -38,6 +38,7 @@ class HouseColorSimulationTest extends TestCase
             'title' => 'Maison Martin', 'client_id' => $this->client->id, 'worksite_id' => $this->worksite->id, 'margin' => '10',
             'surfaces' => [['type' => 'wall', 'shape' => 'rect', 'label' => 'Façades (long pans)', 'a' => '12', 'h' => '3', 'count' => '2']],
             'openings' => [['kind' => '', 'label' => 'Porte', 'w' => '0,9', 'h' => '2,15', 'count' => '1', 'surface' => '1']],
+            'materials' => ['ardoise' => ['key' => 'ardoise', 'on' => '1']],
             'house' => json_encode($house),
         ])->assertSessionHasNoErrors();
 
@@ -54,7 +55,13 @@ class HouseColorSimulationTest extends TestCase
             ->assertSee('data-house-selected="'.$m->id.'"', false)
             ->assertSee('&quot;kind&quot;:&quot;hip4&quot;', false)
             ->assertSee('&quot;label&quot;:&quot;Porte&quot;', false)
+            ->assertSee('&quot;covering&quot;:&quot;ardoise&quot;', false)
+            ->assertSee('data-h3d-covering', false)
             ->assertSee(['js/house3d-core.js', 'js/house3d.js', 'js/house3d-sim.js']);
+        // La page du métré : la couverture cochée (ardoises) pour la 3D, et les matériaux de couverture connus.
+        $this->get(route('measurements.show', $m))->assertOk()
+            ->assertSee('data-covering="ardoise"', false)
+            ->assertSee('&quot;bac_acier&quot;:&quot;bac_acier&quot;', false);
 
         // Sans métré : le choix « Maison 3D » est là, la maison type se règle sur place ; sur la photo d'un client, non.
         $this->get(route('photos.simulator'))->assertOk()->assertSee('data-mode="photo"', false)->assertSee('Maison 3D')->assertSee('data-h3d="kind"', false);
