@@ -161,7 +161,7 @@ class PhotoController extends Controller
             ->map(fn (Measurement $m) => [
                 'id' => $m->id, 'title' => $m->title, 'house' => $m->data['house'],
                 'openings' => array_values(array_filter((array) ($m->data['openings'] ?? []), 'is_array')),
-                'surfaces' => array_map(fn ($s) => ['type' => $s['type'] ?? '', 'label' => $s['label'] ?? ''], array_values(array_filter((array) ($m->data['surfaces'] ?? []), 'is_array'))),
+                'surfaces' => $m->surfacesFor3d(),
             ])->values()->all();
     }
 

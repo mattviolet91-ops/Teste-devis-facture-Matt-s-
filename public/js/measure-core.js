@@ -617,6 +617,9 @@
 
   // ---------- Modèles de toiture ----------
 
+  // Sortes de lucarnes (modèle « Lucarne ou chien-assis »).
+  var DORMER_TYPES = { gable: 'À 2 pans (jacobine)', hip: 'À croupe (capucine)', shed: 'Rampante (1 pan)', reverse: 'Chien-assis (pente inversée)' };
+
   function slopeAngle(slope, unit, run) {
     if (unit === 'rise') { return run > 0 ? Math.atan(slope / run) : 0; }
     if (unit === 'pct') { return Math.atan(slope / 100); }
@@ -629,17 +632,22 @@
    * kind : 'gable2' (2 pans), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
    * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes).
    * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
+   * dormerType (lucarne) : 'gable' (2 pans, jacobine), 'hip' (à croupe, capucine), 'shed' (rampante, 1 pan)
+   * ou 'reverse' (chien-assis, 1 pan en pente inversée).
    */
   function roofTemplate(p) {
     var problems = [];
     var kind = p.kind;
     var L = number(p.length), W = number(p.width), d = number(p.overhang), hw = number(p.wallHeight);
     var slope = number(p.slope), unit = p.slopeUnit || 'deg';
+    var dtype = has(DORMER_TYPES, p.dormerType) ? p.dormerType : 'gable', onePan = dtype === 'shed' || dtype === 'reverse';
     if (kind === 'hip4' && W > L) { var swap = L; L = W; W = swap; }
     if (L <= 0 || W <= 0) {
       problems.push(kind === 'dormer' ? 'Indiquez la largeur et la profondeur de la lucarne.' : 'Indiquez la longueur et la largeur de la maison.');
     }
-    var run = kind === 'shed' ? W : W / 2;
+    // « Hauteur » : du faîtage au-dessus des égouts (lucarne à 2 pans ou à croupe : sur sa demi-largeur),
+    // ou du haut au bas du pan (lucarne à 1 pan : sur sa profondeur).
+    var run = kind === 'shed' ? W : (kind === 'dormer' ? (onePan ? W : L / 2) : W / 2);
     var angle = slopeAngle(slope, unit, run);
     if (!(slope > 0) || angle >= 85 / 180 * Math.PI) { problems.push('Indiquez la pente (en degrés, en % ou par la hauteur du faîtage).'); }
 
@@ -653,6 +661,10 @@
     }
     var frontHeight = number(p.frontHeight), times = Math.max(1, trunc(number(p.count) || 1));
     if (kind === 'dormer' && frontHeight <= 0) { problems.push('Indiquez la hauteur de la façade de la lucarne.'); }
+    // Chien-assis : son toit descend vers l'arrière ; il doit encore rejoindre le toit principal.
+    if (kind === 'dormer' && dtype === 'reverse' && !problems.length && frontHeight / W - Math.tan(angle) < 0.05) {
+      problems.push('Chien-assis : avec cette pente, son toit ne rejoint pas le toit principal. Vérifiez la hauteur de la façade, la profondeur et la pente.');
+    }
     if (problems.length) { return { surfaces: [], lengths: [], counts: {}, problems: problems }; }
 
     var panSlope = unit === 'rise' ? input(angle * 180 / Math.PI) : input(slope);
@@ -732,14 +744,56 @@
       if (hw > 0) { surfaces.push(wall('rect', 'wall', 'Façades', L, null, hw, null, 2)); }
       downpipes(2 * perEave(L2));
     } else if (kind === 'dormer') {
-      // Lucarne (chien-assis, jacobine) : L = largeur de la façade, W = profondeur dans le toit.
-      surfaces.push(pan('rect', 'Toit de lucarne', W, null, L / 2, 2 * times));
-      surfaces.push(wall('triangle', 'wall', 'Jouées de lucarne', W, null, frontHeight, null, 2 * times));
-      surfaces.push(wall('gable', 'wall', 'Façade de lucarne', L, null, frontHeight, frontHeight + L / 2 * tan, times));
-      lengths.push(length('ridge', 'Faîtage de lucarne', W, times));
-      lengths.push(length('eaves', 'Égouts de lucarne', W, 2 * times));
-      lengths.push(length('verge', 'Rives de lucarne', L / 2 / cos, 2 * times));
-      lengths.push(length('valley', 'Noues de lucarne', Math.sqrt(W * W + frontHeight * frontHeight), 2 * times));
+      // Lucarne : L = largeur de la façade, W = profondeur dans le toit (au sol), hf = hauteur de la façade (du toit
+      // principal à l'égout de la lucarne, ou au bord de son toit). Les jouées sont des triangles (hf devant, rien au
+      // fond) ; la pente du toit principal s'en déduit, et avec elle les noues et les solins des jouées.
+      var hf = frontHeight, half = L / 2;
+      var solin = function (tanMain) { return W * Math.sqrt(1 + tanMain * tanMain); };
+      if (dtype === 'gable' || dtype === 'hip') {
+        // 2 pans ou croupe : égouts horizontaux, ils rejoignent le toit au fond (W) ; le faîtage, plus haut, va
+        // plus loin (W + e) ; les noues (noulets) vont du bout des égouts au bout du faîtage.
+        var tanMain = hf / W, e = half * tan / tanMain;
+        var valley = Math.sqrt(half * half + e * e + Math.pow(half * tan, 2));
+        if (dtype === 'gable') {
+          surfaces.push(pan('trapeze', 'Toit de lucarne', W + e, W, half, 2 * times));
+          surfaces.push(wall('triangle', 'wall', 'Jouées de lucarne', W, null, hf, null, 2 * times));
+          surfaces.push(wall('gable', 'wall', 'Façade de lucarne', L, null, hf, hf + half * tan, times));
+          lengths.push(length('ridge', 'Faîtage de lucarne', W + e, times));
+          lengths.push(length('eaves', 'Égouts de lucarne', W, 2 * times));
+          lengths.push(length('verge', 'Rives de lucarne', half / cos, 2 * times));
+        } else {
+          // Croupe à l'avant, de même pente : le faîtage commence à une demi-largeur de la façade.
+          var ridgeLength = Math.max(0, W + e - half);
+          surfaces.push(pan('trapeze', 'Toit de lucarne à croupe', Math.max(W, ridgeLength), Math.min(W, ridgeLength), half, 2 * times));
+          surfaces.push(pan('triangle', 'Croupe de lucarne', L, null, half, times));
+          surfaces.push(wall('triangle', 'wall', 'Jouées de lucarne', W, null, hf, null, 2 * times));
+          surfaces.push(wall('rect', 'wall', 'Façade de lucarne à croupe', L, null, hf, null, times));
+          if (ridgeLength > 0.005) { lengths.push(length('ridge', 'Faîtage de lucarne', ridgeLength, times)); }
+          lengths.push(length('hip', 'Arêtiers de lucarne', half * Math.sqrt(2 + tan * tan), 2 * times));
+          lengths.push(length('eaves', 'Égout avant de lucarne', L, times));
+          lengths.push(length('eaves', 'Égouts de lucarne', W, 2 * times));
+        }
+        lengths.push(length('valley', 'Noues de lucarne (noulets)', valley, 2 * times));
+        lengths.push(length('flashing', 'Solins des jouées', solin(tanMain), 2 * times));
+      } else if (dtype === 'shed') {
+        // Rampante : un pan dans le sens du toit, moins pentu ; il rejoint le toit en haut, au fond.
+        surfaces.push(pan('rect', 'Toit de lucarne rampante', L, null, W, times));
+        surfaces.push(wall('triangle', 'wall', 'Jouées de lucarne', W, null, hf, null, 2 * times));
+        surfaces.push(wall('rect', 'wall', 'Façade de lucarne rampante', L, null, hf, null, times));
+        lengths.push(length('eaves', 'Égout de lucarne rampante', L, times));
+        lengths.push(length('verge', 'Rives de lucarne rampante', W / cos, 2 * times));
+        lengths.push(length('flashing', 'Raccord haut de lucarne (contre le toit)', L, times));
+        lengths.push(length('flashing', 'Solins des jouées', solin(tan + hf / W), 2 * times));
+      } else {
+        // Chien-assis : un pan en pente inversée, haut devant ; l'eau descend vers le toit, au fond (noue).
+        surfaces.push(pan('rect', 'Toit de chien-assis', L, null, W, times));
+        surfaces.push(wall('triangle', 'wall', 'Jouées de chien-assis', W, null, hf, null, 2 * times));
+        surfaces.push(wall('rect', 'wall', 'Façade de chien-assis', L, null, hf, null, times));
+        lengths.push(length('ridge', 'Faîtage avant de chien-assis (bord haut)', L, times));
+        lengths.push(length('verge', 'Rives de chien-assis', W / cos, 2 * times));
+        lengths.push(length('valley', 'Noue arrière de chien-assis (raccord bas)', L, times));
+        lengths.push(length('flashing', 'Solins des jouées', solin(hf / W - tan), 2 * times));
+      }
     } else {
       surfaces.push(pan('rect', 'Pans de toiture', L2, null, W2 / 2, 2));
       if (hw > 0) {

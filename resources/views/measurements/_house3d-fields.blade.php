@@ -25,3 +25,35 @@
     <div class="field" data-h3d-only="mansard"><label for="h3d-brisis-slope">Pente du brisis (°)</label><input id="h3d-brisis-slope" type="text" inputmode="decimal" data-h3d="brisisSlope" placeholder="ex. 70"></div>
     <div class="field" data-h3d-only="mansard"><label for="h3d-brisis-height">Hauteur du brisis (m)</label><input id="h3d-brisis-height" type="text" inputmode="decimal" data-h3d="brisisHeight" placeholder="ex. 2,5"></div>
 </div>
+{{-- Lucarnes : jusqu'à 4 groupes (sorte, pan, nombre, dimensions), ajoutés ou retirés par house3d.js (dormerFields). --}}
+<fieldset class="h3d-dormers" data-h3d-dormers data-h3d-hide="flat">
+    <legend>Lucarnes</legend>
+    <p class="small muted" data-h3d-dormer-none>Aucune lucarne.</p>
+    <div data-h3d-dormer-list></div>
+    <button type="button" class="btn btn-secondary btn-sm" data-h3d-dormer-add><x-icon name="plus" /> Ajouter des lucarnes</button>
+    <template data-h3d-dormer-template>
+        <div class="h3d-dormer" data-h3d-dormer>
+            <div class="line-grid">
+                <div class="field span-2"><label>Sorte</label>
+                    <select data-h3d-dormer-field="type">
+                        <option value="gable">À 2 pans (jacobine)</option>
+                        <option value="hip">À croupe (capucine)</option>
+                        <option value="shed">Rampante (1 pan)</option>
+                        <option value="reverse">Chien-assis (pente inversée)</option>
+                    </select>
+                </div>
+                <div class="field"><label>Pan</label>
+                    <select data-h3d-dormer-field="side">
+                        <option value="front">Avant</option>
+                        <option value="back">Arrière</option>
+                    </select>
+                </div>
+                <div class="field"><label>Nombre</label><input type="text" inputmode="numeric" data-h3d-dormer-field="count"></div>
+                <div class="field"><label>Largeur (m)</label><input type="text" inputmode="decimal" data-h3d-dormer-field="width" placeholder="ex. 1,2"></div>
+                <div class="field"><label>Hauteur de façade (m)</label><input type="text" inputmode="decimal" data-h3d-dormer-field="frontHeight" placeholder="ex. 1,2"></div>
+                <div class="field"><label>Pente de son toit (°)</label><input type="text" inputmode="decimal" data-h3d-dormer-field="slope" placeholder="ex. 40"></div>
+            </div>
+            <button type="button" class="link-btn small" data-h3d-dormer-remove><x-icon name="trash" /> Retirer ces lucarnes</button>
+        </div>
+    </template>
+</fieldset>

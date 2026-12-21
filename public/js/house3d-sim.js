@@ -16,6 +16,7 @@
   var problemsBox = panel.querySelector('[data-h3d-problems]');
   var cotes = panel.querySelector('[data-h3d-cotes]');
   var pick = panel.querySelector('[data-h3d-pick]');
+  var dormerUI = window.House3D.dormerFields(panel.querySelector('[data-h3d-dormers]'));
   // Maison type tant qu'aucun métré n'est choisi : 2 pans, 10 × 8 m, 35°.
   var TYPICAL = { kind: 'gable2', length: 10, width: 8, wallHeight: 3, slope: 35, slopeUnit: 'deg', overhang: 0.3 };
   var houses = [], current = null, typed = null, viewer = null, ready = false, colors = {};
@@ -49,6 +50,7 @@
   function read() {
     var h = { kind: field('kind').value, slopeUnit: field('slopeUnit').value };
     ['length', 'width', 'wallHeight', 'slope', 'overhang', 'wingLength', 'wingWidth', 'brisisSlope', 'brisisHeight'].forEach(function (k) { h[k] = number(field(k).value); });
+    h.dormers = dormerUI.read();
     return h;
   }
 
@@ -59,12 +61,16 @@
       viewer.setCotes(cotes.checked);
     }
     var source = current ? current.house : (typed || TYPICAL);
+    // Lucarnes : celles de la maison, ou d'un métré qui ne les a pas gardées (ses lignes « Façade de lucarne »).
+    var groups = current ? (current.house.dormers !== undefined ? current.house.dormers : Core3.dormersFrom(current.surfaces)) : (source.dormers || []);
     fill(source);
+    dormerUI.fill(groups);
     var op = current ? Core3.openingsFrom(current.openings, current.surfaces) : { openings: null, chimneys: 0 };
     var params = {};
     Object.keys(source).forEach(function (k) { params[k] = source[k]; });
     params.openings = op.openings;
     params.chimneys = op.chimneys;
+    params.dormers = groups;
     var res = viewer.setHouse(params);
     if (res.problems.length) {
       problemsBox.textContent = res.problems.join(' ');
@@ -76,7 +82,8 @@
     say('');
     Object.keys(colors).forEach(function (zone) { viewer.setColor(zone, colors[zone]); });
     var where = current ? 'Métré « ' + current.title + ' »' : (typed ? 'Dimensions saisies' : 'Maison type (ses dimensions se changent ci-dessous)');
-    info.textContent = where + ' · ' + res.label + ' · ' + Core3.metres(source.length || 0).replace(' m', '') + ' × ' + Core3.metres(source.width || 0);
+    info.textContent = where + ' · ' + res.label + ' · ' + Core3.metres(source.length || 0).replace(' m', '') + ' × ' + Core3.metres(source.width || 0)
+      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '');
     ready = true;
     root.dispatchEvent(new CustomEvent('sim:3d-ready'));
   }

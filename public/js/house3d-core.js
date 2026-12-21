@@ -122,7 +122,7 @@
       f.uv = pts.map(function (p) { var d = sub(p, axes.o); return [dot(d, axes.u), dot(d, axes.v)]; });
     }
     this.faces.push(f);
-    if (part === 'toiture' && tex === 'tiles') { this.roofArea += area(pts); }
+    if (part === 'toiture' && tex === 'tiles' && this.counting !== false) { this.roofArea += area(pts); }
     return f;
   };
   // Pan de toiture : motif de tuiles orienté par son égout (de a vers b) et sa pente.
@@ -240,11 +240,229 @@
     return B.face('facade', pts, n);
   }
 
+  // ---------- Lucarnes ----------
+
+  var DORMERS = { gable: 'À 2 pans (jacobine)', hip: 'À croupe (capucine)', shed: 'Rampante (1 pan)', reverse: 'Chien-assis (pente inversée)' };
+  var DORMER_SLOPE = { gable: 40, hip: 40, shed: 15, reverse: 10 };   // pente par défaut (°)
+
+  /**
+   * Lucarnes de la maison : groupes {type, side, count, width, frontHeight, slope, slopeUnit, depth}
+   * (l'ancien format, un seul groupe, est accepté) ; 4 groupes au plus, pente rendue en degrés.
+   * type : gable (2 pans), hip (croupe), shed (rampante), reverse (chien-assis) ; side : front ou back.
+   */
+  function dormerGroups(list) {
+    if (!list || typeof list !== 'object') { return []; }
+    if (!Array.isArray(list)) { list = [list]; }
+    return list.filter(function (g) { return g && typeof g === 'object'; }).slice(0, 4).map(function (g) {
+      var type = DORMERS[g.type] ? g.type : 'gable', width = num(g.width), depth = num(g.depth), slope = num(g.slope);
+      if (g.slopeUnit === 'pct') { slope = Math.atan(slope / 100) / DEG; }
+      if (g.slopeUnit === 'rise') {
+        var run = type === 'shed' || type === 'reverse' ? depth : width / 2;
+        slope = run > 0 ? Math.atan(slope / run) / DEG : 0;
+      }
+      return {
+        type: type, side: g.side === 'back' ? 'back' : 'front', count: Math.max(1, Math.min(6, Math.round(num(g.count)) || 1)),
+        width: width, frontHeight: num(g.frontHeight), depth: depth, slope: slope > 0 && slope < 85 ? round(slope, 1) : 0, slopeUnit: 'deg'
+      };
+    });
+  }
+
+  /**
+   * Lucarnes d'un métré fait avec le modèle « Lucarne ou chien-assis » (anciens métrés sans maison gardée) :
+   * retrouvées par leurs lignes « Façade de lucarne… » / « Façade de chien-assis » (largeur, hauteur, nombre)
+   * et la pente de leur toit.
+   */
+  function dormersFrom(rows) {
+    var list = [];
+    rows = rows || [];
+    rows.forEach(function (r, i) {
+      var m = String(r.label || '').match(/^Façade de (lucarne|chien-assis)(.*)$/i);
+      if (!m || list.length >= 4) { return; }
+      var rest = m[2].toLowerCase();
+      var type = /chien/i.test(m[1]) ? 'reverse' : (/croupe/.test(rest) ? 'hip' : (/rampante/.test(rest) ? 'shed' : 'gable'));
+      var width = num(r.a), hf = num(r.h), top = num(r.h2), slope = 0;
+      if (type === 'gable' && top > hf && width > 0) { slope = Math.atan((top - hf) / (width / 2)) / DEG; }
+      for (var k = i - 1; !slope && k >= Math.max(0, i - 3); k--) {
+        var roof = rows[k] || {};
+        if (/^(Toit|Croupe) de (lucarne|chien-assis)/i.test(String(roof.label || '')) && num(roof.slope) > 0) {
+          slope = roof.slope_unit === 'pct' ? Math.atan(num(roof.slope) / 100) / DEG : num(roof.slope);
+        }
+      }
+      list.push({ type: type, side: 'front', count: Math.max(1, Math.round(num(r.count)) || 1), width: width, frontHeight: hf, slope: round(slope, 1), slopeUnit: 'deg' });
+    });
+    return list;
+  }
+
+  // Pan de toit pour les lucarnes : u le long de la façade, v au sol depuis le mur vers le faîtage, z la hauteur.
+  // Le pan arrière est le pan avant tourné d'un demi-tour. c : kind, L, W, d, hw, tan, rb, hb, xw.
+  function roofSide(c, side) {
+    var back = side === 'back';
+    var s = {
+      at: function (u, v, z) { return back ? [c.L - u, c.W - v, z] : [u, v, z]; },
+      dir: back ? [-1, 0, 0] : [1, 0, 0], out: back ? [0, 1, 0] : [0, -1, 0],
+      top: c.kind === 'shed' ? c.W : c.W / 2,
+      front: c.kind === 'mansard' ? 0.1 : Math.min(0.7, c.W / 6),   // façade de la lucarne en retrait du mur
+      from: 0.3, to: c.L - 0.3, breaks: []
+    };
+    if (c.kind === 'mansard') {
+      // Brisis raide (jusqu'à rb), puis terrasson : les lucarnes du brisis peuvent monter dans le terrasson.
+      var tb = c.hb / c.rb, zb = c.hw + c.hb;
+      s.z = function (v) { return v <= c.rb ? c.hw + v * tb : zb + (v - c.rb) * c.tan; };
+      s.v = function (z) { return z <= zb ? (z - c.hw) / tb : c.rb + (z - zb) / c.tan; };
+      s.breaks = [c.rb];
+    } else {
+      s.z = function (v) { return c.hw + v * c.tan; };
+      s.v = function (z) { return (z - c.hw) / c.tan; };
+    }
+    // Toit en L : l'aile est au fond, à droite (x de xw à L) ; pas de lucarne dans sa noue.
+    if (c.kind === 'lshape' && back) { s.from = c.L - c.xw + c.d + 0.3; }
+    return s;
+  }
+
+  // Hauteurs et profondeurs d'une lucarne de largeur wd (sans sa place le long du pan) ; null si elle ne tient pas.
+  function dormerShape(s, g, wd, note) {
+    var zTop = s.z(s.top), vf = s.front, zf = s.z(vf);
+    var zde = Math.min(zf + (g.frontHeight > 0 ? g.frontHeight : 1.2), zTop - 0.25);
+    if (zde - zf < 0.3) { return null; }
+    var tb = Math.tan((g.slope > 0 ? g.slope : DORMER_SLOPE[g.type]) * DEG);
+    var sh = { type: g.type, vf: vf, zf: zf, zde: zde, tb: tb };
+    if (g.type === 'gable' || g.type === 'hip') {
+      // Égouts horizontaux : ils rejoignent le toit en vb ; le faîtage, plus haut, en vrb.
+      sh.zdr = Math.min(zde + wd / 2 * tb, zTop - 0.15);
+      sh.vb = s.v(zde);
+      sh.vrb = s.v(sh.zdr);
+      sh.deep = sh.vrb;
+      return sh;
+    }
+    // Un pan (rampante : monte vers le fond ; chien-assis : descend vers le fond) : il rejoint le toit en vb.
+    var sign = g.type === 'shed' ? 1 : -1;
+    var meet = function (t) {
+      var gap = function (v) { return s.z(v) - (zde + sign * (v - vf) * t); };
+      var prev = vf;
+      for (var i = 1; i <= 80; i++) {
+        var v = vf + (s.top - vf) * i / 80;
+        if (gap(v) >= 0) {
+          var lo = prev, hi = v;
+          for (var k = 0; k < 40; k++) { var mid = (lo + hi) / 2; if (gap(mid) >= 0) { hi = mid; } else { lo = mid; } }
+          return hi;
+        }
+        prev = v;
+      }
+      return null;
+    };
+    var vb = meet(tb);
+    if (vb === null && g.type === 'shed') {
+      // Rampante qui ne rejoint pas le toit avant le faîtage : moins pentue (la moitié de la pente du toit, ou ce
+      // qu'il faut pour le rejoindre sous le faîtage), et plus basse s'il le faut.
+      var vEnd = s.top - 0.3;
+      tb = (zTop - zf) / (s.top - vf) / 2;
+      vb = meet(tb);
+      if (vb === null) {
+        tb = (s.z(vEnd) - zde) / (vEnd - vf);
+        if (tb < 0.05) {
+          tb = 0.05;
+          zde = s.z(vEnd) - tb * (vEnd - vf);
+          if (zde - zf < 0.3) { return null; }
+          sh.zde = zde;
+        }
+        vb = meet(tb);
+      }
+      note('Lucarne rampante : sa pente doit être plus faible que celle du toit ; dessinée à ' + Math.round(Math.atan(tb) / DEG) + '°.');
+    }
+    if (vb === null) { return null; }
+    sh.tb = tb;
+    sh.vb = vb;
+    sh.zJ = zde + sign * (vb - vf) * tb;
+    sh.deep = vb;
+    return sh;
+  }
+
+  // Faces d'une lucarne centrée en cu, de largeur wd : façade (avec sa fenêtre), jouées, toit.
+  function drawDormer(B, s, sh, cu, wd) {
+    var P = s.at, o = 0.1, of = 0.15, u0 = cu - wd / 2, u1 = cu + wd / 2;
+    var vf = sh.vf, zf = sh.zf, zde = sh.zde, tb = sh.tb, twoPans = sh.type === 'gable' || sh.type === 'hip';
+    var between = function (a, b) { return s.breaks.filter(function (v) { return v > a + 1e-6 && v < b - 1e-6; }); };
+    // Jouées : sous le toit de la lucarne, jusqu'au toit (avec le pli du brisis d'une mansarde).
+    var backTop = twoPans ? zde : sh.zJ;
+    [[u0, scale(s.dir, -1)], [u1, s.dir]].forEach(function (j) {
+      var pts = [P(j[0], vf, zf), P(j[0], vf, zde), P(j[0], sh.vb, backTop)];
+      between(vf, sh.vb).reverse().forEach(function (v) { pts.push(P(j[0], v, s.z(v))); });
+      B.face('facade', pts, j[1]);
+    });
+    if (twoPans) {
+      var zdr = sh.zdr, ze = zde - o * tb, vo = sh.type === 'gable' ? vf - of : vf - o;
+      // Noues : du bout des égouts au bout du faîtage, pliées au brisis s'il y en a un.
+      var kinks = function (left) {
+        return between(sh.vb, sh.vrb).map(function (v) {
+          var zk = s.z(v), du = (zk - zde) / tb;
+          return P(left ? u0 + du : u1 - du, v, zk);
+        });
+      };
+      var va = sh.type === 'gable' ? vo : Math.min(vf + wd / 2, sh.vrb);   // début du faîtage (croupe devant)
+      B.pan([P(u0 - o, vo, ze), P(u0, sh.vb, zde)].concat(kinks(true), [P(cu, sh.vrb, zdr), P(cu, va, zdr)]), P(u0 - o, vo, ze), P(u0, sh.vb, zde));
+      B.pan([P(u1 + o, vo, ze), P(cu, va, zdr), P(cu, sh.vrb, zdr)].concat(kinks(false).reverse(), [P(u1, sh.vb, zde)]), P(u1 + o, vo, ze), P(u1, sh.vb, zde));
+      if (sh.type === 'hip') {
+        B.pan([P(u0 - o, vo, ze), P(u1 + o, vo, ze), P(cu, va, zdr)], P(u0 - o, vo, ze), P(u1 + o, vo, ze));
+        B.face('facade', [P(u0, vf, zf), P(u1, vf, zf), P(u1, vf, zde), P(u0, vf, zde)], s.out);
+      } else {
+        B.face('facade', [P(u0, vf, zf), P(u1, vf, zf), P(u1, vf, zde), P(cu, vf, zdr), P(u0, vf, zde)], s.out);
+      }
+    } else {
+      // Un pan : avancée devant la façade ; égout devant (rampante) ou au fond, contre le toit (chien-assis).
+      var vo1 = vf - of, zfront = zde - (sh.type === 'shed' ? 1 : -1) * of * tb;
+      var a = P(u0 - o, vo1, zfront), b = P(u1 + o, vo1, zfront), c = P(u1 + o, sh.vb, sh.zJ), e = P(u0 - o, sh.vb, sh.zJ);
+      if (sh.type === 'shed') { B.pan([a, b, c, e], a, b); } else { B.pan([a, b, c, e], e, c); }
+      B.face('facade', [P(u0, vf, zf), P(u1, vf, zf), P(u1, vf, zde), P(u0, vf, zde)], s.out);
+    }
+    // Fenêtre de la lucarne.
+    var hf = zde - zf, ww = wd * 0.56, wh = Math.min(hf * 0.72, 1.2), wz = zf + (hf - wh) * 0.6, base0 = P(u0, vf, 0);
+    B.onWall('menuiseries', base0, s.dir, s.out, (wd - ww) / 2, wz, ww, wh, 0.03);
+    B.onWall('vitre', base0, s.dir, s.out, (wd - ww) / 2 + 0.06, wz + 0.06, ww - 0.12, wh - 0.12, 0.045);
+  }
+
+  // Lucarnes réparties sur leur pan, à intervalles réguliers ; rend le nombre dessiné.
+  function dormers(B, c, groups, notes) {
+    var note = function (text) { if (notes.indexOf(text) === -1) { notes.push(text); } };
+    if (!groups.length) { return 0; }
+    if (c.kind === 'flat') { note('Pas de lucarne sur un toit plat.'); return 0; }
+    var drawn = 0;
+    ['front', 'back'].forEach(function (side) {
+      var list = [];
+      groups.forEach(function (g) {
+        // Appentis : un seul pan, à l'avant.
+        if ((c.kind === 'shed' ? 'front' : g.side) !== side) { return; }
+        for (var k = 0; k < g.count; k++) { list.push(g); }
+      });
+      if (!list.length) { return; }
+      var s = roofSide(c, side), widthOf = function (g) { return g.width > 0 ? g.width : 1.2; };
+      if (c.kind === 'hip4') {
+        // 4 pans : le pan rétrécit en montant (arêtiers) ; les lucarnes restent entre les arêtiers.
+        var deep = 0;
+        list.forEach(function (g) { var sh = dormerShape(s, g, widthOf(g), function () {}); if (sh) { deep = Math.max(deep, sh.deep); } });
+        s.from = Math.max(s.from, deep + 0.4);
+        s.to = Math.min(s.to, c.L - deep - 0.4);
+      }
+      var span = s.to - s.from, fit = Math.max(0, Math.min(list.length, Math.floor(span / 0.9)));
+      if (fit < list.length) {
+        note('Pan ' + (side === 'back' ? 'arrière' : 'avant') + ' : ' + fit + ' lucarne' + (fit > 1 ? 's' : '') + ' dessinée' + (fit > 1 ? 's' : '') + ' sur ' + list.length + ' (pas assez de place).');
+      }
+      var slot = fit ? span / fit : 0;
+      for (var k = 0; k < fit; k++) {
+        var wd = Math.min(widthOf(list[k]), slot - 0.4), sh = dormerShape(s, list[k], wd, note);
+        if (!sh) { note('Lucarne trop haute pour ce toit : non dessinée.'); continue; }
+        drawDormer(B, s, sh, s.from + slot * (k + 0.5), wd);
+        drawn++;
+      }
+    });
+    return drawn;
+  }
+
   /**
    * Maison d'après ses dimensions.
    * house : kind (gable2, hip4, shed, lshape, mansard, flat), length, width, overhang, wallHeight,
    * slope, slopeUnit (deg, pct ou rise), wingLength, wingWidth, brisisSlope, brisisHeight,
-   * dormers {count, width, frontHeight, slope}, openings {front, back, left, right : [{type, w, h, count}]}, chimneys.
+   * dormers [{type, side, count, width, frontHeight, slope, slopeUnit}] (voir dormerGroups),
+   * openings {front, back, left, right : [{type, w, h, count}]}, chimneys.
    */
   function build(house) {
     var h = house || {}, kind = KINDS[h.kind] ? h.kind : 'gable2', problems = [], notes = [];
@@ -378,35 +596,10 @@
       walls.push(front, back, left, right);
     }
 
-    // Lucarnes sur le pan avant (2 pans, 4 pans, toit en L).
-    var dm = h.dormers || null, nd = dm ? Math.max(0, Math.min(6, Math.round(num(dm.count)))) : 0;
-    if (nd && (kind === 'gable2' || kind === 'hip4' || kind === 'lshape')) {
-      var wd = num(dm.width) || 1.2, hf = num(dm.frontHeight) || 1.2, dsv = num(dm.slope) || 40;
-      var ds = dm.slopeUnit === 'pct' ? Math.atan(dsv / 100) : (dm.slopeUnit === 'rise' ? Math.atan(dsv / (wd / 2)) : dsv * DEG);
-      if (!(ds > 0) || ds >= 80 * DEG) { ds = 40 * DEG; }
-      var start = kind === 'hip4' ? W / 2 + 0.3 : 0.3, end = kind === 'hip4' ? L - W / 2 - 0.3 : L - 0.3;
-      var span = end - start, yf = Math.min(0.7, W / 6);
-      wd = Math.min(wd, span / nd - 0.4);
-      if (wd > 0.4) {
-        for (var k = 0; k < nd; k++) {
-          var cx = start + span * (k + 0.5) / nd, x0 = cx - wd / 2, x1 = cx + wd / 2;
-          var zf = hw + yf * tan, zde = zf + hf, zdr = zde + wd / 2 * Math.tan(ds);
-          if (zdr > zr - 0.15) { zdr = zr - 0.15; zde = Math.min(zde, zdr - 0.1); }
-          var yb = (zde - hw) / tan, yrb = (zdr - hw) / tan, yo = yf - 0.15;
-          B.pan([[x0 - 0.1, yo, zde - 0.1 * Math.tan(ds)], [x0, yb, zde], [cx, yrb, zdr], [cx, yo, zdr]], [x0 - 0.1, yo, zde - 0.1 * Math.tan(ds)], [x0, yb, zde]);
-          B.pan([[x1 + 0.1, yo, zde - 0.1 * Math.tan(ds)], [cx, yo, zdr], [cx, yrb, zdr], [x1, yb, zde]], [x1 + 0.1, yo, zde - 0.1 * Math.tan(ds)], [x1, yb, zde]);
-          B.face('facade', [[x0, yf, zf], [x1, yf, zf], [x1, yf, zde], [cx, yf, zdr], [x0, yf, zde]], [0, -1, 0]);
-          B.face('facade', [[x0, yf, zf], [x0, yf, zde], [x0, yb, zde]], [-1, 0, 0]);
-          B.face('facade', [[x1, yf, zf], [x1, yf, zde], [x1, yb, zde]], [1, 0, 0]);
-          var ww = wd * 0.56, wh = Math.min(hf * 0.72, 1.2), wz = zf + (zde - zf - wh) * 0.6;
-          var dwall = { o: [x0, yf, 0], u: [1, 0, 0], n: [0, -1, 0] };
-          B.onWall('menuiseries', dwall.o, dwall.u, dwall.n, (wd - ww) / 2, wz, ww, wh, 0.03);
-          B.onWall('vitre', dwall.o, dwall.u, dwall.n, (wd - ww) / 2 + 0.06, wz + 0.06, ww - 0.12, wh - 0.12, 0.045);
-        }
-      }
-    } else if (nd) {
-      notes.push('Lucarnes non dessinées sur ce modèle de toit.');
-    }
+    // Lucarnes (2 pans, croupe, rampante, chien-assis), sur le pan avant ou arrière ; hors surface du toit.
+    B.counting = false;
+    var nDormers = dormers(B, { kind: kind, L: L, W: W, d: d, hw: hw, tan: tan, rb: rb, hb: hb, xw: xw }, dormerGroups(h.dormers), notes);
+    B.counting = true;
 
     // Cheminées : sur le pan arrière, près du faîtage.
     var nc = Math.max(0, Math.min(3, Math.round(num(h.chimneys))));
@@ -470,7 +663,7 @@
 
     return {
       kind: kind, label: KINDS[kind], faces: B.faces, cotes: B.cotes, bounds: bounds, footprint: footprint,
-      roofArea: round(B.roofArea, 2), ridge: round(ridge, 2), wallHeight: hw, problems: [], notes: notes
+      roofArea: round(B.roofArea, 2), ridge: round(ridge, 2), wallHeight: hw, dormers: nDormers, problems: [], notes: notes
     };
   }
 
@@ -510,5 +703,8 @@
     return { openings: n ? plan : null, chimneys: chimneys };
   }
 
-  return { build: build, openingsFrom: openingsFrom, kinds: KINDS, area: area, triangulate: triangulate, metres: metres };
+  return {
+    build: build, openingsFrom: openingsFrom, dormerGroups: dormerGroups, dormersFrom: dormersFrom, dormerTypes: DORMERS,
+    kinds: KINDS, area: area, triangulate: triangulate, metres: metres
+  };
 }));

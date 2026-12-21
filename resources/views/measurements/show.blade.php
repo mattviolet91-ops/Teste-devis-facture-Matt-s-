@@ -252,7 +252,7 @@
     @include('measurements._house3d-dialog', [
         'house' => $measurement->data['house'] ?? null,
         'openingRows' => array_values(array_filter((array) ($measurement->data['openings'] ?? []), 'is_array')),
-        'surfaceRows' => array_map(fn ($s) => ['type' => $s['type'] ?? '', 'label' => $s['label'] ?? ''], array_values(array_filter((array) ($measurement->data['surfaces'] ?? []), 'is_array'))),
+        'surfaceRows' => $measurement->surfacesFor3d(),
         'saveUrl' => route('measurements.house', $measurement),
         'colorsUrl' => $measurement->client_id ? route('photos.simulator', ['client' => $measurement->client_id, 'metre' => $measurement->id]) : null,
     ])

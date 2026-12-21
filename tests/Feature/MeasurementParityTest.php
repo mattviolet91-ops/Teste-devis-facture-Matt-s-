@@ -326,14 +326,66 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(20.0, $r['by_length']['other']);     // lignes de bris
         $this->assertSame(24.92, $r['by_length']['verge']);
 
-        // 2 lucarnes de 1,5 m × 2 m : toit, jouées et façade ajoutés.
+        // 2 lucarnes à 2 pans de 1,5 m × 2 m, façade de 1,2 m, pente 45° (le toit principal, à 31°, s'en déduit) :
+        // le toit de la lucarne va jusqu'au bout de son faîtage (3,25 m), noues (noulets) et solins des jouées.
         $r = $calc($generated[2]);
-        $this->assertSame(8.49, $r['by_surface']['roof']);
+        $this->assertSame(11.14, $r['by_surface']['roof']);
         $this->assertSame(9.53, $r['by_surface']['wall']);
-        $this->assertSame(9.32, $r['by_length']['valley']);
+        $this->assertSame(6.5, $r['by_length']['ridge']);       // 2 × 3,25
+        $this->assertSame(6.56, $r['by_length']['valley']);     // 4 noulets de 1,64
+        $this->assertSame(9.32, $r['by_length']['flashing']);   // 4 solins de jouée de 2,33
 
         $this->assertNotEmpty($generated[3]['problems'], 'Brisis plus large que la demi-maison : refusé.');
         $this->assertNotEmpty($generated[4]['problems'], 'Aile sans dimensions : refusé.');
+    }
+
+    public function test_dormer_kinds_have_their_own_roof_walls_and_lines(): void
+    {
+        $base = ['kind' => 'dormer', 'length' => '1,5', 'width' => '2', 'slopeUnit' => 'deg', 'frontHeight' => '1,2', 'count' => '2'];
+        $generated = $this->node([], [
+            $base + ['dormerType' => 'hip', 'slope' => '45'],
+            $base + ['dormerType' => 'shed', 'slope' => '20'],
+            $base + ['dormerType' => 'reverse', 'slope' => '10'],
+            $base + ['dormerType' => 'reverse', 'slope' => '35'],
+            ['dormerType' => 'gable', 'slope' => '0,75', 'slopeUnit' => 'rise'] + $base,
+        ])['templates'];
+        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths'], 'counts' => $t['counts']]);
+
+        // À croupe (capucine) : même toit qu'à 2 pans, façade droite ; faîtage plus court, 2 arêtiers, égout devant.
+        $r = $calc($generated[0]);
+        $this->assertSame(11.14, $r['by_surface']['roof']);
+        $this->assertSame(8.4, $r['by_surface']['wall']);       // jouées 4 × 1,2 + façades 2 × 1,8
+        $this->assertSame(5.0, $r['by_length']['ridge']);       // 2 × 2,5
+        $this->assertSame(5.2, $r['by_length']['hip']);         // 4 × 1,30
+        $this->assertSame(11.0, $r['by_length']['eaves']);      // 2 × 1,5 devant + 4 × 2 sur les côtés
+        $this->assertSame(6.56, $r['by_length']['valley']);
+        $this->assertSame('Croupe de lucarne', $generated[0]['surfaces'][1]['label']);
+
+        // Rampante (1 pan à 20°, dans le sens du toit) : égout devant, rives, raccord haut et solins (toit à 44°).
+        $r = $calc($generated[1]);
+        $this->assertSame(6.39, $r['by_surface']['roof']);      // 2 × 1,5 × 2 ÷ cos 20°
+        $this->assertSame(8.4, $r['by_surface']['wall']);
+        $this->assertSame(3.0, $r['by_length']['eaves']);
+        $this->assertSame(8.52, $r['by_length']['verge']);      // 4 × 2,13
+        $this->assertSame(14.12, $r['by_length']['flashing']);  // raccords 2 × 1,5 + solins 4 × 2,78
+        $this->assertSame(0.0, $r['by_length']['valley']);
+
+        // Chien-assis (1 pan à 10°, en pente inversée) : bord haut devant, noue au fond, pas d'égout.
+        $r = $calc($generated[2]);
+        $this->assertSame(6.09, $r['by_surface']['roof']);
+        $this->assertSame(3.0, $r['by_length']['ridge']);
+        $this->assertSame(3.0, $r['by_length']['valley']);
+        $this->assertSame(8.12, $r['by_length']['verge']);      // 4 × 2,03
+        $this->assertSame(8.68, $r['by_length']['flashing']);   // 4 solins de 2,17 (toit à 23°)
+        $this->assertSame(0.0, $r['by_length']['eaves']);
+        $this->assertSame('Façade de chien-assis', $generated[2]['surfaces'][2]['label']);
+
+        // Chien-assis plus pentu que ce que permettent sa façade et sa profondeur : refusé, expliqué.
+        $this->assertStringStartsWith('Chien-assis : avec cette pente', $generated[3]['problems'][0]);
+
+        // Pente donnée par la hauteur du faîtage de la lucarne (0,75 m sur sa demi-largeur) : 45°.
+        $this->assertSame('45', $generated[4]['surfaces'][0]['slope']);
+        $this->assertSame(11.14, $calc($generated[4])['by_surface']['roof']);
     }
 
     public function test_dictation_and_aerial_outline(): void

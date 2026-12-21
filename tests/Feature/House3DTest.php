@@ -17,14 +17,14 @@ class House3DTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function run3d(array $houses, array $openings = []): array
+    private function run3d(array $houses, array $openings = [], array $extra = []): array
     {
         $node = (new ExecutableFinder)->find('node');
         if (! $node) {
             $this->markTestSkipped('Node.js absent : la maison 3D ne peut pas être vérifiée ici.');
         }
         $process = new Process([$node, base_path('tests/js/house3d-cli.js')]);
-        $process->setInput(json_encode(['houses' => $houses, 'openings' => $openings]));
+        $process->setInput(json_encode(['houses' => $houses, 'openings' => $openings] + $extra));
         $process->mustRun();
 
         return json_decode($process->getOutput(), true);
@@ -104,6 +104,79 @@ class House3DTest extends TestCase
         $this->assertSame(0, $out[5]['bad']);
         $this->assertSame(0, $out[5]['cut']);
         $this->assertSame(6, $out[5]['parts']['toiture']);   // 2 pans + 2 lucarnes de 2 pans
+    }
+
+    public function test_dormers_of_every_kind_are_drawn_on_their_roof_side(): void
+    {
+        $g = fn (string $type, string $side = 'front', int $count = 1) => ['type' => $type, 'side' => $side, 'count' => $count,
+            'width' => 1.4, 'frontHeight' => 1.3, 'slope' => in_array($type, ['shed', 'reverse'], true) ? 12 : 45];
+        $plain = ['kind' => 'gable2', 'length' => 13, 'width' => 9, 'slope' => 45, 'overhang' => 0.4, 'wallHeight' => 3];
+        $out = $this->run3d([
+            $plain + ['dormers' => [$g('gable'), $g('hip'), $g('shed'), $g('reverse', 'back')]],
+            ['kind' => 'mansard', 'length' => 12, 'width' => 9, 'slope' => 30, 'brisisSlope' => 70, 'brisisHeight' => 2.6, 'wallHeight' => 3,
+                'dormers' => [$g('gable', 'front', 3), ['type' => 'hip', 'side' => 'back', 'count' => 2, 'width' => 1.2, 'frontHeight' => 2.2, 'slope' => 45]]],
+            ['kind' => 'hip4', 'length' => 12, 'width' => 9, 'slope' => 40, 'wallHeight' => 3, 'dormers' => [$g('reverse', 'front', 2), $g('gable', 'back', 2)]],
+            ['kind' => 'lshape', 'length' => 12, 'width' => 8, 'wingLength' => 5, 'wingWidth' => 5, 'slope' => 40, 'wallHeight' => 3, 'dormers' => [$g('shed', 'back', 2)]],
+            ['kind' => 'shed', 'length' => 8, 'width' => 5, 'slope' => 25, 'wallHeight' => 2.6, 'dormers' => [$g('shed', 'back', 2)]],
+            ['kind' => 'flat', 'length' => 10, 'width' => 8, 'wallHeight' => 3, 'dormers' => [$g('gable')]],
+            ['kind' => 'gable2', 'length' => 4, 'width' => 8, 'slope' => 45, 'wallHeight' => 3, 'dormers' => [$g('gable', 'front', 6)]],
+            $plain + ['dormers' => [['type' => 'shed', 'count' => 1, 'width' => 1.4, 'frontHeight' => 1.2, 'slope' => 50]]],
+            $plain,
+        ])['houses'];
+
+        foreach ($out as $i => $house) {
+            $this->assertSame([], $house['problems'], "Maison $i");
+            $this->assertSame(0, $house['bad'], "Maison $i : faces invalides");
+            $this->assertSame(0, $house['cut'], "Maison $i : découpe en triangles");
+            $this->assertTrue($house['upward'], "Maison $i : toits vers le ciel");
+        }
+        // 2 pans : les 4 sortes (2 pans, croupe, rampante, chien-assis à l'arrière) ; 2 + 2 + 3 + 1 + 1 pans de toit.
+        $this->assertSame(4, $out[0]['dormers']);
+        $this->assertSame(9, $out[0]['parts']['toiture']);
+        // Les lucarnes ne changent pas la surface du toit principal (celle du métré).
+        $this->assertSame($out[8]['roofArea'], $out[0]['roofArea']);
+        // Mansarde (dans le brisis, et jusqu'au terrasson à l'arrière), 4 pans, toit en L (à côté de l'aile), appentis (à l'avant).
+        $this->assertSame(5, $out[1]['dormers']);
+        $this->assertSame(4, $out[2]['dormers']);
+        $this->assertSame(2, $out[3]['dormers']);
+        $this->assertSame(2, $out[4]['dormers']);
+        $this->assertSame(0, $out[5]['dormers']);
+        $this->assertContains('Pas de lucarne sur un toit plat.', $out[5]['notes']);
+        // Trop de lucarnes pour la place : celles qui tiennent, et un mot.
+        $this->assertSame(3, $out[6]['dormers']);
+        $this->assertContains('Pan avant : 3 lucarnes dessinées sur 6 (pas assez de place).', $out[6]['notes']);
+        // Rampante plus pentue que le toit : dessinée moins pentue, et un mot.
+        $this->assertSame(1, $out[7]['dormers']);
+        $this->assertContains('Lucarne rampante : sa pente doit être plus faible que celle du toit ; dessinée à 27°.', $out[7]['notes']);
+    }
+
+    public function test_dormers_of_an_old_measurement_are_found_in_its_lines(): void
+    {
+        $out = $this->run3d([], [], [
+            'dormerRows' => [[
+                ['type' => 'roof', 'shape' => 'rect', 'label' => 'Pans de toiture', 'a' => '12,8', 'h' => '4,9', 'slope' => '45', 'count' => '2'],
+                ['type' => 'roof', 'shape' => 'rect', 'label' => 'Toit de lucarne', 'a' => '2', 'h' => '0,75', 'slope' => '45', 'slope_unit' => 'deg', 'count' => '4'],
+                ['type' => 'wall', 'shape' => 'triangle', 'label' => 'Jouées de lucarne', 'a' => '2', 'h' => '1,2', 'count' => '4'],
+                ['type' => 'wall', 'shape' => 'gable', 'label' => 'Façade de lucarne', 'a' => '1,5', 'h' => '1,2', 'h2' => '1,95', 'count' => '2'],
+                ['type' => 'roof', 'shape' => 'rect', 'label' => 'Toit de chien-assis', 'a' => '1,6', 'h' => '2', 'slope' => '18', 'slope_unit' => 'pct', 'count' => '1'],
+                ['type' => 'wall', 'shape' => 'triangle', 'label' => 'Jouées de chien-assis', 'a' => '2', 'h' => '1,3', 'count' => '2'],
+                ['type' => 'wall', 'shape' => 'rect', 'label' => 'Façade de chien-assis', 'a' => '1,6', 'h' => '1,3', 'count' => '1'],
+            ]],
+            'dormerGroups' => [
+                ['count' => 2, 'width' => 1.3, 'frontHeight' => 1.2, 'slope' => 45],
+                [['type' => 'shed', 'side' => 'back', 'count' => 9, 'width' => 1.5, 'depth' => 2, 'frontHeight' => 1, 'slope' => 0.5, 'slopeUnit' => 'rise'], ['type' => 'x', 'count' => 0]],
+            ],
+        ]);
+
+        $this->assertSame([
+            ['type' => 'gable', 'side' => 'front', 'count' => 2, 'width' => 1.5, 'frontHeight' => 1.2, 'slope' => 45, 'slopeUnit' => 'deg'],
+            ['type' => 'reverse', 'side' => 'front', 'count' => 1, 'width' => 1.6, 'frontHeight' => 1.3, 'slope' => 10.2, 'slopeUnit' => 'deg'],
+        ], $out['dormersFrom'][0]);
+        // Ancien format (un seul groupe) et pente en hauteur : lus en degrés, nombre borné.
+        $this->assertSame('gable', $out['dormerGroups'][0][0]['type']);
+        $this->assertSame(2, $out['dormerGroups'][0][0]['count']);
+        $this->assertSame(['shed', 'back', 6, 14], [$out['dormerGroups'][1][0]['type'], $out['dormerGroups'][1][0]['side'], $out['dormerGroups'][1][0]['count'], $out['dormerGroups'][1][0]['slope']]);
+        $this->assertSame(['gable', 1], [$out['dormerGroups'][1][1]['type'], $out['dormerGroups'][1][1]['count']]);
     }
 
     public function test_the_openings_of_the_measurement_go_on_the_walls(): void

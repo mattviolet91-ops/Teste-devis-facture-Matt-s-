@@ -792,14 +792,19 @@ class MeasurementController extends Controller
                 $house['approx'] = true;
             }
         }
+        // Lucarnes : jusqu'à 4 groupes (sorte, pan, nombre, dimensions). L'ancien format (un seul groupe) est
+        // accepté ; une liste vide est gardée (lucarnes retirées dans la 3D).
         $dormers = $value['dormers'] ?? null;
-        if (is_array($dormers) && (int) ($dormers['count'] ?? 0) > 0) {
-            $house['dormers'] = [
-                'count' => min(6, (int) $dormers['count']),
-                'width' => $n($dormers['width'] ?? 0, 10), 'depth' => $n($dormers['depth'] ?? 0, 10),
-                'frontHeight' => $n($dormers['frontHeight'] ?? 0, 6),
-                'slope' => $n($dormers['slope'] ?? 0, 400), 'slopeUnit' => $unit($dormers['slopeUnit'] ?? 'deg'),
-            ];
+        if (is_array($dormers)) {
+            $groups = array_is_list($dormers) ? $dormers : [$dormers];
+            $house['dormers'] = array_values(array_map(fn (array $g) => [
+                'type' => in_array($g['type'] ?? null, ['gable', 'hip', 'shed', 'reverse'], true) ? $g['type'] : 'gable',
+                'side' => ($g['side'] ?? null) === 'back' ? 'back' : 'front',
+                'count' => min(6, (int) $g['count']),
+                'width' => $n($g['width'] ?? 0, 10), 'depth' => $n($g['depth'] ?? 0, 20),
+                'frontHeight' => $n($g['frontHeight'] ?? 0, 6),
+                'slope' => $n($g['slope'] ?? 0, 400), 'slopeUnit' => $unit($g['slopeUnit'] ?? 'deg'),
+            ], array_slice(array_filter($groups, fn ($g) => is_array($g) && (int) ($g['count'] ?? 0) > 0), 0, 4)));
         }
 
         return $house ?: null;

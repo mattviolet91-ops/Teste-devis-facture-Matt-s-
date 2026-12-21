@@ -12,7 +12,7 @@
         <label class="check"><input type="radio" name="tpl_kind" value="lshape"> <span><strong>Toit en L</strong><br><span class="small muted">Corps principal à 2 pans et une aile, avec deux noues.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="mansard"> <span><strong>Mansarde</strong><br><span class="small muted">Brisis raide en bas, terrasson en haut, de chaque côté.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="shed"> <span><strong>Appentis ou auvent (1 pan)</strong><br><span class="small muted">Un seul pan, appuyé contre un mur (le mur haut n'est pas compté).</span></span></label>
-        <label class="check"><input type="radio" name="tpl_kind" value="dormer"> <span><strong>Lucarne ou chien-assis (ajoutée)</strong><br><span class="small muted">Toit, jouées et façade de lucarne, ajoutés aux surfaces déjà saisies.</span></span></label>
+        <label class="check"><input type="radio" name="tpl_kind" value="dormer"> <span><strong>Lucarne ou chien-assis (ajoutée)</strong><br><span class="small muted">À 2 pans, à croupe, rampante ou chien-assis : toit, jouées, façade, noues et solins, ajoutés aux surfaces déjà saisies.</span></span></label>
     </fieldset>
     <div class="line-grid">
         <div class="field"><label for="tpl-length" data-tpl-label-length>Longueur de la maison (m)</label><input id="tpl-length" type="text" inputmode="decimal" data-tpl="length" placeholder="ex. 12"></div>
@@ -30,12 +30,26 @@
         </div>
         <div class="field" data-tpl-only="mansard"><label for="tpl-brisis-slope">Pente du brisis (°)</label><input id="tpl-brisis-slope" type="text" inputmode="decimal" data-tpl="brisisSlope" placeholder="ex. 70"></div>
         <div class="field" data-tpl-only="mansard"><label for="tpl-brisis-height">Hauteur du brisis (m)</label><input id="tpl-brisis-height" type="text" inputmode="decimal" data-tpl="brisisHeight" placeholder="ex. 2,5"></div>
+        <div class="field" data-tpl-only="dormer"><label for="tpl-dormer-type">Sorte de lucarne</label>
+            <select id="tpl-dormer-type" data-tpl="dormerType">
+                <option value="gable">À 2 pans (jacobine)</option>
+                <option value="hip">À croupe (capucine)</option>
+                <option value="shed">Rampante (1 pan, dans le sens du toit)</option>
+                <option value="reverse">Chien-assis (1 pan, pente inversée)</option>
+            </select>
+        </div>
+        <div class="field" data-tpl-only="dormer"><label for="tpl-dormer-side">Sur le pan (pour la 3D)</label>
+            <select id="tpl-dormer-side" data-tpl="dormerSide">
+                <option value="front">Avant</option>
+                <option value="back">Arrière</option>
+            </select>
+        </div>
         <div class="field" data-tpl-only="dormer"><label for="tpl-front-height">Hauteur de la façade de lucarne (m)</label><input id="tpl-front-height" type="text" inputmode="decimal" data-tpl="frontHeight" placeholder="ex. 1,2"></div>
         <div class="field" data-tpl-only="dormer"><label for="tpl-count">Nombre de lucarnes identiques</label><input id="tpl-count" type="text" inputmode="numeric" data-tpl="count" value="1"></div>
         <div class="field" data-tpl-hide="dormer"><label for="tpl-overhang">Débord de toit (m)</label><input id="tpl-overhang" type="text" inputmode="decimal" data-tpl="overhang" placeholder="ex. 0,30"></div>
         <div class="field" data-tpl-hide="dormer"><label for="tpl-wall">Hauteur des murs (m, facultatif)</label><input id="tpl-wall" type="text" inputmode="decimal" data-tpl="wall" placeholder="pour façades et pignons"></div>
     </div>
-    <p class="small muted" data-tpl-only="dormer">La partie du toit principal sous la lucarne n'est pas retirée : ajoutez-la en ouverture si besoin.</p>
+    <p class="small muted" data-tpl-only="dormer">Hauteur de la façade : du toit à l'égout de la lucarne (ou au bord de son toit). Profondeur : au sol, de la façade de la lucarne jusqu'où son toit rejoint le toit. Noues, solins des jouées et raccords sont comptés. La partie du toit principal sous la lucarne n'est pas retirée : ajoutez-la en ouverture si besoin.</p>
     <label class="check small" style="margin:.5rem 0"><input type="checkbox" data-tpl="replace" checked> <span>Remplacer les surfaces, ouvertures et longueurs déjà saisies</span></label>
     <p class="alert alert-error small" data-tpl-problems role="alert" hidden></p>
     <p class="small" data-tpl-preview aria-live="polite"></p>

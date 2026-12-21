@@ -1,5 +1,5 @@
-// Maison 3D par house3d-core.js : lit { houses: [...], openings: [...] } en JSON sur l'entrée standard et
-// écrit pour chaque maison un résumé vérifiable (surfaces, faces par partie, découpe en triangles).
+// Maison 3D par house3d-core.js : lit { houses, openings, dormerRows, dormerGroups } en JSON sur l'entrée standard et
+// écrit pour chaque maison un résumé vérifiable (surfaces, faces par partie, découpe en triangles, lucarnes).
 // Utilisé par tests/Feature/House3DTest.php.
 'use strict';
 const path = require('path');
@@ -15,7 +15,7 @@ let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => { input += chunk; });
 process.stdin.on('end', () => {
-  const { houses, openings } = JSON.parse(input);
+  const { houses, openings, dormerRows, dormerGroups } = JSON.parse(input);
   const out = {
     houses: (houses || []).map((h) => {
       const r = Core.build(h);
@@ -33,11 +33,13 @@ process.stdin.on('end', () => {
       // Les pans de toiture regardent vers le ciel, les murs vers l'extérieur.
       const upward = r.faces.filter((f) => f.part === 'toiture').every((f) => f.normal[2] > 0);
       return {
-        kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes,
+        kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes, dormers: r.dormers || 0,
         parts, faces: r.faces.length, bad, cut, upward, cotes: r.cotes.map((c) => c.text), bounds: r.bounds || null,
       };
     }),
     openings: (openings || []).map((rows) => Core.openingsFrom(rows)),
+    dormersFrom: (dormerRows || []).map((rows) => Core.dormersFrom(rows)),
+    dormerGroups: (dormerGroups || []).map((list) => Core.dormerGroups(list)),
   };
   process.stdout.write(JSON.stringify(out));
 });

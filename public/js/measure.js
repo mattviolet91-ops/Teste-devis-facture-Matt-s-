@@ -787,9 +787,20 @@
     var params = function () {
       var p = { kind: kindOf(), slopeUnit: tpl('slope_unit').value, wallHeight: tpl('wall').value };
       ['length', 'width', 'wingLength', 'wingWidth', 'slope', 'overhang', 'brisisSlope', 'brisisHeight', 'frontHeight', 'count'].forEach(function (k) { p[k] = tpl(k).value; });
-      if (p.kind === 'dormer') { p.overhang = ''; p.wallHeight = ''; }
+      if (p.kind === 'dormer') {
+        p.overhang = ''; p.wallHeight = '';
+        p.dormerType = tpl('dormerType') ? tpl('dormerType').value : 'gable';
+        p.dormerSide = tpl('dormerSide') ? tpl('dormerSide').value : 'front';
+      }
       return p;
     };
+    // Lucarne : la pente demandée dépend de sa sorte.
+    var DORMER_SLOPES = {
+      gable: 'Pente du toit de la lucarne', hip: 'Pente du toit de la lucarne',
+      shed: 'Pente du toit de la lucarne (plus faible que le toit)', reverse: 'Pente du toit du chien-assis (vers l\'arrière)'
+    };
+    var riseOption = tpl('slope_unit').querySelector('option[value="rise"]');
+    var riseText = riseOption ? riseOption.textContent : '';
     var LABELS = {
       gable2: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
       hip4: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
@@ -803,7 +814,12 @@
       var text = LABELS[kind] || LABELS.gable2;
       dialog.querySelector('[data-tpl-label-length]').textContent = text[0];
       dialog.querySelector('[data-tpl-label-width]').textContent = text[1];
-      dialog.querySelector('[data-tpl-label-slope]').textContent = text[2];
+      var dormerType = tpl('dormerType') ? tpl('dormerType').value : 'gable';
+      dialog.querySelector('[data-tpl-label-slope]').textContent = kind === 'dormer' ? (DORMER_SLOPES[dormerType] || text[2]) : text[2];
+      if (riseOption) {
+        riseOption.textContent = kind !== 'dormer' ? riseText
+          : (dormerType === 'shed' || dormerType === 'reverse' ? 'hauteur entre le haut et le bas de son toit (m)' : 'hauteur de son faîtage au-dessus de ses égouts (m)');
+      }
       dialog.querySelectorAll('[data-tpl-only]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-only').split(' ').indexOf(kind) !== -1); });
       dialog.querySelectorAll('[data-tpl-hide]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-hide').split(' ').indexOf(kind) === -1); });
     };
@@ -813,7 +829,7 @@
       if (res.problems.length) { preview.textContent = ''; return res; }
       var calc = Core.calculate({ surfaces: res.surfaces, lengths: res.lengths, counts: res.counts }, config);
       var bits = ['Toiture ≈ ' + Core.format(calc.by_surface.roof) + ' m²'];
-      ['ridge', 'eaves', 'verge', 'hip', 'valley'].forEach(function (t) { if (calc.by_length[t] > 0) { bits.push(config.lengthTypes[t].toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); } });
+      ['ridge', 'eaves', 'verge', 'hip', 'valley', 'flashing'].forEach(function (t) { if (calc.by_length[t] > 0) { bits.push(config.lengthTypes[t].toLowerCase() + ' ' + Core.format(calc.by_length[t]) + ' ml'); } });
       if (calc.by_surface.wall > 0) { bits.push('murs ' + Core.format(calc.by_surface.wall) + ' m²'); }
       if (calc.by_surface.gable > 0) { bits.push('pignons ' + Core.format(calc.by_surface.gable) + ' m²'); }
       preview.textContent = bits.join(' · ');
@@ -864,14 +880,31 @@
     var n = function (v) { return Core.number(v); };
     var house = currentHouse();
     if (p.kind === 'dormer') {
+      // Chaque modèle de lucarne ajoute un groupe (4 au plus) ; la pente est gardée en degrés ou en %.
       house = house || {};
-      house.dormers = { count: Math.max(1, Math.round(n(p.count) || 1)), width: n(p.length), depth: n(p.width), frontHeight: n(p.frontHeight), slope: n(p.slope), slopeUnit: p.slopeUnit || 'deg' };
+      var type = ['gable', 'hip', 'shed', 'reverse'].indexOf(p.dormerType) !== -1 ? p.dormerType : 'gable';
+      var width = n(p.length), depth = n(p.width), slope = n(p.slope), unit = p.slopeUnit || 'deg';
+      if (unit === 'rise') {
+        var run = type === 'shed' || type === 'reverse' ? depth : width / 2;
+        slope = run > 0 ? Math.round(Math.atan(slope / run) * 1800 / Math.PI) / 10 : 0;
+        unit = 'deg';
+      }
+      var group = {
+        type: type, side: p.dormerSide === 'back' ? 'back' : 'front', count: Math.max(1, Math.min(6, Math.round(n(p.count) || 1))),
+        width: width, depth: depth, frontHeight: n(p.frontHeight), slope: slope, slopeUnit: unit
+      };
+      var groups = Array.isArray(house.dormers) ? house.dormers.slice() : (house.dormers ? [house.dormers] : []);
+      if (!groups.some(function (g) { return JSON.stringify(g) === JSON.stringify(group); })) { groups.push(group); }
+      house.dormers = groups.slice(-4);
     } else if (replace || !house || !house.kind) {
+      // Lucarnes saisies avant le toit (sans remplacer les lignes) : gardées.
+      var kept = !replace && house && house.dormers ? house.dormers : null;
       house = {
         kind: p.kind, length: n(p.length), width: n(p.width), overhang: n(p.overhang), wallHeight: n(p.wallHeight),
         slope: n(p.slope), slopeUnit: p.slopeUnit || 'deg', wingLength: n(p.wingLength), wingWidth: n(p.wingWidth),
         brisisSlope: n(p.brisisSlope), brisisHeight: n(p.brisisHeight), source: p.source || 'modele'
       };
+      if (kept) { house.dormers = kept; }
       if (p.approx) { house.approx = true; }
     } else {
       return;

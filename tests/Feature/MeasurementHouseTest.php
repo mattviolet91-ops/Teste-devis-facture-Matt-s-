@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\MeasurementController;
 use App\Models\Client;
 use App\Models\Measurement;
 use App\Models\User;
@@ -36,7 +37,7 @@ class MeasurementHouseTest extends TestCase
         $this->assertSame('gable2', $kept['kind']);
         $this->assertSame(11.5, $kept['length']);
         $this->assertEquals(0, $kept['width'], 'Les nombres arrivent du téléphone déjà convertis : une virgule n\'est pas un nombre.');
-        $this->assertSame(2, $kept['dormers']['count']);
+        $this->assertSame(['type' => 'gable', 'side' => 'front', 'count' => 2], array_intersect_key($kept['dormers'][0], array_flip(['type', 'side', 'count'])));
         $this->assertArrayNotHasKey('evil', $kept);
 
         // La page du métré : « Voir en 3D », la maison, les scripts, et « Mettre en couleurs » vers la simulation.
@@ -53,6 +54,23 @@ class MeasurementHouseTest extends TestCase
         $this->assertSame('gable2', $m->fresh()->data['house']['kind']);
         $this->put(route('measurements.update', $m), $this->form(['house' => 'null']))->assertSessionHasNoErrors();
         $this->assertNull($m->fresh()->data['house']);
+    }
+
+    public function test_dormer_groups_are_cleaned_and_an_empty_list_is_kept(): void
+    {
+        $kept = MeasurementController::house(['kind' => 'gable2', 'length' => 12, 'width' => 9, 'slope' => 45, 'dormers' => [
+            ['type' => 'reverse', 'side' => 'back', 'count' => 9, 'width' => 1.5, 'frontHeight' => 1.2, 'slope' => 12],
+            ['type' => '<b>', 'side' => 'toit', 'count' => 1, 'width' => 99],
+            ['type' => 'hip', 'count' => 0],
+            ['type' => 'shed', 'count' => 2], ['type' => 'gable', 'count' => 1], ['type' => 'gable', 'count' => 3],
+        ]]);
+        $this->assertSame(['type' => 'reverse', 'side' => 'back', 'count' => 6, 'width' => 1.5, 'depth' => 0.0, 'frontHeight' => 1.2, 'slope' => 12.0, 'slopeUnit' => 'deg'], $kept['dormers'][0]);
+        $this->assertSame(['gable', 'front', 10.0], [$kept['dormers'][1]['type'], $kept['dormers'][1]['side'], $kept['dormers'][1]['width']]);
+        $this->assertCount(4, $kept['dormers'], 'Sans les groupes vides, 4 au plus.');
+        // Lucarnes retirées dans la 3D : la liste vide est gardée (les lignes d'un ancien métré ne reviennent pas).
+        $this->assertSame([], MeasurementController::house(['kind' => 'gable2', 'dormers' => []])['dormers']);
+        // Ancien format (un seul groupe).
+        $this->assertSame(2, MeasurementController::house(['kind' => 'gable2', 'dormers' => ['count' => 2, 'width' => 1.3]])['dormers'][0]['count']);
     }
 
     public function test_dimensions_given_in_the_3d_view_are_kept_without_touching_the_lines(): void

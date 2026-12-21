@@ -17,6 +17,7 @@
   var dims = dialog.querySelector('[data-h3d-dims]');
   var problemsBox = dialog.querySelector('[data-h3d-problems]');
   var cotes = dialog.querySelector('[data-h3d-cotes]');
+  var dormerUI = window.House3D.dormerFields(dialog.querySelector('[data-h3d-dormers]'));
   var viewer = null, saved = null;
 
   function parse(text) { try { return JSON.parse(text || 'null'); } catch (e) { return null; } }
@@ -45,6 +46,11 @@
     return list;
   }
 
+  function surfaceRows() { return form ? rowsOf('surfaces') : parse(dialog.getAttribute('data-surfaces')); }
+
+  // Lucarnes de la maison ; un ancien métré (maison sans lucarnes gardées) : celles de ses lignes « Façade de lucarne ».
+  function dormersOf(h) { return h && h.dormers !== undefined ? h.dormers : Core3.dormersFrom(surfaceRows()); }
+
   function toggleFields() {
     var kind = field('kind').value;
     dialog.querySelectorAll('[data-h3d-only]').forEach(function (f) { f.hidden = f.getAttribute('data-h3d-only').split(' ').indexOf(kind) === -1; });
@@ -58,14 +64,14 @@
       field(k).value = h[k] ? fr(h[k]) : '';
     });
     field('slopeUnit').value = h.slopeUnit || 'deg';
+    dormerUI.fill(dormersOf(h));
     toggleFields();
   }
 
   function read() {
     var h = { kind: field('kind').value, slopeUnit: field('slopeUnit').value, source: 'saisie' };
     ['length', 'width', 'wallHeight', 'slope', 'overhang', 'wingLength', 'wingWidth', 'brisisSlope', 'brisisHeight'].forEach(function (k) { h[k] = number(field(k).value); });
-    var before = house();
-    if (before && before.dormers) { h.dormers = before.dormers; }
+    h.dormers = dormerUI.read();
     return h;
   }
 
@@ -89,12 +95,12 @@
       viewer = window.House3D.create(canvas, { overlay: overlay, onError: say });
       if (!viewer) { return; }
     }
-    var op = Core3.openingsFrom(form ? rowsOf('openings') : parse(dialog.getAttribute('data-openings')),
-      form ? rowsOf('surfaces') : parse(dialog.getAttribute('data-surfaces')));
+    var op = Core3.openingsFrom(form ? rowsOf('openings') : parse(dialog.getAttribute('data-openings')), surfaceRows());
     var params = {};
     Object.keys(h).forEach(function (k) { params[k] = h[k]; });
     params.openings = op.openings;
     params.chimneys = op.chimneys;
+    params.dormers = dormersOf(h);
     var res = viewer.setHouse(params);
     if (res.problems.length) {
       problemsBox.textContent = res.problems.join(' ');
@@ -105,7 +111,8 @@
     }
     say('');
     viewer.setCotes(cotes.checked);
-    info.textContent = res.label + ' · toiture ≈ ' + fr(res.roofArea) + ' m² · faîtage à ' + Core3.metres(res.ridge);
+    info.textContent = res.label + ' · toiture ≈ ' + fr(res.roofArea) + ' m² · faîtage à ' + Core3.metres(res.ridge)
+      + (res.dormers ? ' · ' + res.dormers + ' lucarne' + (res.dormers > 1 ? 's' : '') : '');
     var list = res.notes.slice();
     if (h.approx) { list.unshift('Toit à plusieurs pans : montré avec le modèle le plus proche.'); }
     notes.textContent = list.join(' ');

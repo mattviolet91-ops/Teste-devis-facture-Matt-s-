@@ -2,6 +2,7 @@
 // avec le motif des tuiles, une ombre douce au sol et les cotes. Tourner : un doigt ; zoomer : deux
 // doigts ou la molette ; double toucher : vue de départ. Tout se passe dans le téléphone.
 // window.House3D.create(canvas, { onError }) → { setHouse, setColor, colors, setCotes, snapshot, reset, resize }.
+// window.House3D.dormerFields(bloc) → { fill, read } : les lucarnes de « Dimensions de la maison ».
 (function () {
   'use strict';
 
@@ -355,5 +356,65 @@
     };
   }
 
-  window.House3D = { create: create, defaults: DEFAULTS };
+  // Lucarnes de « Dimensions de la maison » (métré et simulation) : jusqu'à 4 groupes ajoutés, réglés ou retirés.
+  // box : le bloc [data-h3d-dormers] ; fill(groupes) les affiche, read() les rend (pente en degrés).
+  var DORMER_SLOPES = { gable: 40, hip: 40, shed: 15, reverse: 10 };
+  function dormerFields(box) {
+    var list = box ? box.querySelector('[data-h3d-dormer-list]') : null;
+    var tpl = box ? box.querySelector('[data-h3d-dormer-template]') : null;
+    if (!list || !tpl || !tpl.content) { return { fill: function () {}, read: function () { return []; } }; }
+    var add = box.querySelector('[data-h3d-dormer-add]'), none = box.querySelector('[data-h3d-dormer-none]'), seq = 0;
+    var fr = function (x) { return x ? String(Math.round(x * 100) / 100).replace('.', ',') : ''; };
+    var number = function (v) { var x = parseFloat(String(v || '').replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? x : 0; };
+    function sync() {
+      if (add) { add.hidden = list.children.length >= 4; }
+      if (none) { none.hidden = list.children.length > 0; }
+    }
+    function row(g) {
+      var node = tpl.content.firstElementChild.cloneNode(true);
+      seq++;
+      node.querySelectorAll('[data-h3d-dormer-field]').forEach(function (el) {
+        var key = el.getAttribute('data-h3d-dormer-field'), label = el.parentNode.querySelector('label'), v = g[key];
+        el.id = 'h3d-dormer-' + seq + '-' + key;
+        if (label) { label.htmlFor = el.id; }
+        el.value = el.tagName === 'SELECT' ? (v || el.options[0].value) : (typeof v === 'number' ? fr(v) : String(v || ''));
+      });
+      // Autre sorte : sa pente courante, si la pente n'a pas été changée à la main.
+      var type = node.querySelector('[data-h3d-dormer-field="type"]'), slope = node.querySelector('[data-h3d-dormer-field="slope"]');
+      var was = type.value;
+      type.addEventListener('change', function () {
+        if (number(slope.value) === DORMER_SLOPES[was]) { slope.value = fr(DORMER_SLOPES[type.value]); }
+        was = type.value;
+      });
+      node.querySelector('[data-h3d-dormer-remove]').addEventListener('click', function () { node.remove(); sync(); });
+      list.appendChild(node);
+      sync();
+      return node;
+    }
+    if (add) {
+      add.addEventListener('click', function () {
+        row({ type: 'gable', side: 'front', count: 1, width: 1.2, frontHeight: 1.2, slope: 40 }).querySelector('select').focus();
+      });
+    }
+    return {
+      fill: function (groups) {
+        list.textContent = '';
+        Core.dormerGroups(groups).forEach(function (g) { row(g); });
+        sync();
+      },
+      read: function () {
+        return Array.prototype.map.call(list.children, function (node) {
+          var g = { slopeUnit: 'deg' };
+          node.querySelectorAll('[data-h3d-dormer-field]').forEach(function (el) {
+            var key = el.getAttribute('data-h3d-dormer-field');
+            g[key] = el.tagName === 'SELECT' ? el.value : number(el.value);
+          });
+          g.count = Math.max(1, Math.min(6, Math.round(g.count) || 1));
+          return g;
+        });
+      }
+    };
+  }
+
+  window.House3D = { create: create, defaults: DEFAULTS, dormerFields: dormerFields };
 }());

@@ -45,6 +45,19 @@ class Measurement extends Model
         return $this->morphToMany(Photo::class, 'document', 'document_photo')->withPivot('position')->orderByPivot('position');
     }
 
+    /**
+     * Lignes « Surfaces » utiles à la maison 3D : le mur d'où une ouverture est déduite, et les lucarnes
+     * d'un métré fait avec le modèle de toiture (largeur, hauteur, pente, nombre).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function surfacesFor3d(): array
+    {
+        $keys = array_flip(['type', 'label', 'shape', 'a', 'h', 'h2', 'slope', 'slope_unit', 'count']);
+
+        return array_map(fn (array $s) => array_intersect_key($s, $keys), array_values(array_filter((array) ($this->data['surfaces'] ?? []), 'is_array')));
+    }
+
     public function photosEditable(): bool
     {
         return true;
