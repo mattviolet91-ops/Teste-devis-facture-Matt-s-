@@ -124,6 +124,9 @@ class MeasurementAutoTest extends TestCase
                 ['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3],
                 ['kind' => 'flat', 'L' => 4, 'W' => 6, 'wall' => 6.5, 'cx' => 7.2],
             ]],
+            // 2 pans peu pentus (25°) avec une haute cheminée (8,50 m).
+            ['name' => 'gable2-chimney', 'polygon' => self::rect(12, 9), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 25, 'overhang' => 0.4, 'wall' => 3,
+                'chimneys' => [['x' => -2, 'y' => 0, 'w' => 2, 'd' => 1.5, 'top' => 8.5]]]]],
             ['name' => 'halfhip-two', 'polygon' => self::rect(12, 8, 20), 'choice' => ['panCompass' => ['sud', 'est']], 'roofs' => [['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20]]],
             ['name' => 'plain-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15, 'coyau' => ['run' => 0.8, 'rise' => 0.25]]]],
             // Pans choisis : un des 2 pans, un long pan et une croupe, 2 pans de la maison en L.
@@ -322,6 +325,16 @@ class MeasurementAutoTest extends TestCase
         $long = $this->roof('hip4-long');
         $this->assertSame('gable2', $long['kind']);
         $this->assertStringContainsString('Forme à vérifier : aucun bout du toit ne monte en pignon : c\'est peut-être un toit à 4 pans (croupes).', implode(' ', $long['warnings']));
+    }
+
+    public function test_a_tall_chimney_does_not_hide_the_gables(): void
+    {
+        // La cheminée fait paraître le toit plus haut : chaque pignon, mur par mur, semblait trop bas pour en être un
+        // (avant : « aucun bout du toit ne monte en pignon : c'est peut-être un toit à 4 pans »). Sur tout le côté, il
+        // monte comme un vrai pignon de cette largeur et de cette pente : pas de message.
+        $r = $this->roof('gable2-chimney');
+        $this->assertSame('gable2', $r['kind']);
+        $this->assertSame([], array_values(array_filter($r['warnings'], fn ($w) => str_contains($w, 'Forme à vérifier'))));
     }
 
     public function test_a_tree_against_an_end_wall_is_not_taken_for_a_gable(): void

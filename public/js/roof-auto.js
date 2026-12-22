@@ -613,9 +613,10 @@
       });
     }
 
-    edges.forEach(function (e) {
+    var zsByEdge = [];
+    edges.forEach(function (e, i) {
       // Pignon : le toit monte le long de ce mur (surface au-dessus de l'égout, mesurée à 40 cm du mur).
-      var zsEdge = e.profile.map(function (p) { return p.z; }).filter(function (z) { return !isNaN(z); });
+      var zsEdge = zsByEdge[i] = e.profile.map(function (p) { return p.z; }).filter(function (z) { return !isNaN(z); });
       if (kind !== 'flat' && zsEdge.length >= 3) {
         var base = quantile(zsEdge, 0.1), span = quantile(zsEdge, 0.9) - base;
         if (span > 0.8 && span > 0.45 * (high - low)) {
@@ -687,18 +688,24 @@
     // rien ; quelque chose de haut contre le mur (bâtiment voisin, arbre) peut faire croire à un pignon, pas à une croupe.
     if (kind === 'gable2' || kind === 'hip3' || kind === 'hip4') {
       // Chaque bout (les murs en travers du faîtage, d'un côté puis de l'autre) monte s'il monte sur la moitié de sa
-      // longueur ; un bout qui ne monte qu'à cause des murs où quelque chose de haut touche ne dit rien.
+      // longueur ; un bout qui ne monte qu'à cause des murs où quelque chose de haut touche ne dit rien, ni un bout plat
+      // mur par mur qui monte pourtant, sur tout le côté, au moins de moitié comme un vrai pignon (demi-largeur de la
+      // maison × pente) : mur coupé par une encoche, annexe, toit à plusieurs niveaux.
+      var across = outer.map(function (p) { return p[0] * axis[0] + p[1] * axis[1]; });
+      var gableRise = (Math.max.apply(null, across) - Math.min.apply(null, across)) / 2 * tan;
       var alongA = [-axis[1], axis[0]], bySide = {};
-      edges.forEach(function (e) {
+      edges.forEach(function (e, i) {
         if (e.counted < 1 || Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.9) { return; }
         var key = e.out[0] * alongA[0] + e.out[1] * alongA[1] >= 0 ? 'plus' : 'minus';
-        var side = bySide[key] = bySide[key] || { len: 0, up: 0, lenSure: 0, upSure: 0 }, up = e.gableArea > 0;
+        var side = bySide[key] = bySide[key] || { len: 0, up: 0, lenSure: 0, upSure: 0, zs: [] }, up = e.gableArea > 0;
         side.len += e.counted;
         if (up) { side.up += e.counted; }
         if (!(e.attached && up)) { side.lenSure += e.counted; if (up) { side.upSure += e.counted; } }
+        side.zs = side.zs.concat(zsByEdge[i]);
       });
       var ends = Object.keys(bySide).map(function (k) { return bySide[k]; }).filter(function (sd) {
-        return sd.up < sd.len * 0.5 || (sd.lenSure > 0 && sd.upSure >= sd.lenSure * 0.5);
+        if (sd.up < sd.len * 0.5) { return !(sd.zs.length >= 3 && quantile(sd.zs, 0.9) - quantile(sd.zs, 0.1) >= 0.5 * gableRise); }
+        return sd.lenSure > 0 && sd.upSure >= sd.lenSure * 0.5;
       });
       var rising = ends.filter(function (sd) { return sd.up >= sd.len * 0.5; }).length, flatEnds = ends.length - rising;
       // Un seul bout lisible (l'autre mitoyen ou caché) : une croupe vue, ou un pignon vu, fait penser à 3 pans.
