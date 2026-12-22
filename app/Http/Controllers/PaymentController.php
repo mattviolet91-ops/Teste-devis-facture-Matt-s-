@@ -37,7 +37,7 @@ class PaymentController extends Controller
             ->when($data['mode'] ?? null, fn ($q, $mode) => $q->where('method', $mode));
 
         return view('payments.index', [
-            'payments' => (clone $query)->with(['invoice', 'client'])->latest('paid_at')->latest('id')->paginate(50)->withQueryString(),
+            'payments' => (clone $query)->with(['invoice.quote.client', 'client'])->latest('paid_at')->latest('id')->paginate(50)->withQueryString(),
             'total' => (int) (clone $query)->sum('amount'),
             'byMethod' => (clone $query)->selectRaw('method, SUM(amount) as total, COUNT(*) as count')->groupBy('method')->get(),
             'from' => $from,
@@ -47,10 +47,11 @@ class PaymentController extends Controller
                 ? $mypos->freeLinkUrl().($mypos->isTest() ? '?essai=1' : '') : null,
             // Montants libres encaissés sans facture, avec les factures du client qui peuvent les recevoir.
             'unallocated' => ($unallocated = Payment::query()->unallocated()->whereHas('client')->with('client')->latest('paid_at')->latest('id')->get()),
-            'attachableInvoices' => Invoice::query()->invoices()->whereIn('status', Invoice::OPEN)->whereNotNull('number')
+            'attachableInvoices' => Invoice::query()->invoices()->whereIn('status', Invoice::OPEN)->whereNotNull('number')->with('quote.client')
                 ->whereIn('client_id', $unallocated->pluck('client_id')->unique())->latest('id')->get()->groupBy('client_id'),
             'pendingRequests' => PaymentRequest::query()->where('status', 'pending')->whereHas('client')->with('client')->latest('id')->limit(20)->get(),
-            'openInvoices' => Invoice::query()->invoices()->whereIn('status', Invoice::OPEN)->with('client')->orderBy('due_date')->get(),
+            // (Le statut « en retard » regarde le devis : chargé en une fois, pas facture par facture.)
+            'openInvoices' => Invoice::query()->invoices()->whereIn('status', Invoice::OPEN)->with(['client', 'quote.client'])->orderBy('due_date')->get(),
         ]);
     }
 

@@ -61,7 +61,7 @@ class InvoiceController extends Controller
 
         $invoices = Invoice::query()
             ->visibleTo($request->user())
-            ->with(['client', 'creator'])
+            ->with(['client', 'creator', 'quote.client'])
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->search($q))
             ->when($filters['status'], fn ($query, $status) => match ($status) {
                 'draft' => $query->where('status', 'draft'),
