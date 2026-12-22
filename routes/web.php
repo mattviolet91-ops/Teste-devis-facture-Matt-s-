@@ -205,6 +205,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/pdf/mettre-a-jour', [PdfController::class, 'refreshInvoice'])->middleware('throttle:20,1')->name('pdf.refresh');
     });
 
+    Route::get('/prestations/depuis-mes-devis', [CatalogController::class, 'harvest'])->name('catalog.harvest');
+    Route::post('/prestations/depuis-mes-devis', [CatalogController::class, 'harvestStore'])->middleware('throttle:10,1')->name('catalog.harvest.store');
     Route::resource('prestations', CatalogController::class)
         ->except('show')
         ->parameters(['prestations' => 'item'])

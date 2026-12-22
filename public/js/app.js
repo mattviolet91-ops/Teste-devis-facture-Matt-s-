@@ -14,6 +14,27 @@
     });
   });
 
+  // Listes à cocher (« Tout cocher », « Tout décocher ») : data-check-all / data-check-none = sélecteur de la liste ;
+  // [data-check-count] dans la liste affiche le nombre de cases cochées.
+  document.querySelectorAll('[data-check-all], [data-check-none]').forEach(function (button) {
+    var scope = document.querySelector(button.getAttribute('data-check-all') || button.getAttribute('data-check-none'));
+    if (!scope) { return; }
+    var count = function () {
+      var n = scope.querySelectorAll('input[type="checkbox"]:checked').length;
+      scope.querySelectorAll('[data-check-count]').forEach(function (el) { el.textContent = String(n); });
+    };
+    button.addEventListener('click', function () {
+      var on = button.hasAttribute('data-check-all');
+      scope.querySelectorAll('input[type="checkbox"]').forEach(function (box) { box.checked = on; });
+      count();
+    });
+    if (!scope.dataset.checkCounted) {
+      scope.dataset.checkCounted = '1';
+      scope.addEventListener('change', count);
+      count();
+    }
+  });
+
   // Options d'affichage de ce téléphone (menu Plus) : grands boutons.
   document.querySelectorAll('[data-pref-toggle]').forEach(function (button) {
     var name = button.getAttribute('data-pref-toggle');

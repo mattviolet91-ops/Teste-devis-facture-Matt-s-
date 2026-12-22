@@ -9,7 +9,12 @@
             <h1>Bibliothèque de prestations</h1>
             <p>Reprises dans l'éditeur de devis en un clic. Les devis existants ne changent pas si vous modifiez une prestation.</p>
         </div>
-        @if ($canEdit)<a class="btn" href="{{ route('catalog.create') }}"><x-icon name="plus" /> Nouvelle prestation</a>@endif
+        @if ($canEdit)
+            <div class="btn-row">
+                <a class="btn" href="{{ route('catalog.create') }}"><x-icon name="plus" /> Nouvelle prestation</a>
+                @if (auth()->user()->canOpen('catalog.harvest'))<a class="btn btn-secondary" href="{{ route('catalog.harvest') }}"><x-icon name="magic-wand" /> Ajouter depuis mes devis</a>@endif
+            </div>
+        @endif
     </div>
 
     <form method="GET" action="{{ route('catalog.index') }}" class="card filters">

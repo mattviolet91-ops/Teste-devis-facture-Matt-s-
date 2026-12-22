@@ -7,6 +7,7 @@ use App\Models\CatalogItem;
 use App\Models\Unit;
 use App\Models\VatRate;
 use App\Services\ActivityLogger;
+use App\Services\CatalogHarvest;
 use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -68,6 +69,53 @@ class CatalogController extends Controller
         ActivityLogger::log('catalog.deleted', "Prestation supprimée : {$item->name}");
 
         return redirect()->route('catalog.index')->with('status', 'Prestation supprimée.');
+    }
+
+    /** Prestations trouvées dans vos devis (application et anciens devis Wix) et absentes de la bibliothèque. */
+    public function harvest(CatalogHarvest $harvest): View
+    {
+        return view('catalog.harvest', $harvest->suggestions() + [
+            'categories' => CatalogCategory::query()->ordered()->pluck('name', 'id'),
+            'units' => Unit::query()->ordered()->pluck('label', 'code'),
+        ]);
+    }
+
+    /** Ajoute les prestations cochées (recalculées ici : nom, description, unité, prix le plus fréquent). */
+    public function harvestStore(Request $request, CatalogHarvest $harvest): RedirectResponse
+    {
+        $data = $request->validate([
+            'take' => ['required', 'array', 'max:500'],
+            'take.*' => ['string', 'max:200'],
+            'category' => ['nullable', 'array'],
+            'category.*' => ['nullable', 'integer', 'exists:catalog_categories,id'],
+        ], ['take.required' => 'Cochez au moins une prestation.']);
+
+        $wanted = array_flip($data['take']);
+        $categories = $data['category'] ?? [];
+        $known = CatalogItem::query()->pluck('name')->mapWithKeys(fn ($name) => [CatalogHarvest::key($name) => true])->all();
+        $position = (int) CatalogItem::query()->max('position');
+        $added = 0;
+        // Seulement les PDF Wix déjà lus pour la page affichée (pas de nouvelle lecture à l'envoi).
+        foreach ($harvest->suggestions(0)['suggestions'] as $suggestion) {
+            if (! isset($wanted[$suggestion['key']]) || isset($known[$suggestion['key']])) {
+                continue;
+            }
+            $known[$suggestion['key']] = true;
+            CatalogItem::query()->create([
+                'category_id' => ($categories[$suggestion['key']] ?? '') === '' ? null : (int) $categories[$suggestion['key']],
+                'name' => $suggestion['name'],
+                'description' => $suggestion['description'] !== '' ? $suggestion['description'] : null,
+                'unit' => $suggestion['unit'],
+                'unit_price' => $suggestion['unit_price'],
+                'vat_rate' => $suggestion['vat_rate'],
+                'is_active' => true,
+                'position' => ++$position,
+            ]);
+            $added++;
+        }
+        ActivityLogger::log('catalog.created', $added.' prestation(s) ajoutée(s) depuis les devis');
+
+        return redirect()->route('catalog.index')->with('status', $added > 1 ? $added.' prestations ajoutées à la bibliothèque.' : ($added ? '1 prestation ajoutée à la bibliothèque.' : 'Aucune prestation ajoutée (déjà dans la bibliothèque).'));
     }
 
     public function storeCategory(Request $request): RedirectResponse

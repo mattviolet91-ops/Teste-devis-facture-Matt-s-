@@ -339,8 +339,9 @@ final class Guide
                 'steps' => [
                     '« Nouvelle prestation » : nom clair (ex. « Démoussage de toiture »), description pour le client, unité (m², ml, u, h, forfait), prix HT et TVA.',
                     'Rangez-les par catégorie pour les retrouver vite.',
+                    '« Ajouter depuis mes devis » : les prestations de vos devis (ceux de l\'application et les anciens devis Wix archivés, lus dans leur PDF) qui ne sont pas encore dans la bibliothèque, de la plus fréquente à la moins fréquente, avec le prix que vous mettez le plus souvent (et l\'écart de prix), l\'unité, la description la plus récente et une catégorie proposée. Cochez celles à garder, puis « Ajouter les prestations cochées ». Les PDF Wix se lisent un peu à la fois : « Lire la suite des devis Wix » continue.',
                 ],
-                'tips' => ['Modifier une prestation ne change pas les devis déjà faits.'],
+                'tips' => ['Modifier une prestation ne change pas les devis déjà faits.', '« Ajouter depuis mes devis » ne modifie ni vos devis ni les prestations déjà enregistrées.'],
             ],
             [
                 'id' => 'emails', 'title' => 'Emails', 'icon' => 'mail', 'route' => 'emails.index', 'link' => 'Voir les emails envoyés',
