@@ -19,7 +19,7 @@
     ground: 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
   };
   var KINDS = {
-    gable2: 'Toit à 2 pans', hip4: 'Toit à 4 pans (croupes)', shed: 'Toit à 1 pan (appentis)',
+    gable2: 'Toit à 2 pans', hip3: 'Toit à 3 pans (une croupe)', hip4: 'Toit à 4 pans (croupes)', shed: 'Toit à 1 pan (appentis)',
     flat: 'Toit plat', complex: 'Toit à plusieurs pans'
   };
   var COMPASS = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
@@ -255,18 +255,33 @@
     return { cents: cents, sizes: sizes, assign: assign, inertia: inertia };
   }
 
-  // Nombre de pans : on ajoute un groupe tant qu'il explique nettement mieux les directions du toit.
-  function clusters(vecs) {
+  // Nombre de pans : on essaie de 1 à 6 groupes et on garde celui qui donne le plus de vrais pans (6 % des points
+  // au moins, à plus de 12° les uns des autres), si les directions du toit en sont nettement mieux expliquées. On
+  // ne s'arrête pas au premier essai moins bon : sur un toit peu pentu en tuiles (relevé bruité), une seule croupe
+  // explique peu, les deux ensemble beaucoup.
+  // whole(r, j) : le groupe j est-il un pan d'un seul tenant sur le toit (les joues de plusieurs lucarnes, des
+  // points épars, non) ?
+  function clusters(vecs, whole, cautious) {
     if (vecs.length < 12) { return null; }
-    var best = kmeans(vecs, seeds(vecs, 1));
+    var real = function (r) {
+      var big = [];
+      r.cents.forEach(function (c, j) { if (r.sizes[j] >= vecs.length * 0.06 && (!whole || whole(r, j))) { big.push(c); } });
+      for (var i = 0; i < big.length; i++) {
+        for (var j = i + 1; j < big.length; j++) { if (dot(big[i], big[j]) >= Math.cos(12 * DEG)) { return 0; } }
+      }
+      return big.length;
+    };
+    var best = kmeans(vecs, seeds(vecs, 1)), bestReal = 1;
     for (var k = 2; k <= 6; k++) {
+      // Directions déjà bien expliquées (bruit du relevé ≈ 4 à 6°) : on s'arrête.
+      if (best.inertia / vecs.length < 0.012) { break; }
       var init = seeds(vecs, k);
       if (init.length < k) { break; }
-      var next = kmeans(vecs, init);
-      var spread = best.inertia / vecs.length;
-      // Directions déjà bien expliquées (bruit du relevé ≈ 4 à 6°) : on s'arrête.
-      if (spread < 0.012) { break; }
-      if (next.inertia < best.inertia * 0.6) { best = next; } else { break; }
+      var next = kmeans(vecs, init), n = real(next);
+      if (cautious) {
+        // Prudent : un groupe de plus seulement s'il explique nettement mieux (on s'arrête au premier qui n'aide pas).
+        if (next.inertia < best.inertia * 0.6) { best = next; } else { break; }
+      } else if (n > bestReal && next.inertia < best.inertia * 0.85) { best = next; bestReal = n; }
     }
     return best;
   }
@@ -364,7 +379,8 @@
       result.kind = rectangularity >= 0.85 ? 'gable2' : 'complex';
       result.axis = [-rect.dir[1], rect.dir[0]];
       result.dims = dimsFor(outer, rect, result.axis, footprint);
-      result.faces = modelFaces(outer, result.axis, latlng);
+      result.croupe = [-result.axis[1], result.axis[0]];
+      result.faces = modelFaces(outer, result.axis, latlng, result.croupe);
       result.dormers = [];
       result.open = result.openRect = openness(edges, result.axis);
       warnings.push('Relevé laser indisponible ici : forme et pente du toit à indiquer (mesurez la pente avec le téléphone).');
@@ -403,12 +419,38 @@
       warnings.push('Végétation au-dessus du toit, ou toit très découpé : vérifiez la pente et les surfaces.');
     }
 
-    // Pans principaux (les petites parties : cheminée, lucarne, châssis… sont rattachées au pan voisin).
+    // Pans principaux (les petites parties : cheminée, lucarne, châssis… sont rattachées au pan voisin), d'après
+    // les directions vs des points cs ; cautious : regroupement prudent (un groupe de plus seulement s'il explique
+    // nettement mieux), sinon on cherche aussi les croupes.
+    var findPans = function (vecs, cells, cautious) {
     var pans = [];
-    var km = vecs.length >= 12 && flatN < measured * 0.6 ? clusters(vecs) : null;
+    // Un vrai pan : la moitié de ses points au moins d'un seul tenant (voisins directs et en biais).
+    var whole = function (r, j) {
+      var mine = new Uint8Array(n), list = [];
+      for (var k = 0; k < vecs.length; k++) { if (r.assign[k] === j) { mine[cells[k]] = 1; list.push(cells[k]); } }
+      var best = 0, seenW = new Uint8Array(n);
+      list.forEach(function (start) {
+        if (seenW[start]) { return; }
+        var stack = [start], size = 0;
+        seenW[start] = 1;
+        while (stack.length) {
+          var i = stack.pop(), r0 = Math.floor(i / w), c0 = i % w;
+          size++;
+          for (var dr = -1; dr <= 1; dr++) {
+            for (var dc = -1; dc <= 1; dc++) {
+              var rr = r0 + dr, cc = c0 + dc, jj = rr * w + cc;
+              if (rr >= 0 && cc >= 0 && rr < h && cc < w && mine[jj] && !seenW[jj]) { seenW[jj] = 1; stack.push(jj); }
+            }
+          }
+        }
+        best = Math.max(best, size);
+      });
+      return best >= list.length * 0.5;
+    };
+    var km = vecs.length >= 12 && flatN < measured * 0.6 ? clusters(vecs, whole, cautious) : null;
     if (km) {
       var cents = [];
-      km.sizes.forEach(function (s, j) { if (s >= vecs.length * 0.06) { cents.push(km.cents[j]); } });
+      km.sizes.forEach(function (s, j) { if (s >= vecs.length * 0.06 && (cautious || whole(km, j))) { cents.push(km.cents[j]); } });
       if (!cents.length) { cents = [km.cents[km.sizes.indexOf(Math.max.apply(null, km.sizes))]]; }
       var assignAll = function () {
         var gs = cents.map(function () { return { cells: [], vecs: [] }; });
@@ -466,47 +508,90 @@
       });
       pans.sort(function (p1, p2) { return p2.count - p1.count; });
     }
+    return pans;
+    };
 
-    // Lucarnes et chiens-assis (voir dormersIn) : les petits « pans » qui ne sont que leur dessus sont retirés,
-    // et leurs points ne comptent plus dans les pans.
+    // Lucarnes et chiens-assis (voir dormersIn) : trouvées avec les pans du regroupement prudent (les joues des
+    // lucarnes n'y deviennent pas des pans) ; puis la forme du toit, d'après les pans sans les points des lucarnes,
+    // en cherchant aussi les croupes.
+    var pans = findPans(vecs, cells, true);
     var foundDormers = pans.length ? dormersIn(geo, roof, pans) : [];
-    if (foundDormers.length) {
-      var inDormer = {};
-      foundDormers.forEach(function (d) { d.cells.forEach(function (i) { inDormer[i] = 1; }); });
-      pans = pans.filter(function (p) { return p.cells.filter(function (i) { return inDormer[i]; }).length < p.cells.length * 0.5; });
-      pans.forEach(function (p) {
-        p.cells = p.cells.filter(function (i) { return !inDormer[i]; });
-        p.count = p.cells.length;
-        var kept = p.cells.map(function (i) { return [X(i % w), Y(Math.floor(i / w))]; });
-        p.span = round(extent(kept, -p.u[1], p.u[0]) + px);
-        p.depth = round(extent(kept, p.u[0], p.u[1]) + py);
-      });
-      pans = pans.filter(function (p) { return p.count > 0; });
-      pans.sort(function (p1, p2) { return p2.count - p1.count; });
-    }
+    var inDormer = {}, vecs2 = [], cells2 = [];
+    foundDormers.forEach(function (d) { d.cells.forEach(function (i) { inDormer[i] = 1; }); });
+    vecs.forEach(function (v, k) { if (!inDormer[cells[k]]) { vecs2.push(v); cells2.push(cells[k]); } });
+    var pansCautious = findPans(vecs2, cells2, true), pansFull = findPans(vecs2, cells2, false);
 
     // Forme du toit.
-    var kind = 'complex';
-    if (!pans.length || flatN >= measured * 0.6) {
-      kind = 'flat';
-    } else if (pans.length === 1) {
-      kind = rectangularity >= 0.8 ? 'shed' : 'complex';
-    } else if (pans.length === 2) {
-      kind = pans[0].u[0] * pans[1].u[0] + pans[0].u[1] * pans[1].u[1] < -0.85 && rectangularity >= 0.8 ? 'gable2' : 'complex';
-    } else if (pans.length === 4 && rectangularity >= 0.85) {
-      // Deux paires de pans opposés, à angle droit : 4 pans (croupes).
-      var opp = function (p, q) { return p.u[0] * q.u[0] + p.u[1] * q.u[1] < -0.85; };
-      var perp = function (p, q) { return Math.abs(p.u[0] * q.u[0] + p.u[1] * q.u[1]) < 0.4; };
-      var a0 = pans[0], partner = pans.slice(1).filter(function (p) { return opp(a0, p); })[0];
-      var rest = pans.slice(1).filter(function (p) { return p !== partner; });
-      if (partner && rest.length === 2 && opp(rest[0], rest[1]) && perp(a0, rest[0])) { kind = 'hip4'; }
+    var opp = function (p, q) { return p.u[0] * q.u[0] + p.u[1] * q.u[1] < -0.85; };
+    var perp = function (p, q) { return Math.abs(p.u[0] * q.u[0] + p.u[1] * q.u[1]) < 0.4; };
+    // Une croupe monte jusqu'au faîtage, à peu près à la même pente que les long pans (un appentis plus bas contre
+    // le pignon, non) : le haut de ses points (9 sur 10 plus bas) au moins aux 6/10 de la hauteur du toit.
+    var topOf = function (p) { return quantile(p.cells.map(function (i) { return mns[i]; }).filter(function (v) { return !isNaN(v); }), 0.9); };
+    var isCroupe = function (c, longs) {
+      var top = Math.max.apply(null, longs.map(topOf)), slope = longs.reduce(function (sum, p) { return sum + p.slope; }, 0) / longs.length;
+      return Math.abs(c.slope - slope) <= 15 && topOf(c) >= low + 0.6 * (top - low);
+    };
+    var shapeOf = function (pans) {
+      var kind = 'complex', croupe = null, longPans = null;
+      if (!pans.length || flatN >= measured * 0.6) {
+        kind = 'flat';
+      } else if (pans.length === 1) {
+        kind = rectangularity >= 0.8 ? 'shed' : 'complex';
+      } else if (pans.length === 2) {
+        kind = opp(pans[0], pans[1]) && rectangularity >= 0.8 ? 'gable2' : 'complex';
+      } else if (pans.length === 3 && rectangularity >= 0.8) {
+        // Deux long pans opposés et une croupe à angle droit, à un bout : 3 pans (un pignon à l'autre bout).
+        [[0, 1, 2], [0, 2, 1], [1, 2, 0]].some(function (t) {
+          if (!opp(pans[t[0]], pans[t[1]]) || !perp(pans[t[0]], pans[t[2]]) || !isCroupe(pans[t[2]], [pans[t[0]], pans[t[1]]])) { return false; }
+          kind = 'hip3';
+          croupe = pans[t[2]].u;
+          longPans = [pans[t[0]], pans[t[1]]];
+          return true;
+        });
+      } else if (pans.length === 4 && rectangularity >= 0.85) {
+        // Deux paires de pans opposés, à angle droit : 4 pans (croupes).
+        var a0 = pans[0], partner = pans.slice(1).filter(function (p) { return opp(a0, p); })[0];
+        var rest = pans.slice(1).filter(function (p) { return p !== partner; });
+        if (partner && rest.length === 2 && opp(rest[0], rest[1]) && perp(a0, rest[0]) && isCroupe(rest[0], [a0, partner]) && isCroupe(rest[1], [a0, partner])) { kind = 'hip4'; }
+      }
+      return { kind: kind, croupe: croupe, longPans: longPans };
+    };
+    // Un bout du toit (murs en travers du faîtage des deux pans) qui ne monte pas en pignon ?
+    var rises = function (e) {
+      var zsE = e.profile.map(function (q) { return q.z; }).filter(function (z) { return !isNaN(z); });
+      if (zsE.length < 3) { return false; }
+      var base = quantile(zsE, 0.1), span = quantile(zsE, 0.9) - base;
+      return span > 0.8 && span > 0.45 * (high - low);
+    };
+    var flatEnd = function (pair) {
+      var ax = [pair[0].u[0] - pair[1].u[0], pair[0].u[1] - pair[1].u[1]], al = Math.sqrt(ax[0] * ax[0] + ax[1] * ax[1]) || 1;
+      ax = [ax[0] / al, ax[1] / al];
+      var sides = {};
+      edges.forEach(function (e) {
+        if (e.counted < 1 || Math.abs(e.dir[0] * ax[0] + e.dir[1] * ax[1]) < 0.9) { return; }
+        var key = e.out[0] * -ax[1] + e.out[1] * ax[0] >= 0 ? 'plus' : 'minus', sd = sides[key] = sides[key] || { len: 0, up: 0 };
+        sd.len += e.counted;
+        if (rises(e)) { sd.up += e.counted; }
+      });
+      return Object.keys(sides).some(function (k) { return sides[k].up < sides[k].len * 0.5; });
+    };
+    // Regroupement complet gardé seulement s'il donne un toit à 3 ou 4 pans (croupes à angle droit qui montent au
+    // faîtage ; sur un toit vu à 2 pans, si un de ses bouts ne monte pas en pignon), ou 2 pans là où le prudent n'en
+    // voyait qu'un. Sinon le prudent : pas de « pans » en trop (partie plus raide d'un pan, lucarnes non reconnues).
+    var shapeC = shapeOf(pansCautious), shapeF = shapeOf(pansFull), useFull = false;
+    if (pansFull.length > pansCautious.length) {
+      var hipped = shapeF.kind === 'hip3' || shapeF.kind === 'hip4';
+      if (shapeC.kind === 'gable2') { useFull = hipped && flatEnd(pansCautious); }
+      else { useFull = hipped || (pansCautious.length === 1 && shapeF.kind === 'gable2'); }
     }
+    pans = useFull ? pansFull : pansCautious;
+    var shape = useFull ? shapeF : shapeC, kind = shape.kind, croupe = shape.croupe, longPans = shape.longPans;
 
     // Pente retenue : moyenne des pans principaux (pondérée par leur taille).
     var totalCount = pans.reduce(function (s, p) { return s + p.count; }, 0);
     var slopeAll = totalCount ? pans.reduce(function (s, p) { return s + p.slope * p.count; }, 0) / totalCount : 0;
-    if (kind === 'gable2' || kind === 'hip4') {
-      var top2 = pans.slice(0, kind === 'gable2' ? 2 : 4);
+    if (kind === 'gable2' || kind === 'hip3' || kind === 'hip4') {
+      var top2 = pans.slice(0, kind === 'gable2' ? 2 : (kind === 'hip3' ? 3 : 4));
       var tc = top2.reduce(function (s, p) { return s + p.count; }, 0);
       slopeAll = top2.reduce(function (s, p) { return s + p.slope * p.count; }, 0) / tc;
     }
@@ -517,8 +602,9 @@
     var axis = [-rect.dir[1], rect.dir[0]];
     if (pans.length && kind !== 'hip4') {
       axis = pans[0].u;
-      if (kind === 'gable2') {
-        var ax = pans[0].u[0] - pans[1].u[0], ay = pans[0].u[1] - pans[1].u[1], al = Math.sqrt(ax * ax + ay * ay) || 1;
+      if (kind === 'gable2' || kind === 'hip3') {
+        var pa = kind === 'hip3' ? longPans[0] : pans[0], pb = kind === 'hip3' ? longPans[1] : pans[1];
+        var ax = pa.u[0] - pb.u[0], ay = pa.u[1] - pb.u[1], al = Math.sqrt(ax * ax + ay * ay) || 1;
         axis = [ax / al, ay / al];
       }
       [[-rect.dir[1], rect.dir[0]], rect.dir].forEach(function (c) {
@@ -540,6 +626,30 @@
       delete e.profile;
     });
 
+    // Forme à vérifier : un pignon monte le long de son mur, une croupe non. Les bouts du toit (murs en travers du
+    // faîtage) disent si le relevé a vu les croupes ; sinon, la forme probable est proposée.
+    if (kind === 'gable2' || kind === 'hip3' || kind === 'hip4') {
+      // Chaque bout (les murs en travers du faîtage, d'un côté puis de l'autre) monte s'il monte sur la moitié de sa longueur.
+      var alongA = [-axis[1], axis[0]], bySide = {};
+      edges.forEach(function (e) {
+        if (e.counted < 1 || Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.9) { return; }
+        var key = e.out[0] * alongA[0] + e.out[1] * alongA[1] >= 0 ? 'plus' : 'minus', side = bySide[key] = bySide[key] || { len: 0, up: 0 };
+        side.len += e.counted;
+        if (e.gableArea > 0) { side.up += e.counted; }
+      });
+      var ends = Object.keys(bySide).map(function (k) { return bySide[k]; });
+      var rising = ends.filter(function (sd) { return sd.up >= sd.len * 0.5; }).length, flatEnds = ends.length - rising;
+      var guess = null;
+      if (kind === 'gable2' && flatEnds) { guess = rising ? 'hip3' : 'hip4'; }
+      if (kind === 'hip4' && rising) { guess = flatEnds ? 'hip3' : 'gable2'; }
+      if (kind === 'hip3' && ends.length >= 2 && rising !== 1) { guess = rising ? 'gable2' : 'hip4'; }
+      if (guess) {
+        var shapes = { gable2: '2 pans', hip3: '3 pans (une croupe)', hip4: '4 pans (croupes)' };
+        warnings.push('Forme à vérifier : ' + (rising ? (rising > 1 ? 'les deux bouts' : 'un bout') + ' du toit ' + (rising > 1 ? 'montent' : 'monte') + ' en pignon' : 'aucun bout du toit ne monte en pignon')
+          + (flatEnds && rising ? ', l\'autre non' : '') + ' : c\'est peut-être un toit à ' + shapes[guess] + '. Regardez la photo et changez « Forme du toit » si besoin.');
+      }
+    }
+
     // Le long de chaque mur libre (tous les 50 cm) : hauteur du toit à 60 cm à l'intérieur (le contour
     // peut être décalé de quelques dizaines de centimètres), débord (là où le toit retombe à mi-hauteur
     // vers l'extérieur, hauteurs lissées entre les points du relevé) et ce qui reste haut contre le mur.
@@ -559,6 +669,7 @@
     var isEave = function (e) {
       if (kind === 'flat' || kind === 'hip4') { return true; }
       if (kind === 'gable2') { return Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.5; }
+      if (kind === 'hip3') { return Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.5 || e.out[0] * croupe[0] + e.out[1] * croupe[1] > 0.5; }
       if (kind === 'shed') { return e.out[0] * axis[0] + e.out[1] * axis[1] > 0.5; }
       return !(e.gableArea > 0);
     };
@@ -640,11 +751,19 @@
     result.dims = dimsFor(outer, rect, axis, footprint);
     result.open = openness(edges, axis);
     result.openRect = openness(edges, [-rect.dir[1], rect.dir[0]]);
+    // 3 pans : sens de la croupe (vers l'extérieur, au bout du faîtage), le long du faîtage.
+    var along0 = [-axis[1], axis[0]];
+    result.croupe = croupe ? (croupe[0] * along0[0] + croupe[1] * along0[1] >= 0 ? along0 : [-along0[0], -along0[1]]) : along0;
     // Pans des modèles (pour les choisir sur la photo) ; lucarnes : côté pour la 3D (avant : tournée comme l'axe).
-    result.faces = modelFaces(outer, axis, latlng);
+    result.faces = modelFaces(outer, axis, latlng, result.croupe);
+    var hostOf = function (du) {
+      var best = -1, bestDot = -2;
+      pans.forEach(function (p, i) { var v = p.u[0] * du[0] + p.u[1] * du[1]; if (v > bestDot) { bestDot = v; best = i; } });
+      return best;
+    };
     result.dormers = foundDormers.map(function (d) {
       return {
-        type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, pan: pans.indexOf(d.host),
+        type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, pan: hostOf(d.u),
         compass: d.compass, u: d.u, side: d.u[0] * axis[0] + d.u[1] * axis[1] >= 0 ? 'front' : 'back',
         shape: strips(d.cells, geo), center: centerOf(d.cells, geo)
       };
@@ -974,7 +1093,7 @@
       var k = L * W > 0 && footprint / (L * W) >= 0.8 ? Math.sqrt(Math.min(1, footprint / (L * W))) : 1;
       return { L: round(L * k), W: round(W * k) };
     };
-    return { hip4: fit(rect.L, rect.W), gable2: fit(along, across), shed: fit(along, across), flat: fit(rect.L, rect.W) };
+    return { hip4: fit(rect.L, rect.W), gable2: fit(along, across), hip3: fit(along, across), shed: fit(along, across), flat: fit(rect.L, rect.W) };
   }
 
   // Part des murs non mitoyens : côtés dans le sens de la pente (pignons, côtés d'appentis) et en travers (égouts).
@@ -1035,7 +1154,7 @@
   // 2 pans : a (vers axis) et b ; appentis : a ; 4 pans : long pans a et b, croupes c (vers l'avant du faîtage)
   // et d ; toit plat : a. Chacun : { key, u (sens de la pente), compass, shape, center } ; center (où écrire son
   // numéro) : au tiers haut du pan, loin des lucarnes qui partent du bas.
-  function modelFaces(outer, axis, latlng) {
+  function modelFaces(outer, axis, latlng, croupe) {
     var along = [-axis[1], axis[0]];
     var proj = function (dir) { var v = outer.map(function (p) { return p[0] * dir[0] + p[1] * dir[1]; }); return [Math.min.apply(null, v), Math.max.apply(null, v)]; };
     var A = proj(axis), D = proj(along), am = (A[0] + A[1]) / 2, dm = (D[0] + D[1]) / 2;
@@ -1048,7 +1167,17 @@
     var minus = function (v) { return [-v[0], -v[1]]; };
     var r = Math.max(0, ((D[1] - D[0]) - (A[1] - A[0])) / 2);
     var highA = pt(dm, am + 0.3 * (A[1] - am)), highB = pt(dm, am - 0.3 * (am - A[0]));
+    // 3 pans : croupe au bout D[1] si elle est tournée comme « along », sinon au bout D[0] ; le faîtage s'arrête à
+    // une demi-largeur de ce bout.
+    var hw = (A[1] - A[0]) / 2, atEnd = !croupe || croupe[0] * along[0] + croupe[1] * along[1] >= 0;
+    var tip = atEnd ? D[1] - hw : D[0] + hw, gableEnd = atEnd ? D[0] : D[1], hipEnd = atEnd ? D[1] : D[0], rm = (gableEnd + tip) / 2;
+    var hip3 = [
+      face('a', axis, [pt(gableEnd, am), pt(tip, am), pt(hipEnd, A[1]), pt(gableEnd, A[1])], pt(rm, am + 0.3 * (A[1] - am))),
+      face('b', minus(axis), [pt(gableEnd, A[0]), pt(hipEnd, A[0]), pt(tip, am), pt(gableEnd, am)], pt(rm, am - 0.3 * (am - A[0]))),
+      face('c', atEnd ? along : minus(along), [pt(hipEnd, A[0]), pt(hipEnd, A[1]), pt(tip, am)])
+    ];
     return {
+      hip3: hip3,
       gable2: [face('a', axis, [pt(D[0], am), pt(D[1], am), pt(D[1], A[1]), pt(D[0], A[1])], highA), face('b', minus(axis), [pt(D[0], A[0]), pt(D[1], A[0]), pt(D[1], am), pt(D[0], am)], highB)],
       shed: [face('a', axis, [pt(D[0], A[0]), pt(D[1], A[0]), pt(D[1], A[1]), pt(D[0], A[1])], pt(dm, A[0] + 0.3 * (A[1] - A[0])))],
       hip4: [
@@ -1170,6 +1299,8 @@
     // Posée sur un seul pan (pas à la rencontre de deux toits) ...
     if (votes[k] < cells.length * 0.7) { return null; }
     var host = pans[k], u = host.u, t = [-u[1], u[0]], tanA = Math.tan(host.slope * DEG), inside = {};
+    // Pas de lucarne sur un toit de moins de 20° (pas la place d'une façade).
+    if (host.slope < 20) { return null; }
     cells.forEach(function (i) { inside[i] = 1; });
     // ... et entourée de son pan : la plupart des points autour d'elle sont sur son plan (pas un bord de toit, une
     // véranda, un arbre).
@@ -1254,12 +1385,14 @@
     var top = fit.b[0] + (type === 'gable' || type === 'hip' ? -tanB * width / 2 : 0);
     var hf = top - level(k, at[0], at[1]) + g.py * 0.25 * Math.max(0, tanA - gv);
     // Une façade d'au moins 60 cm (une fenêtre y tient) ; large et basse : une marche du toit ; étroite et très haute
-    // devant : une cheminée sur un toit raide, pas une lucarne.
+    // devant : une cheminée sur un toit raide ; toit de lucarne bien plus raide que le toit : pas une lucarne.
     if (!(hf >= 0.6) || (width > 3.5 && hf < 1) || (width < 1.6 && hf > 2)) { return null; }
+    if ((type === 'gable' || type === 'hip') && Math.atan(tanB) / DEG > host.slope + 30) { return null; }
     // Profondeur au sol, comme le modèle de lucarne : là où son égout (2 pans) ou son toit rejoint le pan.
     var run = type === 'gable' || type === 'hip' ? tanA : (type === 'shed' ? tanA - tanB : tanA + tanB);
     var depth = run > 0.05 ? hf / run : extentV;
     if (!(depth > 0.5 && depth < 10)) { depth = extentV; }
+    if (depth > 5) { return null; }
     return {
       type: type, width: round(width, 1), depth: round(depth, 1), frontHeight: round(hf, 1), slope: Math.round(Math.atan(tanB) / DEG),
       host: host, u: u, compass: compass(u[0], u[1]), cells: cells
@@ -1287,7 +1420,7 @@
     var everything = list.every(function (f) { return picked(f.key); }), anyPan = list.some(function (f) { return picked(f.key); });
 
     if (choice.roof) {
-      if ((kind === 'gable2' || kind === 'hip4' || kind === 'shed') && anyPan) {
+      if ((kind === 'gable2' || kind === 'hip3' || kind === 'hip4' || kind === 'shed') && anyPan) {
         // Pas de débord contre un mur mitoyen : le modèle le met des deux côtés, on le retire de la cote.
         var d = Core.number(choice.overhang) > 0 ? Core.number(choice.overhang) : 0;
         var open = (kind === 'hip4' ? res.openRect : res.open) || { along: 1, across: 1 };
@@ -1301,9 +1434,10 @@
         out.surfaces = t.surfaces;
         out.lengths = t.lengths;
         out.counts = t.counts;
-        // Lignes des pans : le modèle entier (pans de toiture ; 4 pans : long pans puis croupes), ou un pan par ligne.
+        // Lignes des pans : le modèle entier (pans de toiture ; 3 ou 4 pans : long pans puis croupe(s)), ou un pan
+        // par ligne.
         if (everything) {
-          list.forEach(function (f) { rowOf[f.key] = kind === 'hip4' && (f.key === 'c' || f.key === 'd') ? 1 : 0; });
+          list.forEach(function (f) { rowOf[f.key] = (kind === 'hip4' || kind === 'hip3') && (f.key === 'c' || f.key === 'd') ? 1 : 0; });
         } else {
           var nth = 0;
           ['a', 'b', 'c', 'd'].forEach(function (key) { if (list.some(function (f) { return f.key === key && picked(key); })) { rowOf[key] = nth++; } });
@@ -1413,6 +1547,9 @@
         if (!(hgt > 0)) { return; }
         var along = Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]);   // côté dans le sens de la pente
         if (kind === 'gable2' && along > 0.9) { top = e.len / 2 * tan; }
+        // 3 pans : pignon au bout opposé à la croupe seulement.
+        var croupe = res.croupe || [-axis[1], axis[0]];
+        if (kind === 'hip3' && along > 0.9 && e.out[0] * croupe[0] + e.out[1] * croupe[1] < 0) { top = e.len / 2 * tan; }
         if (kind === 'shed' && along > 0.9) { top = e.len * tan; }
         if (kind === 'shed' && e.out[0] * axis[0] + e.out[1] * axis[1] < -0.9) { hgt += dims.W * tan; }
         if (kind === 'complex' && e.gableArea > 0) { top = 2 * e.gableArea / e.len; }

@@ -85,6 +85,8 @@ class MeasurementHouseTest extends TestCase
         $this->assertSame('hip4', $m->fresh()->data['house']['kind']);
         $this->assertSame($surfaces, $m->fresh()->data['surfaces']);
 
+        $this->putJson(route('measurements.house', $m), ['house' => ['kind' => 'hip3', 'length' => 12, 'width' => 8, 'wallHeight' => 3, 'slope' => 35, 'slopeUnit' => 'deg']])
+            ->assertOk()->assertJson(['house' => ['kind' => 'hip3']]);
         $this->putJson(route('measurements.house', $m), ['house' => ['kind' => 'dome', 'length' => 12]])->assertStatus(422);
         $this->putJson(route('measurements.house', $m), ['house' => 'n\'importe quoi'])->assertStatus(422);
     }

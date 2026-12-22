@@ -260,6 +260,8 @@ class MeasurementParityTest extends TestCase
             ['kind' => 'shed', 'length' => '6', 'width' => '3', 'slope' => '1', 'slopeUnit' => 'rise', 'overhang' => '0', 'wallHeight' => '2'],
             // Pente manquante
             ['kind' => 'gable2', 'length' => '10', 'width' => '8', 'slope' => '', 'slopeUnit' => 'deg'],
+            // 3 pans, 12 × 8 m, 35°, débord 0,4 m, murs de 3 m : une croupe, un pignon
+            ['kind' => 'hip3', 'length' => '12', 'width' => '8', 'slope' => '35', 'slopeUnit' => 'deg', 'overhang' => '0,4', 'wallHeight' => '3'],
         ];
         $generated = $this->node([], $templates)['templates'];
         $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths'], 'counts' => $t['counts']]);
@@ -298,6 +300,19 @@ class MeasurementParityTest extends TestCase
         $this->assertSame(2.0, $r['by_length']['downpipe']);
         $this->assertNotEmpty($generated[3]['problems']);
         $this->assertSame([], $generated[3]['surfaces']);
+
+        // 3 pans : faîtage du pignon jusqu'aux arêtiers (12,8 − 4,4), 2 arêtiers, 2 rives au pignon, gouttière sur
+        // 3 côtés (2 angles, 2 fonds), un about de faîtage, une rencontre, 2 abouts d'arêtier.
+        $r = $calc($generated[4]);
+        $this->assertSame(['Long pans', 'Croupe', 'Façades (long pans)', 'Façade (croupe)', 'Pignon'], array_column($generated[4]['surfaces'], 'label'));
+        $this->assertEqualsWithDelta(137.51, $r['by_surface']['roof'], 0.02);   // 12,8 × 8,8 ÷ cos 35°
+        $this->assertSame(8.4, $r['by_length']['ridge']);
+        $this->assertSame(34.4, $r['by_length']['eaves']);     // 2 × 12,8 + 8,8
+        $this->assertSame(13.88, $r['by_length']['hip']);      // 2 × 4,4 × √(2 + tan² 35°)
+        $this->assertSame(10.74, $r['by_length']['verge']);    // 2 × 4,4 ÷ cos 35°
+        $this->assertSame(96.0, $r['by_surface']['wall']);     // 2 × 12 × 3 + 8 × 3
+        $this->assertSame(35.2, $r['by_surface']['gable']);    // 8 × 3 + 8 × 2,8 ÷ 2
+        $this->assertSame([2, 2, 1, 1, 2, 2], [$r['counts']['ends'], $r['counts']['corners'], $r['counts']['ridge_ends'], $r['counts']['hip_meets'], $r['counts']['hip_ends'], $r['counts']['downpipes']]);
     }
 
     public function test_new_roof_templates_l_shape_mansard_and_dormer(): void

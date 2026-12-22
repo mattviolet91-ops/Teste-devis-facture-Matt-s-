@@ -778,7 +778,7 @@ class MeasurementController extends Controller
         $n = fn (mixed $v, float $max) => is_numeric($v) ? max(0.0, min($max, round((float) $v, 3))) : 0.0;
         $unit = fn (mixed $v) => in_array($v, ['deg', 'pct', 'rise'], true) ? $v : 'deg';
         $house = [];
-        if (in_array($value['kind'] ?? null, ['gable2', 'hip4', 'shed', 'lshape', 'mansard', 'flat'], true)) {
+        if (in_array($value['kind'] ?? null, ['gable2', 'hip3', 'hip4', 'shed', 'lshape', 'mansard', 'flat'], true)) {
             $house = [
                 'kind' => $value['kind'],
                 'length' => $n($value['length'] ?? 0, 200), 'width' => $n($value['width'] ?? 0, 200),

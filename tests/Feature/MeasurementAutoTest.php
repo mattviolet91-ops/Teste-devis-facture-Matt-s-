@@ -70,7 +70,7 @@ class MeasurementAutoTest extends TestCase
                 ['kind' => 'gable2', 'L' => 12, 'W' => 7, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20],
                 ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 110, 'cx' => self::turn([[2, -4.75]], 20)[0][0], 'cy' => self::turn([[2, -4.75]], 20)[0][1]],
             ]],
-            // Pignon à l'ouest, croupe à l'est : un faîtage, deux arêtiers.
+            // Toit à 3 pans : pignon à l'ouest, croupe à l'est.
             ['name' => 'halfhip', 'polygon' => self::rect(12, 8, 20), 'roofs' => [['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20]]],
             // Appentis plus bas contre le pignon est : une marche, pas d'arêtier ni de noue.
             ['name' => 'step', 'polygon' => self::rect(18, 8, 20, ...self::turn([[3, 0]], 20)[0]), 'roofs' => [
@@ -105,6 +105,12 @@ class MeasurementAutoTest extends TestCase
             ['name' => 'chimneys-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'coyau' => ['run' => 0.8, 'rise' => 0.25],
                 'chimneys' => [['x' => -4, 'y' => -2.5, 'w' => 0.6, 'd' => 0.9, 'top' => 6.45], ['x' => 1, 'y' => 0, 'w' => 0.8, 'd' => 0.6, 'top' => 8.1], ['x' => 4.5, 'y' => 2.2, 'w' => 1.2, 'd' => 1, 'top' => 6.6]],
                 'dormers' => [['type' => 'reverse', 'x' => -1, 'side' => 1, 'wd' => 2.2, 'hf' => 1.3, 'slope' => 10]]]]],
+            // Toits peu pentus en tuiles (20°), relevé réaliste et bruité : 4, 3 et 2 pans ; long toit à petites croupes.
+            ['name' => 'hip4-low', 'sampling' => 'max', 'noise' => 0.1, 'polygon' => self::rect(13, 9, 35), 'roofs' => [['kind' => 'hip4', 'L' => 13, 'W' => 9, 'slope' => 20, 'overhang' => 0.5, 'wall' => 3, 'angle' => 35]]],
+            ['name' => 'hip3-low', 'sampling' => 'max', 'noise' => 0.1, 'polygon' => self::rect(13, 9, 15), 'roofs' => [['kind' => 'halfhip', 'L' => 13, 'W' => 9, 'slope' => 20, 'overhang' => 0.5, 'wall' => 3, 'angle' => 15]]],
+            ['name' => 'gable2-low', 'sampling' => 'max', 'noise' => 0.1, 'polygon' => self::rect(13, 9, 45), 'roofs' => [['kind' => 'gable2', 'L' => 13, 'W' => 9, 'slope' => 20, 'overhang' => 0.5, 'wall' => 3, 'angle' => 45]]],
+            ['name' => 'hip4-long', 'polygon' => self::rect(30, 6, 10), 'roofs' => [['kind' => 'hip4', 'L' => 30, 'W' => 6, 'slope' => 30, 'overhang' => 0.4, 'wall' => 3, 'angle' => 10]]],
+            ['name' => 'halfhip-two', 'polygon' => self::rect(12, 8, 20), 'choice' => ['panCompass' => ['sud', 'est']], 'roofs' => [['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20]]],
             ['name' => 'plain-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15, 'coyau' => ['run' => 0.8, 'rise' => 0.25]]]],
             // Pans choisis : un des 2 pans, un long pan et une croupe, 2 pans de la maison en L.
             ['name' => 'gable2-one', 'polygon' => self::rect(12, 8, 25), 'choice' => ['panCompass' => ['nord-ouest']], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3, 'angle' => 25]]],
@@ -255,22 +261,53 @@ class MeasurementAutoTest extends TestCase
         }
     }
 
-    public function test_half_hipped_roof_gets_its_ridge_and_hips(): void
+    public function test_three_pan_roof_gets_its_croupe_ridge_hips_and_one_gable(): void
     {
         $r = $this->roof('halfhip');
 
-        $this->assertSame('complex', $r['kind']);
-        // Faîtage du pignon (débord compris) jusqu'à la croupe ; arêtiers de 4 × √2 m vue du dessus, plus le
-        // débord, en pente ; un about de faîtage (au pignon), un about d'arêtier en bas de chacun.
-        $lines = $this->lines($r);
-        $this->assertSame(['Faîtage (relevé)', 'Arêtier 1 (relevé)', 'Arêtier 2 (relevé)'], array_keys($lines));
-        $this->assertEqualsWithDelta(8.3, $lines['Faîtage (relevé)'], 0.25);
-        $this->assertEqualsWithDelta(6.78, $lines['Arêtier 1 (relevé)'], 0.25);
-        $this->assertEqualsWithDelta(6.78, $lines['Arêtier 2 (relevé)'], 0.25);
-        $this->assertSame(['ridge_ends' => '1', 'hip_ends' => '2'], $r['rows']['counts']);
+        // 3 pans : long pans (de 12,6 m à l'égout, 8,3 m au faîtage) et croupe à l'est ; faîtage du pignon (débord
+        // compris) aux arêtiers, 2 arêtiers de 4,3 × √(2 + tan² 35°), 2 rives au pignon ouest.
+        $this->assertSame('hip3', $r['kind']);
+        $this->assertEqualsWithDelta(35, $r['slope'], 1);
+        $this->assertSame([], $r['warnings']);
+        $this->assertSame(['a:sud', 'b:nord', 'c:est'], collect($r['panList'])->map(fn ($p) => $p['key'].':'.$p['name'])->all());
         $walls = $this->surfaces($r);
+        $this->assertSame(['trapeze', '12,6', '8,3', '4,3', '2'], [$walls['Long pans']['shape'], $walls['Long pans']['a'], $walls['Long pans']['b'], $walls['Long pans']['h'], $walls['Long pans']['count']]);
+        $this->assertSame(['triangle', '8,6', '1'], [$walls['Croupe']['shape'], $walls['Croupe']['a'], $walls['Croupe']['count']]);
+        $this->assertEqualsWithDelta(132.3, $r['calc']['by_surface']['roof'], 132.3 * 0.03);   // 12,6 × 8,6 ÷ cos 35°
+        $this->assertEqualsWithDelta(8.3, $r['calc']['by_length']['ridge'], 0.3);
+        $this->assertEqualsWithDelta(13.58, $r['calc']['by_length']['hip'], 0.4);
+        $this->assertEqualsWithDelta(10.5, $r['calc']['by_length']['verge'], 0.4);
+        $this->assertSame(['ends' => '2', 'corners' => '2', 'ridge_ends' => '1', 'hip_meets' => '1', 'hip_ends' => '2'], $r['rows']['counts']);
+        // Un pignon à l'ouest seulement ; à l'est, sous la croupe, une façade simple.
         $this->assertSame('gable', $walls['Pignon ouest']['type']);
+        $this->assertSame('wall', $walls['Façade est']['type']);
         $this->assertArrayNotHasKey('Pignon est', $walls);
+
+        // Le long pan sud et la croupe seulement : leurs 2 arêtiers, un angle de gouttière entre eux, la rive du sud.
+        $two = $this->roof('halfhip-two');
+        $roofs = array_values(array_filter($two['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
+        $this->assertSame(['Pan sud', 'Pan est (croupe)'], array_column($roofs, 'label'));
+        $this->assertSame('2', collect($two['rows']['lengths'])->firstWhere('type', 'hip')['count']);
+        $this->assertSame(['Rive (pan sud)'], collect($two['rows']['lengths'])->where('type', 'verge')->pluck('label')->values()->all());
+        $this->assertSame(['ends' => '2', 'corners' => '1', 'ridge_ends' => '1'], $two['rows']['counts']);
+    }
+
+    public function test_low_pitched_tile_roofs_keep_their_three_or_four_pans(): void
+    {
+        // Toits peu pentus en tuiles (20°) au relevé bruité : les croupes ne sont plus perdues (avant : « 2 pans »).
+        $this->assertSame(['hip4', 4], [$this->roof('hip4-low')['kind'], count($this->roof('hip4-low')['pans'])]);
+        $this->assertSame(['hip3', 3], [$this->roof('hip3-low')['kind'], count($this->roof('hip3-low')['pans'])]);
+        $this->assertSame(['gable2', 2], [$this->roof('gable2-low')['kind'], count($this->roof('gable2-low')['pans'])]);
+        foreach (['hip4-low', 'hip3-low', 'gable2-low'] as $name) {
+            $this->assertEqualsWithDelta(20, $this->roof($name)['slope'], 1.5, $name);
+            $this->assertSame([], array_values(array_filter($this->roof($name)['warnings'], fn ($w) => str_contains($w, 'Forme à vérifier'))), $name);
+        }
+
+        // Long toit à petites croupes (30 × 6 m) : vu à 2 pans, mais ses bouts ne montent pas en pignon : on prévient.
+        $long = $this->roof('hip4-long');
+        $this->assertSame('gable2', $long['kind']);
+        $this->assertStringContainsString('Forme à vérifier : aucun bout du toit ne monte en pignon : c\'est peut-être un toit à 4 pans (croupes).', implode(' ', $long['warnings']));
     }
 
     public function test_a_lower_lean_to_makes_no_false_hip_or_valley(): void

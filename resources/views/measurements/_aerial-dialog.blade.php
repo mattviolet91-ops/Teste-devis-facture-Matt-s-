@@ -42,6 +42,7 @@
                 <div class="field"><label for="auto-kind">Forme du toit</label>
                     <select id="auto-kind" data-auto-kind>
                         <option value="gable2">2 pans</option>
+                        <option value="hip3">3 pans (une croupe)</option>
                         <option value="hip4">4 pans (croupes)</option>
                         <option value="shed">1 pan (appentis)</option>
                         <option value="flat">Toit plat</option>

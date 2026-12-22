@@ -53,6 +53,8 @@ class House3DTest extends TestCase
             ['kind' => 'shed', 'length' => 6, 'width' => 3, 'slope' => 1, 'slopeUnit' => 'rise', 'overhang' => 0, 'wallHeight' => 2],
             ['kind' => 'lshape', 'length' => 14, 'width' => 9, 'wingLength' => 6, 'wingWidth' => 7, 'slope' => 40, 'slopeUnit' => 'deg', 'overhang' => 0.4, 'wallHeight' => 3],
             ['kind' => 'mansard', 'length' => 12, 'width' => 9, 'slope' => 20, 'slopeUnit' => 'deg', 'overhang' => 0, 'wallHeight' => 3, 'brisisSlope' => 70, 'brisisHeight' => 2.4],
+            ['kind' => 'hip3', 'length' => 12, 'width' => 8, 'slope' => 35, 'slopeUnit' => 'deg', 'overhang' => 0.4, 'wallHeight' => 3],
+            ['kind' => 'hip3', 'length' => 7, 'width' => 11, 'slope' => 2.5, 'slopeUnit' => 'rise', 'overhang' => 0.3, 'wallHeight' => 2.8],
         ];
         $houses = $this->run3d($models)['houses'];
 
@@ -122,6 +124,7 @@ class House3DTest extends TestCase
             ['kind' => 'gable2', 'length' => 4, 'width' => 8, 'slope' => 45, 'wallHeight' => 3, 'dormers' => [$g('gable', 'front', 6)]],
             $plain + ['dormers' => [['type' => 'shed', 'count' => 1, 'width' => 1.4, 'frontHeight' => 1.2, 'slope' => 50]]],
             $plain,
+            ['kind' => 'hip3', 'length' => 12, 'width' => 9, 'slope' => 40, 'wallHeight' => 3, 'dormers' => [$g('gable', 'front', 3), $g('reverse', 'back', 3)]],
         ])['houses'];
 
         foreach ($out as $i => $house) {
@@ -138,6 +141,8 @@ class House3DTest extends TestCase
         // Mansarde (dans le brisis, et jusqu'au terrasson à l'arrière), 4 pans, toit en L (à côté de l'aile), appentis (à l'avant).
         $this->assertSame(5, $out[1]['dormers']);
         $this->assertSame(4, $out[2]['dormers']);
+        // 3 pans : 3 lucarnes devant et 3 derrière, hors de la croupe (un seul arêtier par pan).
+        $this->assertSame(6, $out[9]['dormers']);
         $this->assertSame(2, $out[3]['dormers']);
         $this->assertSame(2, $out[4]['dormers']);
         $this->assertSame(0, $out[5]['dormers']);

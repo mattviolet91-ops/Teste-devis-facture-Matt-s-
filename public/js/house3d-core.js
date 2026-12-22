@@ -10,7 +10,7 @@
   'use strict';
 
   var DEG = Math.PI / 180;
-  var KINDS = { gable2: 'Toit à 2 pans', hip4: 'Toit à 4 pans', shed: 'Appentis', lshape: 'Toit en L', mansard: 'Toit à la Mansart', flat: 'Toit plat' };
+  var KINDS = { gable2: 'Toit à 2 pans', hip3: 'Toit à 3 pans', hip4: 'Toit à 4 pans', shed: 'Appentis', lshape: 'Toit en L', mansard: 'Toit à la Mansart', flat: 'Toit plat' };
   var BASE = 0.5;      // hauteur du soubassement (m)
   // Tailles courantes (largeur, hauteur en m) quand le métré ne les donne pas.
   var SIZES = { window: [1.0, 1.25], french: [1.2, 2.15], door: [0.95, 2.15], garage: [2.4, 2.0] };
@@ -302,7 +302,7 @@
       dir: back ? [-1, 0, 0] : [1, 0, 0], out: back ? [0, 1, 0] : [0, -1, 0],
       top: c.kind === 'shed' ? c.W : c.W / 2,
       front: c.kind === 'mansard' ? 0.1 : Math.min(0.7, c.W / 6),   // façade de la lucarne en retrait du mur
-      from: 0.3, to: c.L - 0.3, breaks: []
+      from: 0.3, to: c.L - 0.3, breaks: [], back: back
     };
     if (c.kind === 'mansard') {
       // Brisis raide (jusqu'à rb), puis terrasson : les lucarnes du brisis peuvent monter dans le terrasson.
@@ -435,12 +435,13 @@
       });
       if (!list.length) { return; }
       var s = roofSide(c, side), widthOf = function (g) { return g.width > 0 ? g.width : 1.2; };
-      if (c.kind === 'hip4') {
-        // 4 pans : le pan rétrécit en montant (arêtiers) ; les lucarnes restent entre les arêtiers.
+      if (c.kind === 'hip4' || c.kind === 'hip3') {
+        // 4 pans : le pan rétrécit en montant (arêtiers) ; les lucarnes restent entre les arêtiers. 3 pans : un seul
+        // arêtier par pan, côté croupe (x = L : à droite du pan avant, à gauche du pan arrière).
         var deep = 0;
         list.forEach(function (g) { var sh = dormerShape(s, g, widthOf(g), function () {}); if (sh) { deep = Math.max(deep, sh.deep); } });
-        s.from = Math.max(s.from, deep + 0.4);
-        s.to = Math.min(s.to, c.L - deep - 0.4);
+        if (c.kind === 'hip4' || s.back) { s.from = Math.max(s.from, deep + 0.4); }
+        if (c.kind === 'hip4' || !s.back) { s.to = Math.min(s.to, c.L - deep - 0.4); }
       }
       var span = s.to - s.from, fit = Math.max(0, Math.min(list.length, Math.floor(span / 0.9)));
       if (fit < list.length) {
@@ -478,7 +479,8 @@
         var v0 = seg[0] + (seg[1] - seg[0]) * f - dv / 2, v1 = v0 + dv;
         if (v0 < seg[0] + 0.25 || v1 > seg[1] - 0.25) { return false; }
         var from = s.from, to = s.to;
-        if (c.kind === 'hip4') { from = Math.max(from, v1 + 0.25); to = Math.min(to, c.L - v1 - 0.25); }
+        if (c.kind === 'hip4' || (c.kind === 'hip3' && s.back)) { from = Math.max(from, v1 + 0.25); }
+        if (c.kind === 'hip4' || (c.kind === 'hip3' && !s.back)) { to = Math.min(to, c.L - v1 - 0.25); }
         if (to - from < w) { return false; }
         // Du point voulu vers les bords, par pas de 25 cm.
         for (var step = 0; step < 200; step++) {
@@ -560,7 +562,7 @@
 
   /**
    * Maison d'après ses dimensions.
-   * house : kind (gable2, hip4, shed, lshape, mansard, flat), length, width, overhang, wallHeight,
+   * house : kind (gable2, hip3, hip4, shed, lshape, mansard, flat), length, width, overhang, wallHeight,
    * slope, slopeUnit (deg, pct ou rise), wingLength, wingWidth, brisisSlope, brisisHeight,
    * dormers [{type, side, count, width, frontHeight, slope, slopeUnit}] (voir dormerGroups),
    * openings {front, back, left, right : [{type, w, h, count}]}, chimneys, roofWindows [{w, h, count}], vents.
@@ -569,7 +571,7 @@
     var h = house || {}, kind = KINDS[h.kind] ? h.kind : 'gable2', problems = [], notes = [];
     var L = num(h.length), W = num(h.width), d = Math.max(0, Math.min(1.2, num(h.overhang)));
     var hw = num(h.wallHeight);
-    if (kind === 'hip4' && W > L) { var sw = L; L = W; W = sw; }
+    if ((kind === 'hip4' || kind === 'hip3') && W > L) { var sw = L; L = W; W = sw; }
     if (!(L > 0) || !(W > 0)) { problems.push('Indiquez la longueur et la largeur de la maison.'); }
     if (!(hw > 0)) { hw = 3; notes.push('Hauteur des murs supposée : 3 m (non indiquée dans le métré).'); }
     var slope = num(h.slope), unitName = h.slopeUnit || 'deg';
@@ -632,6 +634,21 @@
         walls.push(back);
         eaves.push({ a: [L + d, W + d, ze], b: [-d, W + d, ze], n: [0, 1, 0], off: d, pipes: 2 });
       }
+      B.cote([-d - 0.5, W / 2, 0], [-d - 0.5, W / 2, zr], 'Faîtage ' + metres(zr), 'height', 0.82);
+    } else if (kind === 'hip3') {
+      // 3 pans : pignon en x = 0, croupe en x = L ; le faîtage va du pignon aux arêtiers.
+      var xh = L - W / 2;
+      B.pan([[-d, -d, ze], [L + d, -d, ze], [xh, W / 2, zr], [-d, W / 2, zr]], [-d, -d, ze], [L + d, -d, ze]);
+      B.pan([[L + d, W + d, ze], [-d, W + d, ze], [-d, W / 2, zr], [xh, W / 2, zr]], [L + d, W + d, ze], [-d, W + d, ze]);
+      B.pan([[L + d, -d, ze], [L + d, W + d, ze], [xh, W / 2, zr]], [L + d, -d, ze], [L + d, W + d, ze]);
+      wallFace(B, [0, 0, 0], [1, 0, 0], [0, -1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
+      wallFace(B, [L, W, 0], [-1, 0, 0], [0, 1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
+      B.face('facade', [[0, 0, 0], [0, W, 0], [0, W, hw], [0, W / 2, zr], [0, 0, hw]], [-1, 0, 0]);
+      B.face('facade', [[L, 0, 0], [L, W, 0], [L, W, hw], [L, 0, hw]], [1, 0, 0]);
+      walls.push(front, back, left, right);
+      // Gouttière des long pans et de la croupe ; les descentes sur les long pans (comme le métré).
+      eaves.push({ a: [-d, -d, ze], b: [L + d, -d, ze], n: [0, -1, 0], off: d, pipes: 2 }, { a: [L + d, W + d, ze], b: [-d, W + d, ze], n: [0, 1, 0], off: d, pipes: 2 },
+        { a: [L + d, -d, ze], b: [L + d, W + d, ze], n: [1, 0, 0], off: d, pipes: 0 });
       B.cote([-d - 0.5, W / 2, 0], [-d - 0.5, W / 2, zr], 'Faîtage ' + metres(zr), 'height', 0.82);
     } else if (kind === 'hip4') {
       var xa = W / 2, xb = L - W / 2;
@@ -746,7 +763,7 @@
       var deg = Math.round(a / DEG);
       var py = kind === 'mansard' ? (rb + W / 2) / 2 : W / 4;
       var pz = kind === 'shed' ? hw + py * tan : (kind === 'mansard' ? ridge - (W / 2 - py) * tan : hw + py * tan);
-      var px = kind === 'hip4' ? L / 2 : (kind === 'lshape' ? (L - W2w) * 0.45 : L * 0.42);
+      var px = kind === 'hip4' ? L / 2 : (kind === 'hip3' ? L * 0.38 : (kind === 'lshape' ? (L - W2w) * 0.45 : L * 0.42));
       B.cote([px, py, pz], [px, py, pz], 'Pente ' + deg + '°', 'label');
     }
 

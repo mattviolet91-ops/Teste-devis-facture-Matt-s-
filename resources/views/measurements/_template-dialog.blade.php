@@ -8,6 +8,7 @@
     <fieldset class="choice-list template-kinds">
         <legend>Forme du toit</legend>
         <label class="check"><input type="radio" name="tpl_kind" value="gable2" checked> <span><strong>2 pans</strong><br><span class="small muted">Faîtage au milieu, deux pignons.</span></span></label>
+        <label class="check"><input type="radio" name="tpl_kind" value="hip3"> <span><strong>3 pans (une croupe)</strong><br><span class="small muted">Deux long pans et une croupe : deux arêtiers, un pignon de l'autre côté.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="hip4"> <span><strong>4 pans (croupes)</strong><br><span class="small muted">Quatre arêtiers, pas de pignon.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="lshape"> <span><strong>Toit en L</strong><br><span class="small muted">Corps principal à 2 pans et une aile, avec deux noues.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="mansard"> <span><strong>Mansarde</strong><br><span class="small muted">Brisis raide en bas, terrasson en haut, de chaque côté.</span></span></label>

@@ -363,7 +363,8 @@
     auto.pans.forEach(function (p, i) {
       var color = PAN_COLORS[i % PAN_COLORS.length], badge = String(i + 1);
       auto.on[p.key] = true;
-      var item = panItem(panListBox, badge, color, kind === 'flat' ? 'Toit plat' : 'Pan ' + p.name + (p.slope ? ' · ' + Core.format(p.slope, 0) + '°' : ''), function (on) { setPan(p.key, on); });
+      var croupe = (kind === 'hip3' || kind === 'hip4') && (p.key === 'c' || p.key === 'd') ? ' (croupe)' : '';
+      var item = panItem(panListBox, badge, color, kind === 'flat' ? 'Toit plat' : 'Pan ' + p.name + croupe + (p.slope ? ' · ' + Core.format(p.slope, 0) + '°' : ''), function (on) { setPan(p.key, on); });
       if (p.shape && p.shape.length) { item.shape = panShape(p.shape, p.center, color, badge, function () { setPan(p.key, !auto.on[p.key]); }); }
       auto.items[p.key] = item;
     });
@@ -485,7 +486,7 @@
     var replace = field('replace').checked;
     // La maison mesurée, pour la voir en 3D : forme, dimensions, pente, débord, hauteur des murs.
     var ch = choice(), res = auto.result, kind = ch.kind || res.kind;
-    var model = ['gable2', 'hip4', 'shed', 'flat'].indexOf(kind) !== -1 ? kind : 'gable2';
+    var model = ['gable2', 'hip3', 'hip4', 'shed', 'flat'].indexOf(kind) !== -1 ? kind : 'gable2';
     var dims = (res.dims && (res.dims[model] || res.dims.gable2)) || { L: 0, W: 0 };
     var house = ch.roof && dims.L > 0 && dims.W > 0 ? {
       kind: model, length: Core.round(dims.L), width: Core.round(dims.W), slope: ch.slope, slopeUnit: 'deg', overhang: ch.overhang,

@@ -629,13 +629,14 @@
   /**
    * Modèle de toiture : pans, longueurs (et murs si leur hauteur est donnée) à partir
    * des dimensions de la maison.
-   * kind : 'gable2' (2 pans), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
+   * kind : 'gable2' (2 pans), 'hip3' (3 pans : une croupe, un pignon), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
    * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes).
    * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
    * dormerType (lucarne) : 'gable' (2 pans, jacobine), 'hip' (à croupe, capucine), 'shed' (rampante, 1 pan)
    * ou 'reverse' (chien-assis, 1 pan en pente inversée).
-   * faces (mesure automatique, 2 pans ou 4 pans) : pans choisis [{ key, name, on }] ; 2 pans : a et b ; 4 pans :
-   * a et b (long pans), c et d (croupes), dans l'ordre du tour du toit a, c, b, d. Absent : tout le toit.
+   * faces (mesure automatique, 2, 3 ou 4 pans) : pans choisis [{ key, name, on }] ; 2 pans : a et b ; 3 pans : a et b
+   * (long pans), c (croupe), dans l'ordre a, c, b ; 4 pans : a et b (long pans), c et d (croupes), dans l'ordre du
+   * tour du toit a, c, b, d. Absent : tout le toit.
    */
   function roofTemplate(p) {
     var problems = [];
@@ -643,7 +644,7 @@
     var L = number(p.length), W = number(p.width), d = number(p.overhang), hw = number(p.wallHeight);
     var slope = number(p.slope), unit = p.slopeUnit || 'deg';
     var dtype = has(DORMER_TYPES, p.dormerType) ? p.dormerType : 'gable', onePan = dtype === 'shed' || dtype === 'reverse';
-    if (kind === 'hip4' && W > L) { var swap = L; L = W; W = swap; }
+    if ((kind === 'hip4' || kind === 'hip3') && W > L) { var swap = L; L = W; W = swap; }
     if (L <= 0 || W <= 0) {
       problems.push(kind === 'dormer' ? 'Indiquez la largeur et la profondeur de la lucarne.' : 'Indiquez la longueur et la largeur de la maison.');
     }
@@ -712,6 +713,42 @@
       var chosen = ring.filter(function (k) { return on[k]; }).length;
       counts = { ends: String(2 * (chosen - corners)), corners: String(corners) };
       downpipes(((on.a ? 1 : 0) + (on.b ? 1 : 0)) * perEave(L2));
+    } else if (kind === 'hip3' && partial) {
+      // 3 pans, une partie seulement : long pans a et b (un bout en croupe, l'autre au pignon), croupe c ; les
+      // arêtiers entre un long pan et la croupe ; une rive par long pan, au pignon ; la gouttière va de a à b par c.
+      var ridge3 = Math.max(0, L2 - W2 / 2);
+      ['a', 'b'].forEach(function (k) { if (on[k]) { surfaces.push(pan('trapeze', 'Pan ' + names[k], L2, ridge3, W2 / 2, 1)); } });
+      if (on.c) { surfaces.push(pan('triangle', 'Pan ' + names.c + ' (croupe)', W2, null, W2 / 2, 1)); }
+      if ((on.a || on.b) && ridge3 > 0.005) { lengths.push(length('ridge', 'Faîtage', ridge3, 1)); }
+      ['a', 'b', 'c'].forEach(function (k) {
+        if (on[k]) { lengths.push(length('eaves', 'Égout (pan ' + names[k] + ')', k === 'c' ? W2 : L2, 1)); }
+      });
+      var hips3 = (on.a || on.c ? 1 : 0) + (on.b || on.c ? 1 : 0), corners3 = (on.a && on.c ? 1 : 0) + (on.b && on.c ? 1 : 0);
+      if (hips3) { lengths.push(length('hip', 'Arêtiers', hipLength(W2 / 2), hips3)); }
+      ['a', 'b'].forEach(function (k) { if (on[k]) { lengths.push(length('verge', 'Rive (pan ' + names[k] + ')', W2 / 2 / cos, 1)); } });
+      var chosen3 = ['a', 'b', 'c'].filter(function (k) { return on[k]; }).length;
+      counts = { ends: String(2 * (chosen3 - corners3)), corners: String(corners3) };
+      if ((on.a || on.b) && ridge3 > 0.005) { counts.ridge_ends = '1'; }
+      downpipes(((on.a ? 1 : 0) + (on.b ? 1 : 0)) * perEave(L2));
+    } else if (kind === 'hip3') {
+      // 3 pans : une croupe d'un côté, un pignon de l'autre ; faîtage du pignon jusqu'aux arêtiers.
+      var ridgeLen = Math.max(0, L2 - W2 / 2);
+      surfaces.push(pan('trapeze', 'Long pans', L2, ridgeLen, W2 / 2, 2));
+      surfaces.push(pan('triangle', 'Croupe', W2, null, W2 / 2, 1));
+      if (hw > 0) {
+        surfaces.push(wall('rect', 'wall', 'Façades (long pans)', L, null, hw, null, 2));
+        surfaces.push(wall('rect', 'wall', 'Façade (croupe)', W, null, hw, null, 1));
+        surfaces.push(wall('gable', 'gable', 'Pignon', W, null, hw, hw + W / 2 * tan, 1));
+      }
+      if (ridgeLen > 0.005) { lengths.push(length('ridge', 'Faîtage', ridgeLen, 1)); }
+      lengths.push(length('eaves', 'Égouts (long pans)', L2, 2));
+      lengths.push(length('eaves', 'Égout (croupe)', W2, 1));
+      lengths.push(length('hip', 'Arêtiers', hipLength(W2 / 2), 2));
+      lengths.push(length('verge', 'Rives (pignon)', W2 / 2 / cos, 2));
+      // Gouttière des long pans et de la croupe d'un seul tenant : 2 angles, 2 fonds (au pignon) ; un about de
+      // faîtage (au pignon), une rencontre faîtage-arêtiers, un about par arêtier.
+      counts = { ends: '2', corners: '2', ridge_ends: '1', hip_meets: '1', hip_ends: '2' };
+      downpipes(2 * perEave(L2));
     } else if (kind === 'hip4') {
       surfaces.push(pan('trapeze', 'Long pans', L2, Math.max(0, L2 - W2), W2 / 2, 2));
       surfaces.push(pan('triangle', 'Croupes', W2, null, W2 / 2, 2));

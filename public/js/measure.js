@@ -803,6 +803,7 @@
     var riseText = riseOption ? riseOption.textContent : '';
     var LABELS = {
       gable2: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
+      hip3: ['Longueur de la maison, de la croupe au pignon (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
       hip4: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente ou hauteur'],
       lshape: ['Longueur du corps principal (m)', 'Largeur du corps principal (m)', 'Pente ou hauteur'],
       mansard: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente du terrasson (partie haute)'],

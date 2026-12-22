@@ -1,5 +1,5 @@
 {{-- Dimensions de la maison pour la 3D (fenêtre du métré, simulation de couleur en 3D). --}}
-@php $kinds = ['gable2' => '2 pans', 'hip4' => '4 pans (croupes)', 'lshape' => 'Toit en L', 'mansard' => 'Mansarde', 'shed' => 'Appentis (1 pan)', 'flat' => 'Toit plat']; @endphp
+@php $kinds = ['gable2' => '2 pans', 'hip3' => '3 pans (une croupe)', 'hip4' => '4 pans (croupes)', 'lshape' => 'Toit en L', 'mansard' => 'Mansarde', 'shed' => 'Appentis (1 pan)', 'flat' => 'Toit plat']; @endphp
 <div class="line-grid">
     <div class="field"><label for="h3d-kind">Forme du toit</label>
         <select id="h3d-kind" data-h3d="kind">
