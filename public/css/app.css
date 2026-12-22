@@ -1506,3 +1506,6 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 .harvest-dismissed form { margin: 0; }
 .dup-group legend { padding: 0; margin-bottom: .5rem; float: left; width: 100%; }
 .dup-group .list { clear: both; margin: 0; }
+/* Éditeur de devis : suggestions de la bibliothèque sous la désignation d'une ligne libre. */
+.line-suggest { display: grid; gap: .375rem; margin: .375rem 0 .5rem; }
+.line-suggest > p { margin: 0; }

@@ -143,6 +143,7 @@ final class Guide
                 'steps' => [
                     'Devis → « Nouveau devis » : choisissez le client et le chantier, puis l\'objet.',
                     'Ajoutez les lignes : « Bibliothèque » reprend une prestation toute prête (libellé, description, prix, TVA) ; « Ligne libre » pour le reste ; « Section » et « Texte » pour organiser.',
+                    'En tapant la désignation d\'une ligne libre, les prestations ressemblantes de la bibliothèque s\'affichent dessous (dès 3 lettres) : touchez-en une pour remplir la ligne (unité, prix, TVA, et la description si elle est vide). La quantité tapée est gardée.',
                     'Une ligne libre à réutiliser : cochez « Garder dans ma bibliothèque » sur la ligne. À l\'enregistrement, elle est ajoutée à la bibliothèque (désignation, description, unité, prix HT, TVA ; catégorie devinée) ; si la bibliothèque l\'a déjà sous le même nom ou un nom proche, elle n\'est pas ajoutée deux fois. Aussi sur les factures.',
                     '« Surface de toiture » : entrez les pans (longueur × largeur, pente) ; l\'application calcule les m², puis « Utiliser cette quantité ».',
                     'Ajoutez des photos du chantier à faire apparaître dans le PDF.',

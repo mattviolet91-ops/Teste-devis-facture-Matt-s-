@@ -280,6 +280,109 @@
   });
   search.addEventListener('input', renderCatalog);
 
+  // ---------- Suggestions de la bibliothèque pendant la saisie d'une ligne libre ----------
+  // Dès 3 lettres : jusqu'à 5 prestations dont le nom contient tous les mots tapés (début de mot, sans les petits
+  // mots, au singulier). Un appui remplit la ligne (désignation, unité, prix, TVA ; description si elle est vide), la
+  // relie à la bibliothèque et garde la quantité tapée.
+
+  var STOP_WORDS = ['de', 'des', 'du', 'd', 'la', 'le', 'les', 'l', 'et', 'en', 'au', 'aux', 'a', 'un', 'une', 'pour', 'avec', 'sur'];
+  function nameWords(text) {
+    return normalize(text).split(/[^a-z0-9²]+/).filter(function (w) { return w && STOP_WORDS.indexOf(w) === -1; });
+  }
+  var catalogNames = data.catalog.map(function (item) { return { item: item, words: nameWords(item.name) }; });
+
+  function suggestionsFor(text) {
+    var typed = nameWords(text).map(function (w) { return w.length > 3 ? w.replace(/[sx]$/, '') : w; });
+    if (normalize(text).replace(/[^a-z0-9²]+/g, '').length < 3 || !typed.length) { return []; }
+    return catalogNames.filter(function (entry) {
+      return typed.every(function (t) { return entry.words.some(function (w) { return w.indexOf(t) === 0; }); });
+    }).sort(function (a, b) { return a.item.name.length - b.item.name.length; }).slice(0, 5).map(function (entry) { return entry.item; });
+  }
+
+  function hideSuggestions(line) {
+    var box = line.querySelector('[data-line-suggest]');
+    if (box) { box.hidden = true; }
+  }
+
+  function showSuggestions(line) {
+    var title = line.querySelector('.line-title');
+    var linked = field(line, 'catalog_item_id');
+    var found = title && linked && !linked.value ? suggestionsFor(title.value) : [];
+    var box = line.querySelector('[data-line-suggest]');
+    if (!found.length) { hideSuggestions(line); return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'line-suggest';
+      box.setAttribute('data-line-suggest', '');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'Prestations de votre bibliothèque');
+      title.after(box);
+    }
+    box.innerHTML = '';
+    var head = document.createElement('p');
+    head.className = 'small muted';
+    head.textContent = 'Dans votre bibliothèque :';
+    box.appendChild(head);
+    found.forEach(function (item) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'catalog-item';
+      button.setAttribute('data-suggest', String(item.id));
+      var label = document.createElement('span');
+      label.textContent = item.name;
+      var price = document.createElement('span');
+      price.className = 'muted small';
+      price.textContent = item.unit_price ? money(item.unit_price) + ' / ' + item.unit : 'prix à saisir';
+      button.appendChild(label);
+      button.appendChild(price);
+      box.appendChild(button);
+    });
+    box.hidden = false;
+  }
+
+  function useSuggestion(line, item) {
+    var set = function (key, value) { var input = field(line, key); if (input) { input.value = value; } };
+    set('title', item.name);
+    var description = field(line, 'description');
+    if (description && !description.value.trim()) { description.value = item.description || ''; }
+    set('unit', item.unit);
+    set('unit_price', item.unit_price ? (item.unit_price / 100).toFixed(2).replace('.', ',') : '');
+    set('vat_rate', item.vat_rate);
+    set('catalog_item_id', item.id);
+    // Prise dans la bibliothèque : plus de case « Garder dans ma bibliothèque ».
+    var keep = line.querySelector('[data-line-keep]');
+    if (keep) { keep.hidden = true; keep.querySelector('input').checked = false; }
+    hideSuggestions(line);
+    autogrow(line);
+    field(line, 'title').dispatchEvent(new Event('input', { bubbles: true }));
+    recalc();
+    var quantity = field(line, 'quantity');
+    if (quantity) { quantity.focus(); quantity.select(); }
+  }
+
+  linesBox.addEventListener('input', function (event) {
+    var line = event.target.closest('[data-line]');
+    if (line && line.getAttribute('data-type') === 'item' && event.target.matches('.line-title')) { showSuggestions(line); }
+  });
+  linesBox.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-suggest]');
+    if (!button) { return; }
+    var line = button.closest('[data-line]');
+    var item = data.catalog.filter(function (entry) { return String(entry.id) === button.getAttribute('data-suggest'); })[0];
+    if (line && item) { useSuggestion(line, item); }
+  });
+  // Sortie du champ : la liste se ferme un peu après (le temps qu'un appui sur une suggestion soit pris).
+  linesBox.addEventListener('focusout', function (event) {
+    if (!event.target.matches('.line-title')) { return; }
+    var line = event.target.closest('[data-line]');
+    setTimeout(function () {
+      if (line && !line.contains(document.activeElement && document.activeElement.closest('[data-line-suggest]'))) { hideSuggestions(line); }
+    }, 300);
+  });
+  linesBox.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && event.target.matches('.line-title')) { hideSuggestions(event.target.closest('[data-line]')); }
+  });
+
   // ---------- Totaux en direct (même règles que le serveur) ----------
 
   function field(line, key) { return line.querySelector('[name$="[' + key + ']"]'); }
