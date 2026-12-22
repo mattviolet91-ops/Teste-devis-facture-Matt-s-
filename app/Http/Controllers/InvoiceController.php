@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Project;
 use App\Models\Quote;
 use App\Services\ActivityLogger;
+use App\Services\CatalogKeeper;
 use App\Services\InvoiceService;
 use App\Services\JobCostService;
 use App\Services\Settings;
@@ -101,13 +102,14 @@ class InvoiceController extends Controller
         return view('invoices.edit', ['invoice' => $invoice] + $this->editorData($invoice, $settings));
     }
 
-    public function store(InvoiceRequest $request): RedirectResponse
+    public function store(InvoiceRequest $request, CatalogKeeper $keeper): RedirectResponse
     {
         $invoice = $this->invoices->saveDraft($this->invoices->blank(), $request->invoiceAttributes(), $request->lines());
         $this->applyProject($invoice, $request->input('project'));
         ActivityLogger::log('invoice.created', 'Facture créée (brouillon)', $invoice);
+        $kept = $request->user()?->canOpen('catalog.create') ? $keeper->keep($invoice, $request->keepInCatalog()) : '';
 
-        return redirect()->route('invoices.show', $invoice)->with('status', 'Brouillon enregistré.');
+        return redirect()->route('invoices.show', $invoice)->with('status', trim('Brouillon enregistré. '.$kept));
     }
 
     public function show(Invoice $invoice): View
@@ -139,15 +141,16 @@ class InvoiceController extends Controller
         return view('invoices.edit', ['invoice' => $invoice->load('lines')] + $this->editorData($invoice, $settings));
     }
 
-    public function update(InvoiceRequest $request, Invoice $invoice): RedirectResponse
+    public function update(InvoiceRequest $request, Invoice $invoice, CatalogKeeper $keeper): RedirectResponse
     {
         abort_unless($invoice->isDraft() && ! $invoice->isCredit(), 403, 'Seul un brouillon peut être modifié.');
 
         $this->invoices->saveDraft($invoice, $request->invoiceAttributes(), $request->lines());
         $this->applyProject($invoice, $request->input('project'));
         ActivityLogger::log('invoice.updated', 'Brouillon de facture modifié', $invoice);
+        $kept = $request->user()?->canOpen('catalog.create') ? $keeper->keep($invoice, $request->keepInCatalog()) : '';
 
-        return redirect()->route('invoices.show', $invoice)->with('status', 'Brouillon enregistré.');
+        return redirect()->route('invoices.show', $invoice)->with('status', trim('Brouillon enregistré. '.$kept));
     }
 
     /**

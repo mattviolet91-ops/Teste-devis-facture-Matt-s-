@@ -54,6 +54,9 @@
         if (!field) { return; }
         if (field.type === 'checkbox') { field.checked = !!values[key]; } else { field.value = values[key]; }
       });
+      // Ligne prise dans la bibliothèque : déjà gardée, pas de case « Garder dans ma bibliothèque ».
+      var keep = node.querySelector('[data-line-keep]');
+      if (keep && values.catalog_item_id) { keep.hidden = true; keep.querySelector('input').checked = false; }
     }
     linesBox.appendChild(node);
     renumber();

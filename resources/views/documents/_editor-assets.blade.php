@@ -2,7 +2,8 @@
 @php
     use App\Support\LineInput;
 
-    $partialData = compact('units', 'vatRates', 'steps', 'franchise');
+    // « Garder dans ma bibliothèque » : le gérant (seul à modifier la bibliothèque).
+    $partialData = compact('units', 'vatRates', 'steps', 'franchise') + ['canKeep' => (bool) auth()->user()?->canOpen('catalog.create')];
     $clientData = $clients->mapWithKeys(fn ($c) => [$c->id => $c->worksites->map(fn ($w) => ['id' => $w->id, 'label' => $w->label ? $w->label.' — '.$w->fullAddress() : $w->fullAddress()])->values()]);
     $editorData = ['catalog' => $catalog, 'franchise' => $franchise, 'defaultVatRate' => $defaultVatRate, 'worksites' => $clientData];
 @endphp

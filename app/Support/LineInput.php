@@ -55,7 +55,7 @@ final class LineInput
         return [
             'type' => $type, 'title' => '', 'description' => '', 'quantity' => '1', 'unit' => 'forfait',
             'unit_price' => '', 'vat_rate' => $defaultVatRate, 'discount_percent' => '', 'discount_mode' => 'percent',
-            'is_optional' => false, 'is_offered' => false, 'hide_prices' => false, 'catalog_item_id' => null,
+            'is_optional' => false, 'is_offered' => false, 'hide_prices' => false, 'catalog_item_id' => null, 'keep_in_catalog' => false,
         ];
     }
 

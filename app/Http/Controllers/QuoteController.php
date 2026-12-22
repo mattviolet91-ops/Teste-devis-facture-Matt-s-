@@ -11,6 +11,7 @@ use App\Models\Invoice;
 use App\Models\Quote;
 use App\Models\TextTemplate;
 use App\Services\ActivityLogger;
+use App\Services\CatalogKeeper;
 use App\Services\ClientLinkService;
 use App\Services\ProposalService;
 use App\Services\QuoteService;
@@ -126,12 +127,13 @@ class QuoteController extends Controller
         return view('quotes.edit', ['quote' => $quote] + $this->editorData($quote, $settings));
     }
 
-    public function store(QuoteRequest $request): RedirectResponse
+    public function store(QuoteRequest $request, CatalogKeeper $keeper): RedirectResponse
     {
         $quote = $this->quotes->saveDraft(new Quote(['status' => 'draft']), $request->quoteAttributes(), $request->lines());
         ActivityLogger::log('quote.created', 'Devis créé (brouillon)', $quote);
+        $kept = $request->user()?->canOpen('catalog.create') ? $keeper->keep($quote, $request->keepInCatalog()) : '';
 
-        return redirect()->route('quotes.show', $quote)->with('status', 'Brouillon enregistré.');
+        return redirect()->route('quotes.show', $quote)->with('status', trim('Brouillon enregistré. '.$kept));
     }
 
     public function show(Quote $quote): View
@@ -169,14 +171,15 @@ class QuoteController extends Controller
         return view('quotes.edit', ['quote' => $quote->load('lines')] + $this->editorData($quote, $settings));
     }
 
-    public function update(QuoteRequest $request, Quote $quote): RedirectResponse
+    public function update(QuoteRequest $request, Quote $quote, CatalogKeeper $keeper): RedirectResponse
     {
         abort_unless($quote->isDraft(), 403, 'Seul un brouillon peut être modifié.');
 
         $this->quotes->saveDraft($quote, $request->quoteAttributes(), $request->lines());
         ActivityLogger::log('quote.updated', 'Brouillon modifié', $quote);
+        $kept = $request->user()?->canOpen('catalog.create') ? $keeper->keep($quote, $request->keepInCatalog()) : '';
 
-        return redirect()->route('quotes.show', $quote)->with('status', 'Brouillon enregistré.');
+        return redirect()->route('quotes.show', $quote)->with('status', trim('Brouillon enregistré. '.$kept));
     }
 
     /** Mise à la corbeille (tout statut), récupérable 30 jours ; impossible si le devis a été facturé. */

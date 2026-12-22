@@ -143,6 +143,7 @@ final class Guide
                 'steps' => [
                     'Devis → « Nouveau devis » : choisissez le client et le chantier, puis l\'objet.',
                     'Ajoutez les lignes : « Bibliothèque » reprend une prestation toute prête (libellé, description, prix, TVA) ; « Ligne libre » pour le reste ; « Section » et « Texte » pour organiser.',
+                    'Une ligne libre à réutiliser : cochez « Garder dans ma bibliothèque » sur la ligne. À l\'enregistrement, elle est ajoutée à la bibliothèque (désignation, description, unité, prix HT, TVA ; catégorie devinée) ; si la bibliothèque l\'a déjà sous le même nom ou un nom proche, elle n\'est pas ajoutée deux fois. Aussi sur les factures.',
                     '« Surface de toiture » : entrez les pans (longueur × largeur, pente) ; l\'application calcule les m², puis « Utiliser cette quantité ».',
                     'Ajoutez des photos du chantier à faire apparaître dans le PDF.',
                     'Vérifiez avec « PDF », puis « Envoyer par email » (le PDF et un lien sont joints) ou envoyez le lien par SMS / WhatsApp.',
@@ -337,7 +338,7 @@ final class Guide
                 'id' => 'prestations', 'title' => 'Bibliothèque de prestations', 'icon' => 'book', 'route' => 'catalog.index', 'link' => 'Ouvrir la bibliothèque',
                 'intro' => 'Vos prestations toutes prêtes (libellé, description, unité, prix, TVA), reprises dans les devis en un clic.',
                 'steps' => [
-                    '« Nouvelle prestation » : nom clair (ex. « Démoussage de toiture »), description pour le client, unité (m², ml, u, h, forfait), prix HT et TVA.',
+                    '« Nouvelle prestation » : nom clair (ex. « Démoussage de toiture »), description pour le client, unité (m², ml, u, h, forfait), prix HT et TVA. Ou, depuis un devis ou une facture : « Garder dans ma bibliothèque » sur une ligne libre.',
                     'Rangez-les par catégorie pour les retrouver vite.',
                     '« Ajouter depuis mes devis » : les prestations de vos devis (ceux de l\'application et les anciens devis Wix archivés, lus dans leur PDF) qui ne sont pas encore dans la bibliothèque, de la plus fréquente à la moins fréquente, avec le prix que vous mettez le plus souvent (et l\'écart de prix), l\'unité, la description la plus récente et une catégorie proposée. Une prestation écrite de plusieurs façons (« Pose de gouttières », « Pose des gouttieres ») n\'apparaît qu\'une fois, et celles déjà dans la bibliothèque sous un nom proche ne sont pas proposées. Les PDF Wix se lisent un peu à la fois : « Lire la suite des devis Wix » continue.',
                     'Cochez celles à garder : leur nom, leur description, leur catégorie et leur TVA s\'ouvrent pour être changés avant l\'enregistrement (le prix et l\'unité se changent ensuite dans la bibliothèque). Puis « Ajouter les prestations cochées ».',

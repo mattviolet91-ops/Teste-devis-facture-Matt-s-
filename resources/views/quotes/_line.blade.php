@@ -59,6 +59,10 @@
         <div class="line-flags">
             <label class="check small"><input type="checkbox" name="{{ $n }}[is_optional]" value="1" @checked($l['is_optional']) data-calc> <span>Option (hors total, au choix du client)</span></label>
             <label class="check small"><input type="checkbox" name="{{ $n }}[is_offered]" value="1" @checked($l['is_offered']) data-calc> <span>Offert</span></label>
+            @if (! empty($canKeep))
+                {{-- Ligne libre seulement (une ligne de la bibliothèque y est déjà) : ajoutée à l'enregistrement. --}}
+                <label class="check small" data-line-keep @if ($l['catalog_item_id']) hidden @endif><input type="checkbox" name="{{ $n }}[keep_in_catalog]" value="1" @checked(! empty($l['keep_in_catalog']))> <span>Garder dans ma bibliothèque</span></label>
+            @endif
         </div>
     @endif
 </div>

@@ -8,6 +8,7 @@ use App\Support\Money;
 use App\Support\Percent;
 use App\Support\Quantity;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -49,6 +50,7 @@ abstract class DocumentRequest extends FormRequest
             'lines.*.discount_percent' => ['nullable', 'string', 'max:12'],
             'lines.*.discount_mode' => ['nullable', 'in:percent,amount'],
             'lines.*.catalog_item_id' => ['nullable', 'integer', 'exists:catalog_items,id'],
+            'lines.*.keep_in_catalog' => ['nullable', 'boolean'],
         ];
     }
 
@@ -138,7 +140,7 @@ abstract class DocumentRequest extends FormRequest
     {
         $defaultRate = (int) (VatRate::query()->where('is_default', true)->value('rate') ?? 0);
 
-        return collect($this->input('lines', []))->reject(fn ($line) => $this->ignoreBlankLines && self::isBlank($line))->map(function (array $line) use ($defaultRate) {
+        return $this->filledLines()->map(function (array $line) use ($defaultRate) {
             $type = $line['type'];
             $base = [
                 'type' => $type,
@@ -163,6 +165,22 @@ abstract class DocumentRequest extends FormRequest
                 'catalog_item_id' => ($line['catalog_item_id'] ?? null) ?: null,
             ];
         })->values()->all();
+    }
+
+    /**
+     * Pour chaque ligne de lines(), dans le même ordre : cochée « Garder dans ma bibliothèque » ?
+     *
+     * @return list<bool>
+     */
+    public function keepInCatalog(): array
+    {
+        return $this->filledLines()->map(fn (array $line) => ($line['type'] ?? '') === 'item' && ! empty($line['keep_in_catalog']))->values()->all();
+    }
+
+    /** Lignes saisies, sans celles laissées vides. */
+    private function filledLines(): Collection
+    {
+        return collect($this->input('lines', []))->reject(fn ($line) => $this->ignoreBlankLines && self::isBlank($line))->values();
     }
 
     /**

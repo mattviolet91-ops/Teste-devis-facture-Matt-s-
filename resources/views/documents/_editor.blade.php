@@ -6,7 +6,8 @@
 @php
     use App\Support\LineInput;
 
-    $partialData = compact('units', 'vatRates', 'steps', 'franchise');
+    // « Garder dans ma bibliothèque » : le gérant (seul à modifier la bibliothèque).
+    $partialData = compact('units', 'vatRates', 'steps', 'franchise') + ['canKeep' => (bool) auth()->user()?->canOpen('catalog.create')];
 @endphp
 
 <div class="card">

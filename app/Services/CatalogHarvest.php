@@ -549,18 +549,18 @@ class CatalogHarvest
     }
 
     /** @return array<int, array<string, int>> mots des noms des prestations, par catégorie */
-    private function categoryWords(): array
+    public function categoryWords(): array
     {
         $words = [];
         CatalogItem::query()->whereNotNull('category_id')->get(['name', 'category_id'])->each(function (CatalogItem $item) use (&$words) {
-            foreach (explode(' ', self::key($item->name)) as $word) {
+            foreach (explode(' ', self::looseKey($item->name)) as $word) {
                 if (mb_strlen($word) >= 4) {
                     $words[$item->category_id][$word] = ($words[$item->category_id][$word] ?? 0) + 1;
                 }
             }
         });
         foreach (CatalogCategory::query()->get(['id', 'name']) as $category) {
-            foreach (explode(' ', self::key($category->name)) as $word) {
+            foreach (explode(' ', self::looseKey($category->name)) as $word) {
                 if (mb_strlen($word) >= 4) {
                     $words[$category->id][$word] = ($words[$category->id][$word] ?? 0) + 3;
                 }
@@ -570,8 +570,13 @@ class CatalogHarvest
         return $words;
     }
 
-    /** Catégorie dont les prestations ressemblent le plus à ce nom (mots en commun), ou null. */
-    private function guessCategory(string $key, array $categories): ?int
+    /**
+     * Catégorie dont les prestations ressemblent le plus à ce nom (mots en commun), ou null.
+     *
+     * @param  string  $key  clé « proche » du nom (looseKey)
+     * @param  array<int, array<string, int>>  $categories  voir categoryWords()
+     */
+    public function guessCategory(string $key, array $categories): ?int
     {
         $best = null;
         $bestScore = 0;
