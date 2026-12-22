@@ -1496,3 +1496,13 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 .h3d-dormer { padding: .5rem 0 .25rem; border-top: 1px solid var(--border); }
 .h3d-dormer .line-grid { margin-bottom: .125rem; }
 .h3d-dormers [data-h3d-dormer-add] { margin: .5rem 0 .75rem; }
+
+/* ---------- Prestations : « Ajouter depuis mes devis », doublons ---------- */
+.harvest-edit { margin-top: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.harvest-item:has(input[data-reveal]:checked) .harvest-preview { display: none; }
+.harvest-actions { margin: .5rem 0 0; }
+.harvest-dismissed li, .harvest-near li, .dup-group li { padding: .625rem .875rem; }
+.harvest-dismissed li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.harvest-dismissed form { margin: 0; }
+.dup-group legend { padding: 0; margin-bottom: .5rem; float: left; width: 100%; }
+.dup-group .list { clear: both; margin: 0; }

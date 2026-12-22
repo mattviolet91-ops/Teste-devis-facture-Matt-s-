@@ -207,6 +207,10 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 
     Route::get('/prestations/depuis-mes-devis', [CatalogController::class, 'harvest'])->name('catalog.harvest');
     Route::post('/prestations/depuis-mes-devis', [CatalogController::class, 'harvestStore'])->middleware('throttle:10,1')->name('catalog.harvest.store');
+    Route::post('/prestations/depuis-mes-devis/retirer', [CatalogController::class, 'harvestDismiss'])->middleware('throttle:60,1')->name('catalog.harvest.dismiss');
+    Route::post('/prestations/depuis-mes-devis/remettre', [CatalogController::class, 'harvestRestore'])->middleware('throttle:60,1')->name('catalog.harvest.restore');
+    Route::get('/prestations/doublons', [CatalogController::class, 'duplicates'])->name('catalog.duplicates');
+    Route::post('/prestations/doublons', [CatalogController::class, 'duplicatesMerge'])->middleware('throttle:10,1')->name('catalog.duplicates.merge');
     Route::resource('prestations', CatalogController::class)
         ->except('show')
         ->parameters(['prestations' => 'item'])

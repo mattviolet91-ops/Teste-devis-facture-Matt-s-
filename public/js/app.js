@@ -25,7 +25,9 @@
     };
     button.addEventListener('click', function () {
       var on = button.hasAttribute('data-check-all');
-      scope.querySelectorAll('input[type="checkbox"]').forEach(function (box) { box.checked = on; });
+      scope.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+        if (box.checked !== on) { box.checked = on; box.dispatchEvent(new Event('change')); }
+      });
       count();
     });
     if (!scope.dataset.checkCounted) {
@@ -33,6 +35,28 @@
       scope.addEventListener('change', count);
       count();
     }
+  });
+
+  // Case qui montre ses champs (data-reveal = id) : cachés et pas envoyés tant qu'elle n'est pas cochée.
+  document.querySelectorAll('input[type="checkbox"][data-reveal]').forEach(function (box) {
+    var target = document.getElementById(box.getAttribute('data-reveal'));
+    if (!target) { return; }
+    var sync = function () { target.hidden = !box.checked; target.disabled = !box.checked; };
+    box.addEventListener('change', sync);
+    sync();
+  });
+
+  // Formulaire qui n'envoie que les champs changés (data-default = valeur proposée, reprise par le serveur).
+  document.querySelectorAll('form[data-only-changed]').forEach(function (form) {
+    var lines = function (value) { return String(value || '').replace(/\r\n?/g, '\n'); };
+    form.addEventListener('submit', function () {
+      form.querySelectorAll('[data-default]').forEach(function (field) {
+        if (lines(field.value) === lines(field.getAttribute('data-default'))) { field.disabled = true; }
+      });
+    });
+    window.addEventListener('pageshow', function () {
+      form.querySelectorAll('[data-default]').forEach(function (field) { field.disabled = false; });
+    });
   });
 
   // Options d'affichage de ce téléphone (menu Plus) : grands boutons.

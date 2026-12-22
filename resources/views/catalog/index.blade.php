@@ -13,6 +13,7 @@
             <div class="btn-row">
                 <a class="btn" href="{{ route('catalog.create') }}"><x-icon name="plus" /> Nouvelle prestation</a>
                 @if (auth()->user()->canOpen('catalog.harvest'))<a class="btn btn-secondary" href="{{ route('catalog.harvest') }}"><x-icon name="magic-wand" /> Ajouter depuis mes devis</a>@endif
+                @if ($duplicates)<a class="btn btn-secondary" href="{{ route('catalog.duplicates') }}"><x-icon name="copy" /> Doublons ({{ $duplicates }})</a>@endif
             </div>
         @endif
     </div>

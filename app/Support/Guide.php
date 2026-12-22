@@ -339,9 +339,12 @@ final class Guide
                 'steps' => [
                     '« Nouvelle prestation » : nom clair (ex. « Démoussage de toiture »), description pour le client, unité (m², ml, u, h, forfait), prix HT et TVA.',
                     'Rangez-les par catégorie pour les retrouver vite.',
-                    '« Ajouter depuis mes devis » : les prestations de vos devis (ceux de l\'application et les anciens devis Wix archivés, lus dans leur PDF) qui ne sont pas encore dans la bibliothèque, de la plus fréquente à la moins fréquente, avec le prix que vous mettez le plus souvent (et l\'écart de prix), l\'unité, la description la plus récente et une catégorie proposée. Cochez celles à garder, puis « Ajouter les prestations cochées ». Les PDF Wix se lisent un peu à la fois : « Lire la suite des devis Wix » continue.',
+                    '« Ajouter depuis mes devis » : les prestations de vos devis (ceux de l\'application et les anciens devis Wix archivés, lus dans leur PDF) qui ne sont pas encore dans la bibliothèque, de la plus fréquente à la moins fréquente, avec le prix que vous mettez le plus souvent (et l\'écart de prix), l\'unité, la description la plus récente et une catégorie proposée. Une prestation écrite de plusieurs façons (« Pose de gouttières », « Pose des gouttieres ») n\'apparaît qu\'une fois, et celles déjà dans la bibliothèque sous un nom proche ne sont pas proposées. Les PDF Wix se lisent un peu à la fois : « Lire la suite des devis Wix » continue.',
+                    'Cochez celles à garder : leur nom, leur description, leur catégorie et leur TVA s\'ouvrent pour être changés avant l\'enregistrement (le prix et l\'unité se changent ensuite dans la bibliothèque). Puis « Ajouter les prestations cochées ».',
+                    '« Retirer de la liste » : la prestation n\'est plus jamais proposée. « Voir les prestations retirées », en bas de la page, permet de la remettre dans la liste.',
+                    '« Doublons » (s\'il y en a) : les prestations enregistrées deux fois ou plus sous le même nom ou presque. Cochez celle à garder dans chaque groupe (la plus utilisée est cochée d\'avance), ou « Ce ne sont pas des doublons », puis confirmez : les autres sont supprimées et ce qui les utilisait passe à celle gardée.',
                 ],
-                'tips' => ['Modifier une prestation ne change pas les devis déjà faits.', '« Ajouter depuis mes devis » ne modifie ni vos devis ni les prestations déjà enregistrées.'],
+                'tips' => ['Modifier une prestation ne change pas les devis déjà faits.', '« Ajouter depuis mes devis » ne modifie ni vos devis ni les prestations déjà enregistrées.', 'Supprimer un doublon ne change pas le texte de vos devis et factures.'],
             ],
             [
                 'id' => 'emails', 'title' => 'Emails', 'icon' => 'mail', 'route' => 'emails.index', 'link' => 'Voir les emails envoyés',
