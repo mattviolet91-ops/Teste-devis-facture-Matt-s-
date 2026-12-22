@@ -40,7 +40,8 @@ function mainHeight(t, x, y) {
   const tan = Math.tan((t.slope || 0) * DEG), d = t.overhang || 0, L = t.L, W = t.W;
   if (t.kind === 'flat') { return Math.abs(x) <= L / 2 && Math.abs(y) <= W / 2 ? t.wall : null; }
   if (Math.abs(x) > L / 2 + d || Math.abs(y) > W / 2 + d) { return null; }
-  if (t.kind === 'gable2') { return t.wall + (W / 2 - Math.abs(y)) * tan; }
+  // coyau : { run, rise } : le bas du pan se relève (jusqu'à rise mètres au bord, sur run mètres), comme souvent.
+  if (t.kind === 'gable2') { const e = W / 2 + d - Math.abs(y); return t.wall + (W / 2 - Math.abs(y)) * tan + (t.coyau && e < t.coyau.run ? t.coyau.rise * (1 - e / t.coyau.run) : 0); }
   if (t.kind === 'hip4') { return t.wall + Math.min(W / 2 - Math.abs(y), L / 2 - Math.abs(x)) * tan; }
   if (t.kind === 'halfhip') { return t.wall + Math.min(W / 2 - Math.abs(y), L / 2 - x) * tan; }   // pignon à l'ouest, croupe à l'est
   if (t.kind === 'shed') { return t.wall + (W / 2 - y) * tan; }   // haut du pan côté y = -W/2 (contre la maison)
@@ -76,8 +77,17 @@ function run(s, config) {
       for (let c = 0; c < fr.w; c++) {
         const x = fr.xmin + (c + 0.5) * fr.px, y = fr.ymax - (r + 0.5) * fr.py;
         const [X, Y] = toXY(fr.lat0 + y / fr.kLat, fr.lon0 + x / fr.kLon);
-        // Toit horizontal, posé sur le sol au milieu du bâtiment ; le terrain peut être en pente.
-        const g = ground(X, Y), z = heightAt(s, X, Y);
+        // Toit horizontal, posé sur le sol au milieu du bâtiment ; le terrain peut être en pente. sampling « max » :
+        // le plus haut de 3 × 3 points dans la case (comme un vrai relevé, les bords verticaux y sont adoucis).
+        const g = ground(X, Y);
+        let z = heightAt(s, X, Y);
+        if (s.sampling === 'max') {
+          for (let k = 0; k < 9; k++) {
+            const [Xk, Yk] = toXY(fr.lat0 + (y + ((k % 3) - 1) * fr.py / 3) / fr.kLat, fr.lon0 + (x + (Math.floor(k / 3) - 1) * fr.px / 3) / fr.kLon);
+            const zk = heightAt(s, Xk, Yk);
+            if (zk !== null && (z === null || zk > z)) { z = zk; }
+          }
+        }
         mnt[r * fr.w + c] = g;
         mns[r * fr.w + c] = (z === null ? g : ground(0, 0) + z) + noise(s.noise === undefined ? 0.03 : s.noise);
       }
@@ -85,7 +95,8 @@ function run(s, config) {
   }
   const res = Auto.analyse(fr, mns, mnt);
   const choice = Object.assign({ kind: res.kind, slope: res.slope === null ? '' : String(res.slope), overhang: res.overhang === null ? '' : Core.input(res.overhang), wallHeight: '', roof: true, walls: true }, s.choice || {});
-  // Lucarnes choisies par leur côté (leur ordre dépend du relevé).
+  // Pans et lucarnes choisis par leur orientation (leur ordre dépend du relevé).
+  if (choice.panCompass) { choice.pans = Auto.panList(res, choice.kind).filter((p) => choice.panCompass.includes(p.compass)).map((p) => p.key); }
   if (choice.dormerCompass) { choice.dormers = (res.dormers || []).map((d, i) => (d.compass === choice.dormerCompass ? i : -1)).filter((i) => i >= 0); }
   const rows = Auto.rows(res, choice, Core);
   // Comme le métré : le toit sous les lucarnes est retiré du pan (n° de sa ligne parmi celles ajoutées).

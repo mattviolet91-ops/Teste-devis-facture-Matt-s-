@@ -89,7 +89,7 @@ class MeasurementAutoTest extends TestCase
             // Lucarnes, à 70 cm du mur : au sud une jacobine, une rampante, une capucine ; au nord un chien-assis et
             // une petite jacobine (x : le long du faîtage ; hf : hauteur de façade).
             ['name' => 'dormers', 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => self::$dormers]]],
-            ['name' => 'dormers-north', 'polygon' => self::rect(12, 9, 20), 'choice' => ['pans' => ['a'], 'dormerCompass' => 'nord'], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => self::$dormers]]],
+            ['name' => 'dormers-north', 'polygon' => self::rect(12, 9, 20), 'choice' => ['panCompass' => ['nord'], 'dormerCompass' => 'nord'], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => self::$dormers]]],
             ['name' => 'dormers-hip4', 'polygon' => self::rect(14, 10, -10), 'roofs' => [['kind' => 'hip4', 'L' => 14, 'W' => 10, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -10, 'dormers' => [
                 ['type' => 'gable', 'x' => -2, 'side' => -1, 'wd' => 1.4, 'hf' => 1.3, 'slope' => 45],
                 ['type' => 'reverse', 'x' => 2, 'side' => 1, 'wd' => 2, 'hf' => 1.4, 'slope' => 10],
@@ -99,10 +99,17 @@ class MeasurementAutoTest extends TestCase
                 'chimneys' => [['x' => -4, 'y' => -2.5, 'w' => 0.6, 'd' => 0.9, 'top' => 6.45], ['x' => 1, 'y' => 0, 'w' => 0.8, 'd' => 0.6, 'top' => 8.1], ['x' => 4.5, 'y' => 2.2, 'w' => 1.2, 'd' => 1, 'top' => 6.6]],
                 'dormers' => [['type' => 'reverse', 'x' => -1, 'side' => 1, 'wd' => 2.2, 'hf' => 1.3, 'slope' => 10]]]]],
             ['name' => 'noisy', 'noise' => 0.12, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 30, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15]]],
+            // Comme un vrai relevé : chaque case prend le plus haut de ses points (bords de façade adoucis), bas des pans
+            // relevés de 25 cm (coyau), bruit.
+            ['name' => 'dormers-real', 'sampling' => 'max', 'noise' => 0.06, 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'coyau' => ['run' => 0.8, 'rise' => 0.25], 'dormers' => self::$dormers]]],
+            ['name' => 'chimneys-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'coyau' => ['run' => 0.8, 'rise' => 0.25],
+                'chimneys' => [['x' => -4, 'y' => -2.5, 'w' => 0.6, 'd' => 0.9, 'top' => 6.45], ['x' => 1, 'y' => 0, 'w' => 0.8, 'd' => 0.6, 'top' => 8.1], ['x' => 4.5, 'y' => 2.2, 'w' => 1.2, 'd' => 1, 'top' => 6.6]],
+                'dormers' => [['type' => 'reverse', 'x' => -1, 'side' => 1, 'wd' => 2.2, 'hf' => 1.3, 'slope' => 10]]]]],
+            ['name' => 'plain-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15, 'coyau' => ['run' => 0.8, 'rise' => 0.25]]]],
             // Pans choisis : un des 2 pans, un long pan et une croupe, 2 pans de la maison en L.
-            ['name' => 'gable2-one', 'polygon' => self::rect(12, 8, 25), 'choice' => ['pans' => ['b']], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3, 'angle' => 25]]],
-            ['name' => 'hip4-two', 'polygon' => self::rect(14, 9, -10), 'choice' => ['pans' => ['a', 'c']], 'roofs' => [['kind' => 'hip4', 'L' => 14, 'W' => 9, 'slope' => 30, 'overhang' => 0.5, 'wall' => 2.8, 'angle' => -10]]],
-            ['name' => 'lshape-two', 'polygon' => self::turn([[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 20), 'choice' => ['pans' => ['p0', 'p2']], 'roofs' => [
+            ['name' => 'gable2-one', 'polygon' => self::rect(12, 8, 25), 'choice' => ['panCompass' => ['nord-ouest']], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3, 'angle' => 25]]],
+            ['name' => 'hip4-two', 'polygon' => self::rect(14, 9, -10), 'choice' => ['panCompass' => ['nord', 'ouest']], 'roofs' => [['kind' => 'hip4', 'L' => 14, 'W' => 9, 'slope' => 30, 'overhang' => 0.5, 'wall' => 2.8, 'angle' => -10]]],
+            ['name' => 'lshape-two', 'polygon' => self::turn([[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 20), 'choice' => ['panCompass' => ['nord', 'ouest']], 'roofs' => [
                 ['kind' => 'gable2', 'L' => 12, 'W' => 7, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20],
                 ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 110, 'cx' => self::turn([[2, -4.75]], 20)[0][0], 'cy' => self::turn([[2, -4.75]], 20)[0][1]],
             ]],
@@ -362,6 +369,12 @@ class MeasurementAutoTest extends TestCase
         $this->assertSame([], $r['calc']['problems']);
         $this->assertSame(5, collect($r['rows']['lengths'])->filter(fn ($l) => str_ends_with($l['label'], ' – Solins des jouées'))->count());
 
+        // Comme un vrai relevé (bords adoucis, bas des pans relevés) : les 5 aussi, dont le chien-assis au nord.
+        $real = $this->roof('dormers-real');
+        $this->assertCount(5, $real['dormers']);
+        $this->assertSame('nord', $this->dormerOfType($real, 'reverse')['compass']);
+        $this->assertSame(3, collect($real['dormers'])->where('compass', 'sud')->count());
+
         // Toit à 4 pans : une jacobine au sud, un chien-assis au nord.
         $hip = $this->roof('dormers-hip4');
         $this->assertSame('hip4', $hip['kind']);
@@ -377,7 +390,11 @@ class MeasurementAutoTest extends TestCase
         $this->assertCount(1, $r['dormers']);
         $this->assertSame(['reverse', 'nord'], [$r['dormers'][0]['type'], $r['dormers'][0]['compass']]);
 
-        foreach (['noisy', 'gable2', 'hip4', 'flat', 'shed', 'terrace', 'lshape', 'halfhip', 'step', 'levels', 'sloped'] as $name) {
+        $real = $this->roof('chimneys-real');
+        $this->assertCount(1, $real['dormers']);
+        $this->assertSame(['reverse', 'nord'], [$real['dormers'][0]['type'], $real['dormers'][0]['compass']]);
+
+        foreach (['noisy', 'plain-real', 'gable2', 'hip4', 'flat', 'shed', 'terrace', 'lshape', 'halfhip', 'step', 'levels', 'sloped'] as $name) {
             $this->assertSame([], $this->roof($name)['dormers'], $name);
         }
     }
@@ -386,7 +403,8 @@ class MeasurementAutoTest extends TestCase
     {
         // 2 pans : un seul pan refait, avec tout son faîtage, son égout et ses deux rives.
         $one = $this->roof('gable2-one');
-        $this->assertSame(['a:sud-est', 'b:nord-ouest'], collect($one['panList'])->map(fn ($p) => $p['key'].':'.$p['name'])->all());
+        $this->assertSame(['a', 'b'], array_column($one['panList'], 'key'));
+        $this->assertSame(['nord-ouest', 'sud-est'], collect($one['panList'])->pluck('name')->sort()->values()->all());
         $roofs = array_values(array_filter($one['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
         $this->assertSame(['Pan nord-ouest'], array_column($roofs, 'label'));
         $this->assertEqualsWithDelta(137.5 / 2, $one['calc']['by_surface']['roof'], 137.5 / 2 * 0.03);

@@ -627,7 +627,7 @@
     result.pans = pans.map(function (p) {
       return {
         slope: p.slope, compass: p.compass, share: round(p.count / Math.max(1, totalCount), 3), span: p.span, depth: p.depth, u: p.u,
-        shape: strips(p.cells, geo).map(function (st) { return [st]; }), center: centerOf(p.cells, geo)
+        shape: strips(p.cells, geo), center: centerOf(p.cells, geo)
       };
     });
     result.slope = kind === 'flat' ? 0 : Math.round(slopeAll);
@@ -646,7 +646,7 @@
       return {
         type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, pan: pans.indexOf(d.host),
         compass: d.compass, u: d.u, side: d.u[0] * axis[0] + d.u[1] * axis[1] >= 0 ? 'front' : 'back',
-        shape: strips(d.cells, geo).map(function (st) { return [st]; }), center: centerOf(d.cells, geo)
+        shape: strips(d.cells, geo), center: centerOf(d.cells, geo)
       };
     });
     if (result.dormers.length) {
@@ -1132,7 +1132,8 @@
       grow(i0, r0 + 1, c0); grow(i0, r0 - 1, c0); grow(i0, r0, c0 + 1); grow(i0, r0, c0 - 1);
     }
     // Points nettement au-dessus de leur pan (35 cm), en morceaux d'un seul tenant (voisins directs et en biais),
-    // avec autour ceux qui dépassent encore un peu (12 cm) : le fond de la bosse, là où elle rejoint le toit.
+    // avec à côté et derrière ceux qui dépassent encore un peu (12 cm) : le fond de la bosse, là où elle rejoint le
+    // toit (pas devant : le bas d'un vrai pan est souvent un peu relevé, sa façade ne se verrait plus).
     var lift = function (i) { return owner[i] >= 0 && !isNaN(z[i]) ? above(owner[i], i) : 0; };
     var up = new Uint8Array(n), seen = new Uint8Array(n), found = [];
     roof.forEach(function (i) { if (lift(i) > 0.35) { up[i] = 1; } });
@@ -1141,13 +1142,13 @@
       var part = [start], stack = [start], rim = [];
       seen[start] = 1;
       while (stack.length) {
-        var i = stack.pop(), r = Math.floor(i / w), c = i % w;
+        var i = stack.pop(), r = Math.floor(i / w), c = i % w, down = pans[owner[i]].u;
         for (var dr = -1; dr <= 1; dr++) {
           for (var dc = -1; dc <= 1; dc++) {
             var rr = r + dr, cc = c + dc, j = rr * w + cc;
             if (rr < 0 || cc < 0 || rr >= h || cc >= w || seen[j] || !isRoof[j]) { continue; }
             if (up[j]) { seen[j] = 1; part.push(j); stack.push(j); }
-            else if (lift(j) > 0.12) { seen[j] = 1; rim.push(j); }
+            else if (lift(j) > 0.12 && dc * g.px * down[0] - dr * g.py * down[1] < 0.3 * g.px) { seen[j] = 1; rim.push(j); }
           }
         }
       }
@@ -1166,8 +1167,26 @@
     var votes = {};
     cells.forEach(function (i) { votes[owner[i]] = (votes[owner[i]] || 0) + 1; });
     var k = Number(Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0]);
+    // Posée sur un seul pan (pas à la rencontre de deux toits) ...
+    if (votes[k] < cells.length * 0.7) { return null; }
     var host = pans[k], u = host.u, t = [-u[1], u[0]], tanA = Math.tan(host.slope * DEG), inside = {};
     cells.forEach(function (i) { inside[i] = 1; });
+    // ... et entourée de son pan : la plupart des points autour d'elle sont sur son plan (pas un bord de toit, une
+    // véranda, un arbre).
+    var around = 0, plain = 0, met = {};
+    cells.forEach(function (i) {
+      var r = Math.floor(i / w), c = i % w;
+      for (var dr = -1; dr <= 1; dr++) {
+        for (var dc = -1; dc <= 1; dc++) {
+          var rr = r + dr, cc = c + dc, j = rr * w + cc;
+          if (rr < 0 || cc < 0 || rr >= g.h || cc >= w || inside[j] || met[j]) { continue; }
+          met[j] = 1;
+          around++;
+          if (owner[j] === k && !isNaN(g.z[j]) && Math.abs(above(k, j)) < 0.25) { plain++; }
+        }
+      }
+    });
+    if (plain < around * 0.5) { return null; }
     // Repère de la bosse : s en travers de la pente, v en remontant la pente.
     var pts = cells.map(function (i, n) {
       var p = xy(i);
@@ -1189,30 +1208,35 @@
       var c = Math.floor((p.x + dx * g.px - g.xmin) / g.px), r = Math.floor((g.ymax - (p.y + dy * g.py)) / g.py), j = r * w + c;
       return c < 0 || r < 0 || c >= w || r >= g.h || inside[j] || isNaN(g.z[j]) ? null : j;
     };
-    // Façade : devant, une marche d'au moins 40 cm au-dessus du pan ; au fond, la bosse rejoint le pan : son dernier
-    // rang dépasse au plus de ce que le pan monte en un pas et demi (une cheminée a un mur derrière).
-    var drops = [], backs = [];
+    // Façade : sur son premier mètre, la bosse dépasse d'au moins 40 cm le toit juste devant elle (le relevé adoucit
+    // le bord : le premier rang n'est souvent qu'à moitié haut) ; au fond, elle rejoint le pan : son dernier rang
+    // dépasse au plus de ce que le pan monte en un pas et demi (une cheminée a un mur derrière).
+    var before = [], backs = [];
     pts.forEach(function (p) {
       var f = next(p, u[0], u[1]), b = next(p, -u[0], -u[1]);
-      if (f !== null) { drops.push(p.r - above(k, f)); }
+      if (f !== null) { before.push(above(k, f)); }
       if (b !== null) { backs.push(p.r - above(k, b)); }
     });
-    if (drops.length < 2 || quantile(drops, 0.5) < 0.4) { return null; }
+    var front = pts.filter(function (p) { return p.core && p.v - vmin < 2 * g.py; }).map(function (p) { return p.r; });
+    if (before.length < 2 || !front.length || quantile(front, 0.75) - quantile(before, 0.5) < 0.4) { return null; }
     if (backs.length >= 2 && quantile(backs, 0.5) > Math.max(0.6, 0.15 + 1.5 * g.py * tanA)) { return null; }
     // Dessus : z = z0 + gv·v + kx·|s − faîtage|, lisse ; le faîtage d'une lucarne à 2 pans n'est pas toujours au
     // milieu des points relevés (un point tous les 50 cm) : celui qui colle le mieux, de préférence au milieu.
+    // Sur les points nettement au-dessus du pan (le pourtour d'un vrai toit n'est pas tout à fait plan).
+    var onTop = pts.filter(function (p) { return p.core; });
+    if (onTop.length < 4) { onTop = pts; }
     var mid = (smin + smax) / 2, fit = null, sc = mid;
     for (var step = 0; step <= 8; step++) {
       var at0 = smin + (smax - smin) * step / 8;
-      var f0 = lsq3(pts.map(function (p) { return [1, p.v - vmin, Math.abs(p.s - at0)]; }), pts.map(function (p) { return p.z; }));
+      var f0 = lsq3(onTop.map(function (p) { return [1, p.v - vmin, Math.abs(p.s - at0)]; }), onTop.map(function (p) { return p.z; }));
       if (f0 && (!fit || f0.rms + 0.02 * Math.abs(at0 - mid) < fit.rms + 0.02 * Math.abs(sc - mid))) { fit = f0; sc = at0; }
     }
-    if (!fit || fit.rms > 0.25) { return null; }
+    if (!fit || fit.rms > 0.35) { return null; }
     var gv = fit.b[1], kx = fit.b[2], type, tanB;
     // La bosse rejoint le pan au fond : elle monte moins vite que lui (sinon : un morceau de toit plus haut).
     if (tanA - gv < 0.25) { return null; }
-    // Dessus plat et petit : une cheminée, un coffre.
-    if (kx > -0.35 && Math.abs(gv) < 0.05 && area < 2.5) { return null; }
+    // Dessus presque plat (moins de 6°) et petit : une cheminée, un coffre (une rampante a plus de pente).
+    if (kx > -0.35 && gv > -0.02 && gv < 0.1 && area < 3) { return null; }
     if (kx < -0.35) {
       // 2 pans ; sa croupe devant (capucine) fait monter le premier rang.
       type = gv > 0.15 ? 'hip' : 'gable';
@@ -1228,7 +1252,10 @@
     // du pan au même endroit, ramenée au nu de la façade (un quart de point devant le premier rang).
     var at = [sc * t[0] - vmin * u[0], sc * t[1] - vmin * u[1]];
     var top = fit.b[0] + (type === 'gable' || type === 'hip' ? -tanB * width / 2 : 0);
-    var hf = Math.max(0.4, top - level(k, at[0], at[1]) + g.py * 0.25 * Math.max(0, tanA - gv));
+    var hf = top - level(k, at[0], at[1]) + g.py * 0.25 * Math.max(0, tanA - gv);
+    // Une façade d'au moins 60 cm (une fenêtre y tient) ; large et basse : une marche du toit ; étroite et très haute
+    // devant : une cheminée sur un toit raide, pas une lucarne.
+    if (!(hf >= 0.6) || (width > 3.5 && hf < 1) || (width < 1.6 && hf > 2)) { return null; }
     // Profondeur au sol, comme le modèle de lucarne : là où son égout (2 pans) ou son toit rejoint le pan.
     var run = type === 'gable' || type === 'hip' ? tanA : (type === 'shed' ? tanA - tanB : tanA + tanB);
     var depth = run > 0.05 ? hf / run : extentV;

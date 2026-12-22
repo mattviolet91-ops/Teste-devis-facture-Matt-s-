@@ -322,9 +322,10 @@
   }
 
   // Dessin d'un pan ou d'une lucarne sur la photo : forme en couleur (barrée de blanc si laissée) et son numéro.
+  // Formes en bandes (relevé point par point : pans d'un toit découpé, lucarnes) : sans contour, seulement colorées.
   function panShape(shape, center, color, badge, onTap) {
-    var L = window.L, dormer = badge.charAt(0) === 'L';
-    var poly = L.polygon(shape.map(function (ring) { return [ring]; }), { color: color, weight: 2, fillColor: color, fillOpacity: 0.3, bubblingMouseEvents: false });
+    var L = window.L, dormer = badge.charAt(0) === 'L', strips = shape.length > 1;
+    var poly = L.polygon(shape.map(function (ring) { return [ring]; }), { stroke: !strips, color: color, weight: 2, fillColor: color, fillOpacity: 0.3, bubblingMouseEvents: false });
     poly.on('click', onTap);
     // Numéro du pan au-dessus de ceux des lucarnes.
     var mark = center ? L.marker(center, {
@@ -333,14 +334,16 @@
     }) : null;
     auto.shapes.addLayer(poly);
     if (mark) { auto.shapes.addLayer(mark); }
-    return { poly: poly, mark: mark, color: color, badge: badge };
+    return { poly: poly, mark: mark, color: color, badge: badge, strips: strips };
   }
 
   function paintShape(item, on) {
     if (!item) { return; }
-    item.poly.setStyle(on
-      ? { color: item.color, weight: 2, dashArray: null, fillColor: item.color, fillOpacity: 0.3 }
-      : { color: '#FFFFFF', weight: 2, dashArray: '5 5', fillColor: '#0B2530', fillOpacity: 0.12 });
+    item.poly.setStyle(item.strips
+      ? { fillColor: on ? item.color : '#0B2530', fillOpacity: on ? 0.38 : 0.15 }
+      : (on
+        ? { color: item.color, weight: 2, dashArray: null, fillColor: item.color, fillOpacity: 0.3 }
+        : { color: '#FFFFFF', weight: 2, dashArray: '5 5', fillColor: '#0B2530', fillOpacity: 0.12 }));
     var el = item.mark && item.mark.getElement();
     if (el) {
       el.textContent = item.badge;
