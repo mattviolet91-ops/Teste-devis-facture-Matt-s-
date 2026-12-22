@@ -110,6 +110,20 @@ class MeasurementAutoTest extends TestCase
             ['name' => 'hip3-low', 'sampling' => 'max', 'noise' => 0.1, 'polygon' => self::rect(13, 9, 15), 'roofs' => [['kind' => 'halfhip', 'L' => 13, 'W' => 9, 'slope' => 20, 'overhang' => 0.5, 'wall' => 3, 'angle' => 15]]],
             ['name' => 'gable2-low', 'sampling' => 'max', 'noise' => 0.1, 'polygon' => self::rect(13, 9, 45), 'roofs' => [['kind' => 'gable2', 'L' => 13, 'W' => 9, 'slope' => 20, 'overhang' => 0.5, 'wall' => 3, 'angle' => 45]]],
             ['name' => 'hip4-long', 'polygon' => self::rect(30, 6, 10), 'roofs' => [['kind' => 'hip4', 'L' => 30, 'W' => 6, 'slope' => 30, 'overhang' => 0.4, 'wall' => 3, 'angle' => 10]]],
+            // Arbre (6,50 m de haut) contre le mur d'un bout, sa ramure au-dessus du bord du toit ; ou un à chaque bout.
+            ['name' => 'hip4-tree', 'polygon' => self::rect(12, 9, 30), 'roofs' => [
+                ['kind' => 'hip4', 'L' => 12, 'W' => 9, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3, 'angle' => 30],
+                ['kind' => 'flat', 'L' => 4, 'W' => 6, 'wall' => 6.5, 'angle' => 30, 'cx' => self::turn([[7.2, 0]], 30)[0][0], 'cy' => self::turn([[7.2, 0]], 30)[0][1]],
+            ]],
+            ['name' => 'hip4-trees', 'polygon' => self::rect(12, 9), 'roofs' => [
+                ['kind' => 'hip4', 'L' => 12, 'W' => 9, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3],
+                ['kind' => 'flat', 'L' => 4, 'W' => 6, 'wall' => 6.5, 'cx' => 7.6],
+                ['kind' => 'flat', 'L' => 4, 'W' => 6, 'wall' => 6.5, 'cx' => -7.6],
+            ]],
+            ['name' => 'halfhip-tree', 'polygon' => self::rect(12, 8), 'roofs' => [
+                ['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3],
+                ['kind' => 'flat', 'L' => 4, 'W' => 6, 'wall' => 6.5, 'cx' => 7.2],
+            ]],
             ['name' => 'halfhip-two', 'polygon' => self::rect(12, 8, 20), 'choice' => ['panCompass' => ['sud', 'est']], 'roofs' => [['kind' => 'halfhip', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20]]],
             ['name' => 'plain-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15, 'coyau' => ['run' => 0.8, 'rise' => 0.25]]]],
             // Pans choisis : un des 2 pans, un long pan et une croupe, 2 pans de la maison en L.
@@ -308,6 +322,18 @@ class MeasurementAutoTest extends TestCase
         $long = $this->roof('hip4-long');
         $this->assertSame('gable2', $long['kind']);
         $this->assertStringContainsString('Forme à vérifier : aucun bout du toit ne monte en pignon : c\'est peut-être un toit à 4 pans (croupes).', implode(' ', $long['warnings']));
+    }
+
+    public function test_a_tree_against_an_end_wall_is_not_taken_for_a_gable(): void
+    {
+        // Un arbre (ou un bâtiment collé) contre le mur d'un bout fait monter le relevé comme un pignon : ce bout
+        // ne dit rien de la forme (avant : « c'est peut-être un toit à 3 pans », ou « à 2 pans » avec deux arbres).
+        foreach (['hip4-tree' => 'hip4', 'hip4-trees' => 'hip4', 'halfhip-tree' => 'hip3'] as $name => $kind) {
+            $r = $this->roof($name);
+            $this->assertSame($kind, $r['kind'], $name);
+            $this->assertSame([], array_values(array_filter($r['warnings'], fn ($w) => str_contains($w, 'Forme à vérifier'))), $name);
+            $this->assertStringContainsString('quelque chose de haut touche le mur', implode(' ', $r['warnings']), $name);
+        }
     }
 
     public function test_a_lower_lean_to_makes_no_false_hip_or_valley(): void

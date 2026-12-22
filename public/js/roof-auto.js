@@ -626,30 +626,6 @@
       delete e.profile;
     });
 
-    // Forme à vérifier : un pignon monte le long de son mur, une croupe non. Les bouts du toit (murs en travers du
-    // faîtage) disent si le relevé a vu les croupes ; sinon, la forme probable est proposée.
-    if (kind === 'gable2' || kind === 'hip3' || kind === 'hip4') {
-      // Chaque bout (les murs en travers du faîtage, d'un côté puis de l'autre) monte s'il monte sur la moitié de sa longueur.
-      var alongA = [-axis[1], axis[0]], bySide = {};
-      edges.forEach(function (e) {
-        if (e.counted < 1 || Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.9) { return; }
-        var key = e.out[0] * alongA[0] + e.out[1] * alongA[1] >= 0 ? 'plus' : 'minus', side = bySide[key] = bySide[key] || { len: 0, up: 0 };
-        side.len += e.counted;
-        if (e.gableArea > 0) { side.up += e.counted; }
-      });
-      var ends = Object.keys(bySide).map(function (k) { return bySide[k]; });
-      var rising = ends.filter(function (sd) { return sd.up >= sd.len * 0.5; }).length, flatEnds = ends.length - rising;
-      var guess = null;
-      if (kind === 'gable2' && flatEnds) { guess = rising ? 'hip3' : 'hip4'; }
-      if (kind === 'hip4' && rising) { guess = flatEnds ? 'hip3' : 'gable2'; }
-      if (kind === 'hip3' && ends.length >= 2 && rising !== 1) { guess = rising ? 'gable2' : 'hip4'; }
-      if (guess) {
-        var shapes = { gable2: '2 pans', hip3: '3 pans (une croupe)', hip4: '4 pans (croupes)' };
-        warnings.push('Forme à vérifier : ' + (rising ? (rising > 1 ? 'les deux bouts' : 'un bout') + ' du toit ' + (rising > 1 ? 'montent' : 'monte') + ' en pignon' : 'aucun bout du toit ne monte en pignon')
-          + (flatEnds && rising ? ', l\'autre non' : '') + ' : c\'est peut-être un toit à ' + shapes[guess] + '. Regardez la photo et changez « Forme du toit » si besoin.');
-      }
-    }
-
     // Le long de chaque mur libre (tous les 50 cm) : hauteur du toit à 60 cm à l'intérieur (le contour
     // peut être décalé de quelques dizaines de centimètres), débord (là où le toit retombe à mi-hauteur
     // vers l'extérieur, hauteurs lissées entre les points du relevé) et ce qui reste haut contre le mur.
@@ -705,6 +681,40 @@
       e.attached = tried >= 3 && tall >= tried * 0.6;
       if (!e.attached && inner.length >= 2) { e.eave = quantile(inner, 0.5); }
     });
+
+    // Forme à vérifier : un pignon monte le long de son mur, une croupe non. Les bouts du toit (murs en travers du
+    // faîtage) disent si le relevé a vu les croupes ; sinon, la forme probable est proposée. Un bout mitoyen ne dit
+    // rien ; quelque chose de haut contre le mur (bâtiment voisin, arbre) peut faire croire à un pignon, pas à une croupe.
+    if (kind === 'gable2' || kind === 'hip3' || kind === 'hip4') {
+      // Chaque bout (les murs en travers du faîtage, d'un côté puis de l'autre) monte s'il monte sur la moitié de sa
+      // longueur ; un bout qui ne monte qu'à cause des murs où quelque chose de haut touche ne dit rien.
+      var alongA = [-axis[1], axis[0]], bySide = {};
+      edges.forEach(function (e) {
+        if (e.counted < 1 || Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.9) { return; }
+        var key = e.out[0] * alongA[0] + e.out[1] * alongA[1] >= 0 ? 'plus' : 'minus';
+        var side = bySide[key] = bySide[key] || { len: 0, up: 0, lenSure: 0, upSure: 0 }, up = e.gableArea > 0;
+        side.len += e.counted;
+        if (up) { side.up += e.counted; }
+        if (!(e.attached && up)) { side.lenSure += e.counted; if (up) { side.upSure += e.counted; } }
+      });
+      var ends = Object.keys(bySide).map(function (k) { return bySide[k]; }).filter(function (sd) {
+        return sd.up < sd.len * 0.5 || (sd.lenSure > 0 && sd.upSure >= sd.lenSure * 0.5);
+      });
+      var rising = ends.filter(function (sd) { return sd.up >= sd.len * 0.5; }).length, flatEnds = ends.length - rising;
+      // Un seul bout lisible (l'autre mitoyen ou caché) : une croupe vue, ou un pignon vu, fait penser à 3 pans.
+      var guess = null;
+      if (kind === 'gable2' && flatEnds) { guess = flatEnds > 1 ? 'hip4' : 'hip3'; }
+      if (kind === 'hip4' && rising) { guess = rising > 1 ? 'gable2' : 'hip3'; }
+      if (kind === 'hip3' && ends.length >= 2 && rising !== 1) { guess = rising ? 'gable2' : 'hip4'; }
+      if (guess) {
+        var shapes = { gable2: '2 pans', hip3: '3 pans (une croupe)', hip4: '4 pans (croupes)' };
+        var seen = rising > 1 ? 'les deux bouts du toit montent en pignon'
+          : rising ? 'un bout du toit monte en pignon' + (flatEnds ? ', l\'autre non' : '')
+            : flatEnds > 1 ? 'aucun bout du toit ne monte en pignon' : 'un bout du toit ne monte pas en pignon';
+        warnings.push('Forme à vérifier : ' + seen + ' : c\'est peut-être un toit à ' + shapes[guess] + '. Regardez la photo et changez « Forme du toit » si besoin.');
+      }
+    }
+
     var levels = [];
     edges.forEach(function (e) { if (e.eave !== undefined) { levels.push({ z: e.eave, w: e.counted }); } });
     // Égout de référence (pignons, murs sans mesure) : médiane des égouts, pondérée par leur longueur.
