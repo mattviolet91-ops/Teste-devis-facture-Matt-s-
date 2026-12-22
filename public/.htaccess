@@ -31,3 +31,19 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# Pages et fichiers compressés avant l'envoi : 5 à 18 fois plus légers sur le réseau du téléphone.
+# (Chaque bloc ne s'applique que si le module existe chez l'hébergeur : sinon il est ignoré, rien ne change.)
+<IfModule mod_deflate.c>
+    <IfModule mod_filter.c>
+        AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/x-javascript application/json application/manifest+json image/svg+xml application/xml text/xml
+    </IfModule>
+</IfModule>
+
+# Styles, scripts et polices gardés par le téléphone : leur adresse change à chaque mise à jour (?v=…), donc jamais
+# de vieille version. Sauf sw.js (hors connexion, notifications) et s.js (statistiques du site internet).
+<IfModule mod_headers.c>
+    <FilesMatch "^(?!(sw|s)\.js$).+\.(css|js|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>
