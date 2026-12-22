@@ -18,6 +18,15 @@ class MeasurementAutoTest extends TestCase
 
     private static ?array $out = null;
 
+    /** Lucarnes du toit d'essai (2 pans de 12 × 9 m à 45°). */
+    private static array $dormers = [
+        ['type' => 'gable', 'x' => -3.5, 'side' => -1, 'wd' => 1.4, 'hf' => 1.2, 'slope' => 45],
+        ['type' => 'shed', 'x' => 0, 'side' => -1, 'wd' => 1.8, 'hf' => 1.1, 'slope' => 15],
+        ['type' => 'hip', 'x' => 3.5, 'side' => -1, 'wd' => 1.4, 'hf' => 1.2, 'slope' => 45],
+        ['type' => 'reverse', 'x' => -2, 'side' => 1, 'wd' => 1.8, 'hf' => 1.3, 'slope' => 12],
+        ['type' => 'gable', 'x' => 3, 'side' => 1, 'wd' => 1.2, 'hf' => 1.1, 'slope' => 50],
+    ];
+
     /** Rectangle L × W centré en (cx, cy), côté L tourné de $angle degrés. */
     private static function rect(float $l, float $w, float $angle = 0, float $cx = 0, float $cy = 0): array
     {
@@ -77,6 +86,26 @@ class MeasurementAutoTest extends TestCase
             ['name' => 'nolidar-slope', 'polygon' => self::rect(11, 8, 15), 'lidar' => false, 'props' => ['hauteur' => 5.5], 'choice' => ['kind' => 'gable2', 'slope' => '35', 'overhang' => '0,3']],
             // Terrain en pente (12 cm par mètre vers le nord) : murs plus hauts au sud.
             ['name' => 'sloped', 'polygon' => self::rect(12, 8), 'groundSlope' => [0, 0.12], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3]]],
+            // Lucarnes, à 70 cm du mur : au sud une jacobine, une rampante, une capucine ; au nord un chien-assis et
+            // une petite jacobine (x : le long du faîtage ; hf : hauteur de façade).
+            ['name' => 'dormers', 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => self::$dormers]]],
+            ['name' => 'dormers-north', 'polygon' => self::rect(12, 9, 20), 'choice' => ['pans' => ['a'], 'dormerCompass' => 'nord'], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => self::$dormers]]],
+            ['name' => 'dormers-hip4', 'polygon' => self::rect(14, 10, -10), 'roofs' => [['kind' => 'hip4', 'L' => 14, 'W' => 10, 'slope' => 40, 'overhang' => 0.4, 'wall' => 3, 'angle' => -10, 'dormers' => [
+                ['type' => 'gable', 'x' => -2, 'side' => -1, 'wd' => 1.4, 'hf' => 1.3, 'slope' => 45],
+                ['type' => 'reverse', 'x' => 2, 'side' => 1, 'wd' => 2, 'hf' => 1.4, 'slope' => 10],
+            ]]]],
+            // Trois cheminées (au milieu du pan, sur le faîtage, une grosse souche) et un chien-assis ; relevé bruité.
+            ['name' => 'chimneys', 'noise' => 0.08, 'polygon' => self::rect(12, 9, 20), 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20,
+                'chimneys' => [['x' => -4, 'y' => -2.5, 'w' => 0.6, 'd' => 0.9, 'top' => 6.45], ['x' => 1, 'y' => 0, 'w' => 0.8, 'd' => 0.6, 'top' => 8.1], ['x' => 4.5, 'y' => 2.2, 'w' => 1.2, 'd' => 1, 'top' => 6.6]],
+                'dormers' => [['type' => 'reverse', 'x' => -1, 'side' => 1, 'wd' => 2.2, 'hf' => 1.3, 'slope' => 10]]]]],
+            ['name' => 'noisy', 'noise' => 0.12, 'polygon' => self::rect(11, 8, -15), 'roofs' => [['kind' => 'gable2', 'L' => 11, 'W' => 8, 'slope' => 30, 'overhang' => 0.4, 'wall' => 3, 'angle' => -15]]],
+            // Pans choisis : un des 2 pans, un long pan et une croupe, 2 pans de la maison en L.
+            ['name' => 'gable2-one', 'polygon' => self::rect(12, 8, 25), 'choice' => ['pans' => ['b']], 'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 35, 'overhang' => 0.4, 'wall' => 3, 'angle' => 25]]],
+            ['name' => 'hip4-two', 'polygon' => self::rect(14, 9, -10), 'choice' => ['pans' => ['a', 'c']], 'roofs' => [['kind' => 'hip4', 'L' => 14, 'W' => 9, 'slope' => 30, 'overhang' => 0.5, 'wall' => 2.8, 'angle' => -10]]],
+            ['name' => 'lshape-two', 'polygon' => self::turn([[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 20), 'choice' => ['pans' => ['p0', 'p2']], 'roofs' => [
+                ['kind' => 'gable2', 'L' => 12, 'W' => 7, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20],
+                ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 110, 'cx' => self::turn([[2, -4.75]], 20)[0][0], 'cy' => self::turn([[2, -4.75]], 20)[0][1]],
+            ]],
         ];
         $process = new Process([$node, base_path('tests/js/roof-auto-cli.js')]);
         $process->setInput(json_encode([
@@ -281,6 +310,117 @@ class MeasurementAutoTest extends TestCase
         foreach (['gable2', 'hip4', 'lshape', 'halfhip', 'terrace', 'sloped', 'flat'] as $name) {
             $this->assertSame([], array_values(array_filter(array_keys($this->surfaces($this->roof($name))), fn ($l) => str_contains($l, 'au-dessus'))), $name);
         }
+    }
+
+    /** @return array<string, array<string, mixed>> la lucarne trouvée de cette sorte (une seule) */
+    private function dormerOfType(array $r, string $type): array
+    {
+        $found = array_values(array_filter($r['dormers'], fn ($d) => $d['type'] === $type));
+        $this->assertCount(1, $found, $type);
+
+        return $found[0];
+    }
+
+    public function test_dormers_and_reverse_dormers_are_found_in_the_laser_survey(): void
+    {
+        $r = $this->roof('dormers');
+
+        // 5 lucarnes : au nord le chien-assis et une jacobine, au sud la rampante et deux à 2 pans (la capucine
+        // peut être vue comme une jacobine) ; sortes et cotes à ± un point du relevé (50 cm).
+        $this->assertCount(5, $r['dormers']);
+        $this->assertStringContainsString('5 lucarnes repérées dans le relevé (en bleu-vert sur la photo)', implode(' ', $r['warnings']));
+        $reverse = $this->dormerOfType($r, 'reverse');
+        $this->assertSame('nord', $reverse['compass']);
+        $this->assertEqualsWithDelta(1.8, $reverse['width'], 0.45);
+        $this->assertEqualsWithDelta(1.3, $reverse['frontHeight'], 0.35);
+        $this->assertEqualsWithDelta(1.07, $reverse['depth'], 0.4);
+        $this->assertEqualsWithDelta(12, $reverse['slope'], 5);
+        $shed = $this->dormerOfType($r, 'shed');
+        $this->assertSame('sud', $shed['compass']);
+        $this->assertEqualsWithDelta(1.8, $shed['width'], 0.45);
+        $this->assertEqualsWithDelta(1.1, $shed['frontHeight'], 0.35);
+        $this->assertEqualsWithDelta(1.5, $shed['depth'], 0.45);
+        $this->assertEqualsWithDelta(15, $shed['slope'], 5);
+        $twoPans = array_values(array_filter($r['dormers'], fn ($d) => in_array($d['type'], ['gable', 'hip'], true)));
+        $this->assertCount(3, $twoPans);
+        $this->assertSame(['nord', 'sud', 'sud'], collect($twoPans)->pluck('compass')->sort()->values()->all());
+        foreach ($twoPans as $d) {
+            $this->assertEqualsWithDelta(1.3, $d['width'], 0.45);
+            $this->assertEqualsWithDelta(1.15, $d['frontHeight'], 0.35);
+        }
+
+        // Au métré : chaque lucarne par le modèle de lucarne, nommée comme sur la photo, et le toit sous elle retiré
+        // des pans de toiture (1re ligne ajoutée).
+        $labels = collect($r['rows']['surfaces'])->pluck('label');
+        $this->assertSame(1, $labels->filter(fn ($l) => preg_match('/^L\d – Toit de chien-assis$/', $l))->count());
+        $this->assertSame(1, $labels->filter(fn ($l) => preg_match('/^L\d – Toit de lucarne rampante$/', $l))->count());
+        $this->assertCount(5, $r['rows']['openings']);
+        foreach ($r['rows']['openings'] as $o) {
+            $this->assertMatchesRegularExpression('/^Sous la lucarne L\d \(toit retiré\)$/', $o['label']);
+            $this->assertSame(0, $o['surfaceRow']);
+        }
+        $this->assertSame([], $r['calc']['problems']);
+        $this->assertSame(5, collect($r['rows']['lengths'])->filter(fn ($l) => str_ends_with($l['label'], ' – Solins des jouées'))->count());
+
+        // Toit à 4 pans : une jacobine au sud, un chien-assis au nord.
+        $hip = $this->roof('dormers-hip4');
+        $this->assertSame('hip4', $hip['kind']);
+        $this->assertCount(2, $hip['dormers']);
+        $this->assertSame('nord', $this->dormerOfType($hip, 'reverse')['compass']);
+        $this->assertEqualsWithDelta(1.4, $this->dormerOfType($hip, 'reverse')['frontHeight'], 0.35);
+    }
+
+    public function test_chimneys_noise_and_plain_roofs_make_no_false_dormer(): void
+    {
+        // Les cheminées ne sont pas des lucarnes (un mur derrière, un dessus plat) ; le chien-assis, si.
+        $r = $this->roof('chimneys');
+        $this->assertCount(1, $r['dormers']);
+        $this->assertSame(['reverse', 'nord'], [$r['dormers'][0]['type'], $r['dormers'][0]['compass']]);
+
+        foreach (['noisy', 'gable2', 'hip4', 'flat', 'shed', 'terrace', 'lshape', 'halfhip', 'step', 'levels', 'sloped'] as $name) {
+            $this->assertSame([], $this->roof($name)['dormers'], $name);
+        }
+    }
+
+    public function test_chosen_pans_get_their_own_lines(): void
+    {
+        // 2 pans : un seul pan refait, avec tout son faîtage, son égout et ses deux rives.
+        $one = $this->roof('gable2-one');
+        $this->assertSame(['a:sud-est', 'b:nord-ouest'], collect($one['panList'])->map(fn ($p) => $p['key'].':'.$p['name'])->all());
+        $roofs = array_values(array_filter($one['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
+        $this->assertSame(['Pan nord-ouest'], array_column($roofs, 'label'));
+        $this->assertEqualsWithDelta(137.5 / 2, $one['calc']['by_surface']['roof'], 137.5 / 2 * 0.03);
+        $this->assertEqualsWithDelta(12.8, $one['calc']['by_length']['ridge'], 0.3);
+        $this->assertEqualsWithDelta(12.8, $one['calc']['by_length']['eaves'], 0.3);
+        $this->assertEqualsWithDelta(21.5 / 2, $one['calc']['by_length']['verge'], 0.4);
+
+        // 4 pans : le long pan nord et la croupe ouest ; 3 arêtiers (les leurs), un angle de gouttière entre eux.
+        $two = $this->roof('hip4-two');
+        $roofs = array_values(array_filter($two['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
+        $this->assertSame(['Pan nord', 'Pan ouest (croupe)'], array_column($roofs, 'label'));
+        $this->assertEqualsWithDelta(173.2 / 2, $two['calc']['by_surface']['roof'], 173.2 / 2 * 0.04);
+        $this->assertSame('3', collect($two['rows']['lengths'])->firstWhere('type', 'hip')['count']);
+        $this->assertSame(['ends' => '2', 'corners' => '1'], $two['rows']['counts']);
+
+        // Maison en L : pans nord et ouest ; les deux faîtages les touchent, une seule noue (celle du pan ouest).
+        $ls = $this->roof('lshape-two');
+        $roofs = array_values(array_filter($ls['rows']['surfaces'], fn ($s) => $s['type'] === 'roof'));
+        $this->assertSame(['Pan nord', 'Pan ouest'], array_column($roofs, 'label'));
+        $this->assertSame(['Faîtage 1 (relevé)', 'Faîtage 2 (relevé)', 'Noue (relevé)'], array_keys($this->lines($ls)));
+        $this->assertLessThan(0.6 * $this->roof('lshape')['calc']['by_surface']['roof'], $ls['calc']['by_surface']['roof']);
+        foreach ($ls['panList'] as $p) {
+            $this->assertGreaterThan(0, $p['shapes']);
+            $this->assertTrue($p['center']);
+        }
+
+        // Pan nord seul et ses lucarnes : le toit sous elles est retiré de ce pan (1re ligne).
+        $north = $this->roof('dormers-north');
+        $roofs = array_values(array_filter($north['rows']['surfaces'], fn ($s) => $s['type'] === 'roof' && ! preg_match('/^L\d/', $s['label'])));
+        $this->assertSame(['Pan nord'], array_column($roofs, 'label'));
+        $this->assertCount(2, $north['rows']['openings']);
+        $this->assertSame([0, 0], array_column($north['rows']['openings'], 'surfaceRow'));
+        $this->assertSame(1, collect($north['rows']['surfaces'])->filter(fn ($s) => str_ends_with($s['label'], 'Toit de chien-assis'))->count());
+        $this->assertSame(0, collect($north['rows']['surfaces'])->filter(fn ($s) => str_ends_with($s['label'], 'Toit de lucarne rampante'))->count());
     }
 
     public function test_without_laser_survey_the_slope_is_asked(): void

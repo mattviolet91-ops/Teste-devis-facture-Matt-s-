@@ -53,6 +53,17 @@
                 <div class="field"><label for="auto-wall">Hauteur des murs (m)</label><input id="auto-wall" type="text" inputmode="decimal" data-auto-wall placeholder="ex. 3"></div>
             </div>
             <button type="button" class="link-btn small slope-measure" data-slope-measure="[data-auto-slope]" hidden><x-icon name="crosshair" /> Mesurer la pente avec le téléphone</button>
+            {{-- Pans et lucarnes à mesurer : tous au départ ; cochés ici ou touchés sur la photo. --}}
+            <fieldset class="auto-pans" data-auto-pans hidden>
+                <legend>Pans à mesurer</legend>
+                <label class="check small"><input type="checkbox" data-auto-all checked> <span><strong>Toute la toiture</strong></span></label>
+                <div class="auto-pan-list" data-auto-pan-list></div>
+                <div data-auto-dormer-box hidden>
+                    <p class="auto-pan-title small">Lucarnes et chiens-assis trouvés</p>
+                    <div class="auto-pan-list" data-auto-dormer-list></div>
+                </div>
+                <p class="small muted auto-pan-hint">Touchez un pan ou une lucarne sur la photo pour le prendre ou le laisser. Un pan laissé laisse aussi ses lucarnes.</p>
+            </fieldset>
             <label class="check small"><input type="checkbox" data-auto-roof checked> <span>Toiture : pans et longueurs</span></label>
             <label class="check small"><input type="checkbox" data-auto-walls checked> <span>Façades et pignons (portes et fenêtres à ajouter dans « Ouvertures »)</span></label>
             <label class="check small"><input type="checkbox" data-auto-replace> <span>Remplacer les surfaces, ouvertures et longueurs déjà saisies</span></label>

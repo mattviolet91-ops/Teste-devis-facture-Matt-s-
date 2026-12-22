@@ -634,6 +634,8 @@
    * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
    * dormerType (lucarne) : 'gable' (2 pans, jacobine), 'hip' (à croupe, capucine), 'shed' (rampante, 1 pan)
    * ou 'reverse' (chien-assis, 1 pan en pente inversée).
+   * faces (mesure automatique, 2 pans ou 4 pans) : pans choisis [{ key, name, on }] ; 2 pans : a et b ; 4 pans :
+   * a et b (long pans), c et d (croupes), dans l'ordre du tour du toit a, c, b, d. Absent : tout le toit.
    */
   function roofTemplate(p) {
     var problems = [];
@@ -687,7 +689,30 @@
     };
 
     var surfaces = [], lengths = [], counts = {}, openings = [];
-    if (kind === 'hip4') {
+    // Une partie des pans seulement (mesure automatique) : un pan par ligne, avec ses longueurs.
+    var faces = Array.isArray(p.faces) ? p.faces : null, on = {}, names = {};
+    if (faces) { faces.forEach(function (f) { on[f.key] = !!f.on; names[f.key] = String(f.name || f.key); }); }
+    var partial = !!faces && faces.some(function (f) { return !f.on; });
+    if (kind === 'hip4' && partial) {
+      // Long pans a et b, croupes c et d ; arêtiers entre un long pan et une croupe ; gouttière : un angle entre
+      // deux pans voisins choisis, deux fonds par bout de gouttière.
+      ['a', 'b'].forEach(function (k) { if (on[k]) { surfaces.push(pan('trapeze', 'Pan ' + names[k], L2, Math.max(0, L2 - W2), W2 / 2, 1)); } });
+      ['c', 'd'].forEach(function (k) { if (on[k]) { surfaces.push(pan('triangle', 'Pan ' + names[k] + ' (croupe)', W2, null, W2 / 2, 1)); } });
+      if ((on.a || on.b) && L2 - W2 > 0.005) { lengths.push(length('ridge', 'Faîtage', L2 - W2, 1)); }
+      ['a', 'b', 'c', 'd'].forEach(function (k) {
+        if (on[k]) { lengths.push(length('eaves', 'Égout (pan ' + names[k] + ')', k === 'a' || k === 'b' ? L2 : W2, 1)); }
+      });
+      var hips = 0, corners = 0, ring = ['a', 'c', 'b', 'd'];
+      ring.forEach(function (k, i) {
+        var next = ring[(i + 1) % 4];
+        if (on[k] || on[next]) { hips++; }
+        if (on[k] && on[next]) { corners++; }
+      });
+      if (hips) { lengths.push(length('hip', 'Arêtiers', hipLength(W2 / 2), hips)); }
+      var chosen = ring.filter(function (k) { return on[k]; }).length;
+      counts = { ends: String(2 * (chosen - corners)), corners: String(corners) };
+      downpipes(((on.a ? 1 : 0) + (on.b ? 1 : 0)) * perEave(L2));
+    } else if (kind === 'hip4') {
       surfaces.push(pan('trapeze', 'Long pans', L2, Math.max(0, L2 - W2), W2 / 2, 2));
       surfaces.push(pan('triangle', 'Croupes', W2, null, W2 / 2, 2));
       if (hw > 0) {
@@ -801,6 +826,16 @@
         lengths.push(length('flashing', 'Solins des jouées', solin(hf / W - tan), 2 * times));
         hole(W, hf / W - tan);
       }
+    } else if (kind === 'gable2' && partial) {
+      // 2 pans, un seul choisi : son pan, son égout, ses rives ; le faîtage (refait avec lui).
+      var chosenPans = ['a', 'b'].filter(function (k) { return on[k]; });
+      chosenPans.forEach(function (k) { surfaces.push(pan('rect', 'Pan ' + names[k], L2, null, W2 / 2, 1)); });
+      if (chosenPans.length) { lengths.push(length('ridge', 'Faîtage', L2, 1)); }
+      chosenPans.forEach(function (k) {
+        lengths.push(length('eaves', 'Égout (pan ' + names[k] + ')', L2, 1));
+        lengths.push(length('verge', 'Rives (pan ' + names[k] + ')', W2 / 2 / cos, 2));
+      });
+      downpipes(chosenPans.length * perEave(L2));
     } else {
       surfaces.push(pan('rect', 'Pans de toiture', L2, null, W2 / 2, 2));
       if (hw > 0) {

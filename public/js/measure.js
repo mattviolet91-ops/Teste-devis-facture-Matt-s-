@@ -924,6 +924,8 @@
         brisisSlope: n(p.brisisSlope), brisisHeight: n(p.brisisHeight), source: p.source || 'modele'
       };
       if (kept) { house.dormers = kept; }
+      // Mesure automatique : les lucarnes trouvées dans le relevé laser (et prises) remplacent les autres.
+      if (Array.isArray(p.dormers) && p.dormers.length) { house.dormers = p.dormers.slice(0, 4); }
       if (p.approx) { house.approx = true; }
     } else {
       return;
@@ -942,8 +944,17 @@
       if ((detail.surfaces || []).length) { removeEmpty('surfaces', ['a', 'b', 'h', 'h2']); }
       if ((detail.lengths || []).length) { removeEmpty('lengths', ['length']); }
     }
+    // Ouvertures (toit retiré sous les lucarnes) : déduites de leur pan, la surface n° surfaceRow (à partir de 0)
+    // parmi celles ajoutées ici.
+    var before = rows('surfaces').length;
     (detail.surfaces || []).forEach(function (values) { addRow('surfaces', values); });
     (detail.lengths || []).forEach(function (values) { addRow('lengths', values); });
+    if ((detail.openings || []).length) { removeEmpty('openings', ['kind', 'label', 'w', 'h']); }
+    (detail.openings || []).forEach(function (o) {
+      var values = Object.assign({}, o, { surface: String(before + (Number(o.surfaceRow) || 0) + 1) });
+      delete values.surfaceRow;
+      addRow('openings', values);
+    });
     renumber();
     recalc();
     say(detail.message || 'Ajouté depuis la vue aérienne : vérifiez la pente et les dimensions sur place.');

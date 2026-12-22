@@ -148,12 +148,19 @@
 
   // ---------- Mesure automatique : bâtiment touché, contour et relevé laser de l'IGN ----------
   var found = null;      // point de l'adresse trouvée
-  var auto = { seq: 0, layer: null, lines: null, result: null, latlngs: null };
+  // pans : pans de la forme choisie (Auto.panList), on : pans pris (clé → oui/non), dormerOn : lucarnes prises,
+  // hosts : pan de chaque lucarne, shapes : dessin des pans et lucarnes sur la photo.
+  var auto = { seq: 0, layer: null, lines: null, result: null, latlngs: null, pans: [], on: {}, dormerOn: [], hosts: [], shapes: null, items: {} };
   var autoBox = q('[data-auto-result]');
   var autoFields = q('[data-auto-fields]');
   var autoProblems = q('[data-auto-problems]');
   var autoPreview = q('[data-auto-preview]');
   var field = function (name) { return q('[data-auto-' + name + ']'); };
+  var panBox = q('[data-auto-pans]'), panListBox = q('[data-auto-pan-list]');
+  var dormerBox = q('[data-auto-dormer-box]'), dormerListBox = q('[data-auto-dormer-list]');
+  var PAN_COLORS = ['#2563EB', '#E11D48', '#16A34A', '#9333EA', '#EA580C', '#A16207', '#DB2777', '#7C2D12'];
+  var DORMER_COLOR = '#0D9488';
+  var DORMER_NAMES = { gable: 'Lucarne à 2 pans', hip: 'Lucarne à croupe', shed: 'Lucarne rampante', reverse: 'Chien-assis' };
 
   function autoSay(text, warn) {
     autoBox.textContent = '';
@@ -168,6 +175,7 @@
     auto.result = null;
     if (auto.layer) { auto.layer.remove(); auto.layer = null; }
     if (auto.lines) { auto.lines.remove(); auto.lines = null; }
+    clearPans();
     autoFields.hidden = true;
     autoProblems.hidden = true;
     autoPreview.textContent = '';
@@ -268,13 +276,160 @@
     });
     autoFields.hidden = false;
     autoPreview.textContent = '';
+    buildPans();
     preview();
   }
 
+  // ---------- Pans et lucarnes à mesurer : tous au départ ; cochés dans la liste ou touchés sur la photo ----------
+  function clearPans() {
+    if (auto.shapes) { auto.shapes.remove(); auto.shapes = null; }
+    auto.pans = [];
+    auto.on = {};
+    auto.dormerOn = [];
+    auto.hosts = [];
+    auto.items = {};
+    panListBox.textContent = '';
+    dormerListBox.textContent = '';
+    panBox.hidden = true;
+    dormerBox.hidden = true;
+  }
+
+  // Une ligne de la liste : case, pastille (numéro, couleur du dessin), nom, surface.
+  function panItem(box, badge, color, text, onChange) {
+    var label = document.createElement('label');
+    label.className = 'check small';
+    var input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = true;
+    input.addEventListener('change', function () { onChange(input.checked); });
+    var dot = document.createElement('span');
+    dot.className = 'auto-pan-badge';
+    dot.style.background = color;
+    dot.textContent = badge;
+    var name = document.createElement('span');
+    name.textContent = text;
+    var area = document.createElement('span');
+    area.className = 'auto-pan-area';
+    var words = document.createElement('span');
+    words.appendChild(name);
+    words.appendChild(document.createTextNode(' '));
+    words.appendChild(area);
+    label.appendChild(input);
+    label.appendChild(dot);
+    label.appendChild(words);
+    box.appendChild(label);
+    return { input: input, area: area };
+  }
+
+  // Dessin d'un pan ou d'une lucarne sur la photo : forme en couleur (barrée de blanc si laissée) et son numéro.
+  function panShape(shape, center, color, badge, onTap) {
+    var L = window.L, dormer = badge.charAt(0) === 'L';
+    var poly = L.polygon(shape.map(function (ring) { return [ring]; }), { color: color, weight: 2, fillColor: color, fillOpacity: 0.3, bubblingMouseEvents: false });
+    poly.on('click', onTap);
+    // Numéro du pan au-dessus de ceux des lucarnes.
+    var mark = center ? L.marker(center, {
+      icon: L.divIcon({ className: 'auto-map-label' + (dormer ? ' is-dormer' : ''), html: badge, iconSize: dormer ? [28, 20] : [28, 28] }),
+      interactive: false, keyboard: false, zIndexOffset: dormer ? 0 : 1000
+    }) : null;
+    auto.shapes.addLayer(poly);
+    if (mark) { auto.shapes.addLayer(mark); }
+    return { poly: poly, mark: mark, color: color, badge: badge };
+  }
+
+  function paintShape(item, on) {
+    if (!item) { return; }
+    item.poly.setStyle(on
+      ? { color: item.color, weight: 2, dashArray: null, fillColor: item.color, fillOpacity: 0.3 }
+      : { color: '#FFFFFF', weight: 2, dashArray: '5 5', fillColor: '#0B2530', fillOpacity: 0.12 });
+    var el = item.mark && item.mark.getElement();
+    if (el) {
+      el.textContent = item.badge;
+      el.style.borderColor = item.color;
+      el.classList.toggle('is-off', !on);
+    }
+  }
+
+  // Pans de la forme choisie (2 pans, 4 pans, un pan par ligne…) et lucarnes trouvées, tous pris.
+  function buildPans() {
+    clearPans();
+    var res = auto.result, kind = field('kind').value;
+    if (!res || !window.L) { return; }
+    auto.shapes = window.L.layerGroup().addTo(map);
+    auto.pans = Auto.panList(res, kind);
+    auto.hosts = Auto.dormerHosts(res, kind);
+    auto.pans.forEach(function (p, i) {
+      var color = PAN_COLORS[i % PAN_COLORS.length], badge = String(i + 1);
+      auto.on[p.key] = true;
+      var item = panItem(panListBox, badge, color, kind === 'flat' ? 'Toit plat' : 'Pan ' + p.name + (p.slope ? ' · ' + Core.format(p.slope, 0) + '°' : ''), function (on) { setPan(p.key, on); });
+      if (p.shape && p.shape.length) { item.shape = panShape(p.shape, p.center, color, badge, function () { setPan(p.key, !auto.on[p.key]); }); }
+      auto.items[p.key] = item;
+    });
+    (res.dormers || []).forEach(function (d, i) {
+      var badge = 'L' + (i + 1), host = auto.pans.filter(function (p) { return p.key === auto.hosts[i]; })[0];
+      auto.dormerOn[i] = true;
+      var item = panItem(dormerListBox, badge, DORMER_COLOR, (DORMER_NAMES[d.type] || 'Lucarne') + ' · ' + Core.format(d.width, 1) + ' × ' + Core.format(d.depth, 1)
+        + '\u00a0m, façade ' + Core.format(d.frontHeight, 1) + '\u00a0m' + (host ? ' · pan ' + host.name : ''), function (on) { setDormer(i, on); });
+      if (d.shape && d.shape.length) { item.shape = panShape(d.shape, d.center, DORMER_COLOR, badge, function () { setDormer(i, !auto.dormerOn[i]); }); }
+      auto.items['L' + i] = item;
+    });
+    // Faîtages, arêtiers et noues restent visibles par-dessus.
+    if (auto.lines) { auto.lines.eachLayer(function (l) { l.bringToFront(); }); }
+    dormerBox.hidden = !(res.dormers || []).length;
+    panBox.hidden = !auto.pans.length && dormerBox.hidden;
+    syncPans();
+  }
+
+  // Pan pris ou laissé : ses lucarnes le suivent.
+  function setPan(key, on) {
+    auto.on[key] = on;
+    auto.hosts.forEach(function (host, i) { if (host === key) { auto.dormerOn[i] = on; } });
+    syncPans();
+    preview();
+  }
+  function setDormer(i, on) {
+    auto.dormerOn[i] = on;
+    syncPans();
+    preview();
+  }
+  function syncPans() {
+    auto.pans.forEach(function (p) {
+      var item = auto.items[p.key];
+      item.input.checked = !!auto.on[p.key];
+      paintShape(item.shape, !!auto.on[p.key]);
+    });
+    auto.dormerOn.forEach(function (on, i) {
+      var item = auto.items['L' + i];
+      item.input.checked = on;
+      paintShape(item.shape, on);
+    });
+    field('all').checked = auto.pans.every(function (p) { return auto.on[p.key]; });
+  }
+  field('all').addEventListener('change', function () {
+    var on = field('all').checked;
+    auto.pans.forEach(function (p) { auto.on[p.key] = on; });
+    auto.dormerOn = auto.dormerOn.map(function () { return on; });
+    syncPans();
+    preview();
+  });
+
+  // Surface de chaque pan seul (sans ses lucarnes), à côté de son nom.
+  function panAreas() {
+    var base = choice();
+    auto.pans.forEach(function (p) {
+      var rows = Auto.rows(auto.result, Object.assign({}, base, { pans: [p.key], dormers: [], walls: false, roof: true }), Core);
+      var area = rows.problems.length ? 0 : Core.calculate({ surfaces: rows.surfaces, lengths: [], counts: {} }, config).by_surface.roof;
+      auto.items[p.key].area.textContent = area > 0 ? '· ' + Core.format(area, 1) + ' m²' : '';
+    });
+  }
+
   function choice() {
+    var keys = auto.pans.filter(function (p) { return auto.on[p.key]; }).map(function (p) { return p.key; });
+    var dormers = [];
+    auto.dormerOn.forEach(function (on, i) { if (on) { dormers.push(i); } });
     return {
       kind: field('kind').value, slope: field('slope').value.trim(), overhang: field('overhang').value.trim(), wallHeight: field('wall').value.trim(),
-      roof: field('roof').checked, walls: field('walls').checked
+      roof: field('roof').checked, walls: field('walls').checked,
+      pans: keys.length === auto.pans.length ? null : keys, dormers: dormers.length === auto.dormerOn.length ? null : dormers
     };
   }
 
@@ -282,10 +437,20 @@
   function preview() {
     if (!auto.result) { return null; }
     var rows = Auto.rows(auto.result, choice(), Core);
+    // Pans et lucarnes : seulement avec la toiture (leur dessin aussi).
+    var roofOn = field('roof').checked;
+    panBox.hidden = !roofOn || (!auto.pans.length && !auto.dormerOn.length);
+    if (auto.shapes) {
+      if (roofOn && !map.hasLayer(auto.shapes)) { auto.shapes.addTo(map); syncPans(); }
+      if (!roofOn && map.hasLayer(auto.shapes)) { auto.shapes.remove(); }
+    }
+    if (roofOn && auto.pans.length) { panAreas(); }
     autoProblems.hidden = !rows.problems.length;
     autoProblems.textContent = rows.problems.join(' ');
     if (rows.problems.length || (!rows.surfaces.length && !rows.lengths.length)) { autoPreview.textContent = ''; return rows; }
-    var calc = Core.calculate({ surfaces: rows.surfaces, lengths: rows.lengths, counts: rows.counts }, config);
+    // Le toit sous les lucarnes est retiré de leur pan (n° de sa ligne parmi celles ajoutées).
+    var openings = rows.openings.map(function (o) { return Object.assign({}, o, { surface: String(o.surfaceRow + 1) }); });
+    var calc = Core.calculate({ surfaces: rows.surfaces, openings: openings, lengths: rows.lengths, counts: rows.counts }, config);
     var bits = [];
     if (calc.by_surface.roof > 0) { bits.push('Toiture ≈ ' + Core.format(calc.by_surface.roof) + ' m²'); }
     ['ridge', 'eaves', 'verge', 'hip', 'valley'].forEach(function (t) {
@@ -297,17 +462,23 @@
     return rows;
   }
 
-  autoFields.addEventListener('input', preview);
+  autoFields.addEventListener('input', function (event) { if (event.target.type !== 'checkbox') { preview(); } });
   autoFields.addEventListener('change', function (event) {
     var t = event.target;
     if (t.matches('input[type="text"]') && Core.isExpression(t.value) && Core.number(t.value) > 0) { t.value = Core.input(Core.number(t.value)); }
-    preview();
+    // Autre forme : d'autres pans, tous pris.
+    if (t === field('kind')) { buildPans(); }
+    if (!t.closest('[data-auto-pans]')) { preview(); }
   });
 
   q('[data-auto-apply]').addEventListener('click', function () {
     var rows = preview();
     if (!rows || rows.problems.length) { return; }
-    if (!rows.surfaces.length && !rows.lengths.length) { autoProblems.hidden = false; autoProblems.textContent = 'Cochez la toiture, les façades, ou les deux.'; return; }
+    if (!rows.surfaces.length && !rows.lengths.length) {
+      autoProblems.hidden = false;
+      autoProblems.textContent = field('roof').checked ? 'Prenez au moins un pan ou une lucarne (ou cochez les façades).' : 'Cochez la toiture, les façades, ou les deux.';
+      return;
+    }
     var replace = field('replace').checked;
     // La maison mesurée, pour la voir en 3D : forme, dimensions, pente, débord, hauteur des murs.
     var ch = choice(), res = auto.result, kind = ch.kind || res.kind;
@@ -317,10 +488,35 @@
       kind: model, length: Core.round(dims.L), width: Core.round(dims.W), slope: ch.slope, slopeUnit: 'deg', overhang: ch.overhang,
       wallHeight: Core.number(ch.wallHeight) > 0 ? ch.wallHeight : Core.round(res.wallHeight || 0), source: 'auto', approx: model !== kind
     } : null;
+    // Lucarnes prises : dans la 3D aussi, par sorte et par pan (avant : le pan a ; cotes moyennes), 4 groupes au plus
+    // (une capucine rejoint alors les lucarnes à 2 pans de son pan).
+    var taken = ch.roof ? (res.dormers || []).filter(function (d, i) { return auto.dormerOn[i]; }) : [];
+    if (house && taken.length) {
+      var groups3d = function (sort) {
+        var out = [];
+        taken.forEach(function (d) {
+          var type = sort(d.type), side = d.side === 'back' ? 'back' : 'front';
+          var g = out.filter(function (o) { return o.type === type && o.side === side; })[0];
+          if (!g) { g = { type: type, side: side, n: 0, width: 0, depth: 0, frontHeight: 0, slope: 0 }; out.push(g); }
+          g.n++;
+          ['width', 'depth', 'frontHeight', 'slope'].forEach(function (k) { g[k] += d[k]; });
+        });
+        return out.map(function (g) {
+          return {
+            type: g.type, side: g.side, count: Math.min(6, g.n), width: Core.round(g.width / g.n, 1), depth: Core.round(g.depth / g.n, 1),
+            frontHeight: Core.round(g.frontHeight / g.n, 1), slope: Math.round(g.slope / g.n), slopeUnit: 'deg'
+          };
+        });
+      };
+      var groups = groups3d(function (t) { return t; });
+      if (groups.length > 4) { groups = groups3d(function (t) { return t === 'hip' ? 'gable' : t; }); }
+      house.dormers = groups.slice(0, 4);
+    }
     dialog.dispatchEvent(new CustomEvent('measure:add-rows', { bubbles: true, detail: {
       house: house,
-      surfaces: rows.surfaces, lengths: rows.lengths, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
-      message: 'Mesure automatique ajoutée : vérifiez sur place, puis ajoutez portes et fenêtres d\'un geste dans « Ouvertures ».'
+      surfaces: rows.surfaces, lengths: rows.lengths, openings: rows.openings, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
+      message: 'Mesure automatique ajoutée' + (taken.length ? ', avec ' + taken.length + (taken.length > 1 ? ' lucarnes (sortes et cotes à vérifier)' : ' lucarne (sorte et cotes à vérifier)') : '')
+        + ' : vérifiez sur place, puis ajoutez portes et fenêtres d\'un geste dans « Ouvertures ».'
     } }));
     // Le bâtiment reste affiché en gris (et figure sur l'image gardée avec le métré).
     var text = (autoPreview.textContent.split(' · ')[0] || 'Bâtiment') + ' (auto)';

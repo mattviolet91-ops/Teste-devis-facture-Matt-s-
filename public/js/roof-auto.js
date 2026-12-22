@@ -290,6 +290,8 @@
     };
     var X = function (c) { return fr.xmin + (c + 0.5) * px; };
     var Y = function (r) { return fr.ymax - (r + 0.5) * py; };
+    var latlng = function (p) { return [round(fr.lat0 + p[1] / fr.kLat, 7), round(fr.lon0 + p[0] / fr.kLon, 7)]; };
+    var geo = { w: w, h: h, px: px, py: py, X: X, Y: Y, xmin: fr.xmin, ymax: fr.ymax, z: mns, latlng: latlng };
     var at = function (g, x, y) {
       if (!g) { return NaN; }
       var c = Math.floor((x - fr.xmin) / px), r = Math.floor((fr.ymax - y) / py);
@@ -362,6 +364,8 @@
       result.kind = rectangularity >= 0.85 ? 'gable2' : 'complex';
       result.axis = [-rect.dir[1], rect.dir[0]];
       result.dims = dimsFor(outer, rect, result.axis, footprint);
+      result.faces = modelFaces(outer, result.axis, latlng);
+      result.dormers = [];
       result.open = result.openRect = openness(edges, result.axis);
       warnings.push('Relevé laser indisponible ici : forme et pente du toit à indiquer (mesurez la pente avec le téléphone).');
       if (!result.wallHeight) { warnings.push('Hauteur des murs inconnue : indiquez-la pour les façades.'); }
@@ -460,6 +464,24 @@
           span: round(extent(pts, -u[1], u[0]) + px), depth: round(extent(pts, u[0], u[1]) + py), cells: g.cells
         });
       });
+      pans.sort(function (p1, p2) { return p2.count - p1.count; });
+    }
+
+    // Lucarnes et chiens-assis (voir dormersIn) : les petits « pans » qui ne sont que leur dessus sont retirés,
+    // et leurs points ne comptent plus dans les pans.
+    var foundDormers = pans.length ? dormersIn(geo, roof, pans) : [];
+    if (foundDormers.length) {
+      var inDormer = {};
+      foundDormers.forEach(function (d) { d.cells.forEach(function (i) { inDormer[i] = 1; }); });
+      pans = pans.filter(function (p) { return p.cells.filter(function (i) { return inDormer[i]; }).length < p.cells.length * 0.5; });
+      pans.forEach(function (p) {
+        p.cells = p.cells.filter(function (i) { return !inDormer[i]; });
+        p.count = p.cells.length;
+        var kept = p.cells.map(function (i) { return [X(i % w), Y(Math.floor(i / w))]; });
+        p.span = round(extent(kept, -p.u[1], p.u[0]) + px);
+        p.depth = round(extent(kept, p.u[0], p.u[1]) + py);
+      });
+      pans = pans.filter(function (p) { return p.count > 0; });
       pans.sort(function (p1, p2) { return p2.count - p1.count; });
     }
 
@@ -603,7 +625,10 @@
 
     result.kind = kind;
     result.pans = pans.map(function (p) {
-      return { slope: p.slope, compass: p.compass, share: round(p.count / Math.max(1, totalCount), 3), span: p.span, depth: p.depth, u: p.u };
+      return {
+        slope: p.slope, compass: p.compass, share: round(p.count / Math.max(1, totalCount), 3), span: p.span, depth: p.depth, u: p.u,
+        shape: strips(p.cells, geo).map(function (st) { return [st]; }), center: centerOf(p.cells, geo)
+      };
     });
     result.slope = kind === 'flat' ? 0 : Math.round(slopeAll);
     result.overhang = round(overhang);
@@ -615,7 +640,18 @@
     result.dims = dimsFor(outer, rect, axis, footprint);
     result.open = openness(edges, axis);
     result.openRect = openness(edges, [-rect.dir[1], rect.dir[0]]);
-    var latlng = function (p) { return [round(fr.lat0 + p[1] / fr.kLat, 7), round(fr.lon0 + p[0] / fr.kLon, 7)]; };
+    // Pans des modèles (pour les choisir sur la photo) ; lucarnes : côté pour la 3D (avant : tournée comme l'axe).
+    result.faces = modelFaces(outer, axis, latlng);
+    result.dormers = foundDormers.map(function (d) {
+      return {
+        type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, pan: pans.indexOf(d.host),
+        compass: d.compass, u: d.u, side: d.u[0] * axis[0] + d.u[1] * axis[1] >= 0 ? 'front' : 'back',
+        shape: strips(d.cells, geo).map(function (st) { return [st]; }), center: centerOf(d.cells, geo)
+      };
+    });
+    if (result.dormers.length) {
+      warnings.push(result.dormers.length + (result.dormers.length > 1 ? ' lucarnes repérées' : ' lucarne repérée') + ' dans le relevé (en bleu-vert sur la photo) : sorte et cotes estimées, à vérifier sur place.');
+    }
     var roofMap = new Uint8Array(n);
     roof.forEach(function (i) { roofMap[i] = 1; });
     result.steps = steps({
@@ -802,7 +838,7 @@
     // Pans d'un seul tenant (deux pans tournés vers le nord, de part et d'autre d'une noue, sont deux
     // pans distincts) ; les petits morceaux (moins de 3 m² mesurés) sont ignorés.
     var parts = [];
-    pans.forEach(function (p) { pieces(p.cells, w, h).forEach(function (cells) { parts.push({ cells: cells }); }); });
+    pans.forEach(function (p, k) { pieces(p.cells, w, h).forEach(function (cells) { parts.push({ cells: cells, pan: k }); }); });
     parts.forEach(function (q, id) { q.cells.forEach(function (i) { part[i] = id; }); });
     var planes = parts.map(function (q) {
       if (q.cells.length * g.px * g.py < 3) { q.cells.forEach(function (i) { part[i] = -1; }); return null; }
@@ -885,7 +921,7 @@
       // Faîtage : pans opposés (ligne horizontale) ; arêtier : pans en angle ; noue : en creux.
       var kind = !convex ? 'valley' : facing < -0.7 ? 'ridge' : 'hip';
       var tanLine = kind === 'ridge' ? 0 : Math.abs(A.a * dir[0] + A.b * dir[1]);
-      lines.push({ kind: kind, p0: p0, dir: dir, raw: [t0, t1], t: [t0, t1], end: [null, null], tan: tanLine });
+      lines.push({ kind: kind, p0: p0, dir: dir, raw: [t0, t1], t: [t0, t1], end: [null, null], tan: tanLine, pans: [parts[pair.a].pan, parts[pair.b].pan] });
     });
     // Bouts de chaque ligne : d'abord là où elle rencontre une autre ligne (faîtage et arêtiers d'une
     // croupe, faîtage d'une aile et ses noues), à 1,2 m près, la première rencontrée en partant du milieu
@@ -923,7 +959,7 @@
       var held = (l.end[0] ? 1 : 0) + (l.end[1] ? 1 : 0);
       if (length < 0.8 || !held || (length < 2 && held < 2)) { return; }
       var free = l.end.filter(function (e) { return e === null || e === 'edge'; }).length;
-      out.push({ kind: l.kind, length: round(length, 2), ends: free, latlngs: [g.latlng(point(l, l.t[0])), g.latlng(point(l, l.t[1]))] });
+      out.push({ kind: l.kind, length: round(length, 2), ends: free, pans: l.pans, latlngs: [g.latlng(point(l, l.t[0])), g.latlng(point(l, l.t[1]))] });
     });
     var order = { ridge: 0, hip: 1, valley: 2 };
     return out.sort(function (l1, l2) { return order[l1.kind] - order[l2.kind] || l2.length - l1.length; });
@@ -952,11 +988,264 @@
     return { along: t.along[1] > 0 ? round(t.along[0] / t.along[1], 3) : 1, across: t.across[1] > 0 ? round(t.across[0] / t.across[1], 3) : 1 };
   }
 
+  // ---------- Pans à choisir, lucarnes ----------
+
+  // Moindres carrés à 3 inconnues (un rien de régularisation : une colonne sans variation donne 0).
+  function lsq3(xs, ys) {
+    var m = [[1e-6, 0, 0], [0, 1e-6, 0], [0, 0, 1e-6]], v = [0, 0, 0];
+    xs.forEach(function (x, k) {
+      for (var i = 0; i < 3; i++) {
+        v[i] += x[i] * ys[k];
+        for (var j = 0; j < 3; j++) { m[i][j] += x[i] * x[j]; }
+      }
+    });
+    var det = function (a) {
+      return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    };
+    var d = det(m);
+    if (Math.abs(d) < 1e-12) { return null; }
+    var b = [0, 1, 2].map(function (c) { return det(m.map(function (row, i) { return row.map(function (x, j) { return j === c ? v[i] : x; }); })) / d; });
+    var se = 0;
+    xs.forEach(function (x, k) { var e = ys[k] - (b[0] * x[0] + b[1] * x[1] + b[2] * x[2]); se += e * e; });
+    return { b: b, rms: Math.sqrt(se / Math.max(1, xs.length)) };
+  }
+
+  // Points du relevé → bandes (une par rang, d'un seul tenant), en latitude et longitude, pour les dessiner.
+  function strips(cells, g) {
+    var byRow = {}, out = [];
+    cells.forEach(function (i) { var r = Math.floor(i / g.w); (byRow[r] = byRow[r] || []).push(i % g.w); });
+    Object.keys(byRow).forEach(function (key) {
+      var r = Number(key), cs = byRow[key].sort(function (a, b) { return a - b; }), start = cs[0];
+      for (var k = 1; k <= cs.length; k++) {
+        if (k < cs.length && cs[k] === cs[k - 1] + 1) { continue; }
+        var x0 = g.X(start) - g.px / 2, x1 = g.X(cs[k - 1]) + g.px / 2, y0 = g.Y(r) - g.py / 2, y1 = g.Y(r) + g.py / 2;
+        out.push([g.latlng([x0, y0]), g.latlng([x1, y0]), g.latlng([x1, y1]), g.latlng([x0, y1])]);
+        if (k < cs.length) { start = cs[k]; }
+      }
+    });
+    return out;
+  }
+  function centerOf(cells, g) {
+    var x = 0, y = 0;
+    cells.forEach(function (i) { x += g.X(i % g.w); y += g.Y(Math.floor(i / g.w)); });
+    return g.latlng([x / Math.max(1, cells.length), y / Math.max(1, cells.length)]);
+  }
+
+  // Pans des modèles d'après le rectangle du bâtiment le long de l'axe de la pente (axis : vers le bas du pan a).
+  // 2 pans : a (vers axis) et b ; appentis : a ; 4 pans : long pans a et b, croupes c (vers l'avant du faîtage)
+  // et d ; toit plat : a. Chacun : { key, u (sens de la pente), compass, shape, center } ; center (où écrire son
+  // numéro) : au tiers haut du pan, loin des lucarnes qui partent du bas.
+  function modelFaces(outer, axis, latlng) {
+    var along = [-axis[1], axis[0]];
+    var proj = function (dir) { var v = outer.map(function (p) { return p[0] * dir[0] + p[1] * dir[1]; }); return [Math.min.apply(null, v), Math.max.apply(null, v)]; };
+    var A = proj(axis), D = proj(along), am = (A[0] + A[1]) / 2, dm = (D[0] + D[1]) / 2;
+    var pt = function (d, a) { return latlng([along[0] * d + axis[0] * a, along[1] * d + axis[1] * a]); };
+    var face = function (key, u, poly, at) {
+      var la = 0, lo = 0;
+      poly.forEach(function (q) { la += q[0]; lo += q[1]; });
+      return { key: key, u: u, compass: compass(u[0], u[1]), shape: [poly], center: at ? [round(at[0], 7), round(at[1], 7)] : [round(la / poly.length, 7), round(lo / poly.length, 7)] };
+    };
+    var minus = function (v) { return [-v[0], -v[1]]; };
+    var r = Math.max(0, ((D[1] - D[0]) - (A[1] - A[0])) / 2);
+    var highA = pt(dm, am + 0.3 * (A[1] - am)), highB = pt(dm, am - 0.3 * (am - A[0]));
+    return {
+      gable2: [face('a', axis, [pt(D[0], am), pt(D[1], am), pt(D[1], A[1]), pt(D[0], A[1])], highA), face('b', minus(axis), [pt(D[0], A[0]), pt(D[1], A[0]), pt(D[1], am), pt(D[0], am)], highB)],
+      shed: [face('a', axis, [pt(D[0], A[0]), pt(D[1], A[0]), pt(D[1], A[1]), pt(D[0], A[1])], pt(dm, A[0] + 0.3 * (A[1] - A[0])))],
+      hip4: [
+        face('a', axis, [pt(D[0], A[1]), pt(D[1], A[1]), pt(dm + r, am), pt(dm - r, am)], highA),
+        face('b', minus(axis), [pt(D[1], A[0]), pt(D[0], A[0]), pt(dm - r, am), pt(dm + r, am)], highB),
+        face('c', along, [pt(D[1], A[0]), pt(D[1], A[1]), pt(dm + r, am)]),
+        face('d', minus(along), [pt(D[0], A[1]), pt(D[0], A[0]), pt(dm - r, am)])
+      ],
+      flat: [{ key: 'a', u: [0, 0], compass: '', shape: [outer.map(latlng)], center: pt(dm, am) }]
+    };
+  }
+
+  // Pan où est chaque lucarne (clé de panList) : toit découpé, celui du relevé ; sinon le pan du modèle qui descend
+  // dans le même sens.
+  function dormerHosts(res, kind) {
+    var list = panList(res, kind);
+    return (res.dormers || []).map(function (dm) {
+      if (kind === 'complex') { return 'p' + dm.pan; }
+      var host = null, best = -2;
+      list.forEach(function (f) { var v = f.u[0] * dm.u[0] + f.u[1] * dm.u[1]; if (v > best) { best = v; host = f.key; } });
+      return host;
+    });
+  }
+
+  // Pans à choisir pour la forme retenue, numérotés dans cet ordre : { key, name, compass, slope, u, shape, center }.
+  function panList(res, kind) {
+    var list = kind === 'complex'
+      ? (res.pans || []).map(function (p, i) { return { key: 'p' + i, compass: p.compass, slope: p.slope, u: p.u, shape: p.shape || [], center: p.center || null }; })
+      : ((res.faces || {})[kind] || []).map(function (f) { return { key: f.key, compass: f.compass, slope: null, u: f.u, shape: f.shape, center: f.center }; });
+    var total = {}, seen = {};
+    list.forEach(function (p) { total[p.compass] = (total[p.compass] || 0) + 1; });
+    list.forEach(function (p) {
+      seen[p.compass] = (seen[p.compass] || 0) + 1;
+      p.name = kind === 'flat' ? 'toit plat' : p.compass + (total[p.compass] > 1 ? ' (' + seen[p.compass] + ')' : '');
+    });
+    return list;
+  }
+
+  // Lucarnes et chiens-assis dans le relevé : bosses nettement au-dessus du plan de leur pan (35 cm et plus, avec
+  // leur pourtour à 12 cm), de 0,9 à 25 m², avec une façade (devant, une marche d'au moins 40 cm) et un dessus lisse
+  // qui rejoint le toit au fond (une cheminée a un mur derrière ou un dessus plat ; un arbre n'est pas lisse).
+  // Sorte : pointue en travers, lucarne à 2 pans (à croupe si son premier rang monte) ; sinon dessus qui descend
+  // vers le fond, chien-assis ; sinon rampante.
+  // g : w, h, px, py, X, Y, xmin, ymax, z, latlng ; roof : points du toit ; pans : avec cells, u, slope, count.
+  function dormersIn(g, roof, pans) {
+    var w = g.w, h = g.h, n = w * h, z = g.z;
+    var total = pans.reduce(function (s, p) { return s + p.count; }, 0) || 1;
+    var xy = function (i) { return [g.X(i % w), g.Y(Math.floor(i / w))]; };
+    // Plan de chaque grand pan, recalculé sans ce qui dépasse (lucarnes, cheminées).
+    var planes = pans.map(function (p) {
+      if (p.count < total * 0.12 || p.cells.length < 20) { return null; }
+      // De plus en plus serré (1 m, 60 cm, 30 cm) : le plan suit la plus grande partie du pan.
+      var cells = p.cells, plane = null;
+      [1, 0.6, 0.3, 0.3].forEach(function (limit) {
+        var next = planeFit(cells.map(function (i) { var q = xy(i); return [q[0], q[1], z[i]]; }));
+        if (!next) { return; }
+        plane = next;
+        var kept = p.cells.filter(function (i) { var q = xy(i); return Math.abs(z[i] - (next.a * q[0] + next.b * q[1] + next.c)) < limit; });
+        if (kept.length >= 12) { cells = kept; }
+      });
+      return plane;
+    });
+    if (!planes.some(Boolean)) { return []; }
+    var level = function (k, x, y) { var pl = planes[k]; return pl.a * x + pl.b * y + pl.c; };
+    var above = function (k, i) { var q = xy(i); return z[i] - level(k, q[0], q[1]); };
+    // Territoire de chaque grand pan : ses points bien dans son plan, puis de proche en proche sur le toit.
+    var isRoof = new Uint8Array(n), owner = new Int16Array(n).fill(-1), queue = [];
+    roof.forEach(function (i) { isRoof[i] = 1; });
+    pans.forEach(function (p, k) {
+      if (!planes[k]) { return; }
+      p.cells.forEach(function (i) { if (owner[i] === -1 && Math.abs(above(k, i)) < 0.25) { owner[i] = k; queue.push(i); } });
+    });
+    var grow = function (from, rr, cc) {
+      var j = rr * w + cc;
+      if (rr < 0 || cc < 0 || rr >= h || cc >= w || !isRoof[j] || owner[j] !== -1) { return; }
+      owner[j] = owner[from];
+      queue.push(j);
+    };
+    for (var q = 0; q < queue.length; q++) {
+      var i0 = queue[q], r0 = Math.floor(i0 / w), c0 = i0 % w;
+      grow(i0, r0 + 1, c0); grow(i0, r0 - 1, c0); grow(i0, r0, c0 + 1); grow(i0, r0, c0 - 1);
+    }
+    // Points nettement au-dessus de leur pan (35 cm), en morceaux d'un seul tenant (voisins directs et en biais),
+    // avec autour ceux qui dépassent encore un peu (12 cm) : le fond de la bosse, là où elle rejoint le toit.
+    var lift = function (i) { return owner[i] >= 0 && !isNaN(z[i]) ? above(owner[i], i) : 0; };
+    var up = new Uint8Array(n), seen = new Uint8Array(n), found = [];
+    roof.forEach(function (i) { if (lift(i) > 0.35) { up[i] = 1; } });
+    roof.forEach(function (start) {
+      if (!up[start] || seen[start]) { return; }
+      var part = [start], stack = [start], rim = [];
+      seen[start] = 1;
+      while (stack.length) {
+        var i = stack.pop(), r = Math.floor(i / w), c = i % w;
+        for (var dr = -1; dr <= 1; dr++) {
+          for (var dc = -1; dc <= 1; dc++) {
+            var rr = r + dr, cc = c + dc, j = rr * w + cc;
+            if (rr < 0 || cc < 0 || rr >= h || cc >= w || seen[j] || !isRoof[j]) { continue; }
+            if (up[j]) { seen[j] = 1; part.push(j); stack.push(j); }
+            else if (lift(j) > 0.12) { seen[j] = 1; rim.push(j); }
+          }
+        }
+      }
+      var d = dormerOf(g, part, rim, pans, owner, above, level, xy);
+      if (d) { found.push(d); }
+      rim.forEach(function (j) { seen[j] = 0; });
+    });
+    return found;
+  }
+
+  // Une bosse du toit (core : ses points nettement au-dessus du pan, rim : son pourtour un peu au-dessus) :
+  // lucarne (sorte, largeur, hauteur de façade, pente, profondeur au sol) ou null.
+  function dormerOf(g, core, rim, pans, owner, above, level, xy) {
+    var w = g.w, cells = core.concat(rim), area = cells.length * g.px * g.py;
+    if (area < 0.9 || area > 25) { return null; }
+    var votes = {};
+    cells.forEach(function (i) { votes[owner[i]] = (votes[owner[i]] || 0) + 1; });
+    var k = Number(Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0]);
+    var host = pans[k], u = host.u, t = [-u[1], u[0]], tanA = Math.tan(host.slope * DEG), inside = {};
+    cells.forEach(function (i) { inside[i] = 1; });
+    // Repère de la bosse : s en travers de la pente, v en remontant la pente.
+    var pts = cells.map(function (i, n) {
+      var p = xy(i);
+      return { x: p[0], y: p[1], s: p[0] * t[0] + p[1] * t[1], v: -(p[0] * u[0] + p[1] * u[1]), z: g.z[i], r: above(k, i), core: n < core.length };
+    });
+    // Largeur : sur les points nettement au-dessus du pan ; longueur dans la pente : avec le pourtour.
+    var smin = Infinity, smax = -Infinity, vmin = Infinity, vmax = -Infinity;
+    pts.forEach(function (p) {
+      if (p.core) { smin = Math.min(smin, p.s); smax = Math.max(smax, p.s); }
+      vmin = Math.min(vmin, p.v); vmax = Math.max(vmax, p.v);
+    });
+    var width = smax - smin + g.px * 0.8, extentV = vmax - vmin + g.py;
+    if (width < 0.8 || width > 6.5 || extentV < 0.8 || extentV > 9) { return null; }
+    // Pas tout le pan dans sa pente (marche entre deux niveaux, toit voisin plus haut) ; au moins 60 cm de façade.
+    if (host.depth > 0 && extentV > host.depth * 0.8) { return null; }
+    if (Math.max.apply(null, pts.map(function (p) { return p.core ? p.r : 0; })) < 0.6) { return null; }
+    // Le point voisin, d'un pas dans le sens (dx, dy), hors de la bosse.
+    var next = function (p, dx, dy) {
+      var c = Math.floor((p.x + dx * g.px - g.xmin) / g.px), r = Math.floor((g.ymax - (p.y + dy * g.py)) / g.py), j = r * w + c;
+      return c < 0 || r < 0 || c >= w || r >= g.h || inside[j] || isNaN(g.z[j]) ? null : j;
+    };
+    // Façade : devant, une marche d'au moins 40 cm au-dessus du pan ; au fond, la bosse rejoint le pan : son dernier
+    // rang dépasse au plus de ce que le pan monte en un pas et demi (une cheminée a un mur derrière).
+    var drops = [], backs = [];
+    pts.forEach(function (p) {
+      var f = next(p, u[0], u[1]), b = next(p, -u[0], -u[1]);
+      if (f !== null) { drops.push(p.r - above(k, f)); }
+      if (b !== null) { backs.push(p.r - above(k, b)); }
+    });
+    if (drops.length < 2 || quantile(drops, 0.5) < 0.4) { return null; }
+    if (backs.length >= 2 && quantile(backs, 0.5) > Math.max(0.6, 0.15 + 1.5 * g.py * tanA)) { return null; }
+    // Dessus : z = z0 + gv·v + kx·|s − faîtage|, lisse ; le faîtage d'une lucarne à 2 pans n'est pas toujours au
+    // milieu des points relevés (un point tous les 50 cm) : celui qui colle le mieux, de préférence au milieu.
+    var mid = (smin + smax) / 2, fit = null, sc = mid;
+    for (var step = 0; step <= 8; step++) {
+      var at0 = smin + (smax - smin) * step / 8;
+      var f0 = lsq3(pts.map(function (p) { return [1, p.v - vmin, Math.abs(p.s - at0)]; }), pts.map(function (p) { return p.z; }));
+      if (f0 && (!fit || f0.rms + 0.02 * Math.abs(at0 - mid) < fit.rms + 0.02 * Math.abs(sc - mid))) { fit = f0; sc = at0; }
+    }
+    if (!fit || fit.rms > 0.25) { return null; }
+    var gv = fit.b[1], kx = fit.b[2], type, tanB;
+    // La bosse rejoint le pan au fond : elle monte moins vite que lui (sinon : un morceau de toit plus haut).
+    if (tanA - gv < 0.25) { return null; }
+    // Dessus plat et petit : une cheminée, un coffre.
+    if (kx > -0.35 && Math.abs(gv) < 0.05 && area < 2.5) { return null; }
+    if (kx < -0.35) {
+      // 2 pans ; sa croupe devant (capucine) fait monter le premier rang.
+      type = gv > 0.15 ? 'hip' : 'gable';
+      tanB = Math.min(-kx, 3);
+    } else if (gv < -0.05) {
+      type = 'reverse';
+      tanB = Math.min(-gv, 1.5);
+    } else {
+      type = 'shed';
+      tanB = Math.max(0.05, Math.min(gv, tanA * 0.9));
+    }
+    // Hauteur de la façade : le dessus de la bosse au premier rang (à son égout pour une lucarne à 2 pans), au-dessus
+    // du pan au même endroit, ramenée au nu de la façade (un quart de point devant le premier rang).
+    var at = [sc * t[0] - vmin * u[0], sc * t[1] - vmin * u[1]];
+    var top = fit.b[0] + (type === 'gable' || type === 'hip' ? -tanB * width / 2 : 0);
+    var hf = Math.max(0.4, top - level(k, at[0], at[1]) + g.py * 0.25 * Math.max(0, tanA - gv));
+    // Profondeur au sol, comme le modèle de lucarne : là où son égout (2 pans) ou son toit rejoint le pan.
+    var run = type === 'gable' || type === 'hip' ? tanA : (type === 'shed' ? tanA - tanB : tanA + tanB);
+    var depth = run > 0.05 ? hf / run : extentV;
+    if (!(depth > 0.5 && depth < 10)) { depth = extentV; }
+    return {
+      type: type, width: round(width, 1), depth: round(depth, 1), frontHeight: round(hf, 1), slope: Math.round(Math.atan(tanB) / DEG),
+      host: host, u: u, compass: compass(u[0], u[1]), cells: cells
+    };
+  }
+
   // ---------- Lignes du métré ----------
 
-  // choice : { kind, slope (°), overhang (m), wallHeight (m), roof: bool, walls: bool }.
+  // choice : { kind, slope (°), overhang (m), wallHeight (m), roof: bool, walls: bool, pans: [clés] ou null (tous),
+  // dormers: [n° des lucarnes] ou null (toutes) }. openings : toit retiré sous les lucarnes, surfaceRow = n° (à partir
+  // de 0) de la ligne du pan parmi celles ajoutées.
   function rows(res, choice, Core) {
-    var out = { surfaces: [], lengths: [], counts: {}, problems: [] };
+    var out = { surfaces: [], lengths: [], counts: {}, openings: [], problems: [] };
     var kind = choice.kind || res.kind;
     var slope = Core.number(choice.slope), tan = slope > 0 && slope < 85 ? Math.tan(slope * DEG) : 0;
     var wallWanted = Core.number(choice.wallHeight);
@@ -965,59 +1254,91 @@
     var axis = res.axis || [0, 1];
     var dims = res.dims[kind] || res.dims.gable2 || { L: 0, W: 0 };
     var eaveH = wallWanted > 0 ? wallWanted : res.wallHeight;
+    // Pans choisis (tous par défaut) ; rowOf : pan → n° de sa ligne parmi celles ajoutées.
+    var list = panList(res, kind), rowOf = {};
+    var picked = function (key) { return !choice.pans || choice.pans.indexOf(key) !== -1; };
+    var everything = list.every(function (f) { return picked(f.key); }), anyPan = list.some(function (f) { return picked(f.key); });
 
     if (choice.roof) {
-      if (kind === 'gable2' || kind === 'hip4' || kind === 'shed') {
+      if ((kind === 'gable2' || kind === 'hip4' || kind === 'shed') && anyPan) {
         // Pas de débord contre un mur mitoyen : le modèle le met des deux côtés, on le retire de la cote.
         var d = Core.number(choice.overhang) > 0 ? Core.number(choice.overhang) : 0;
         var open = (kind === 'hip4' ? res.openRect : res.open) || { along: 1, across: 1 };
         var tL = Math.max(0.1, dims.L - 2 * d * (1 - open.along)), tW = Math.max(0.1, dims.W - 2 * d * (1 - open.across));
         var t = Core.roofTemplate({
           kind: kind, length: Core.input(tL), width: Core.input(tW), slope: choice.slope, slopeUnit: 'deg',
-          overhang: choice.overhang, wallHeight: ''
+          overhang: choice.overhang, wallHeight: '',
+          faces: everything ? null : list.map(function (f) { return { key: f.key, name: f.compass, on: picked(f.key) }; })
         });
         if (t.problems.length) { out.problems = t.problems; return out; }
         out.surfaces = t.surfaces;
         out.lengths = t.lengths;
         out.counts = t.counts;
+        // Lignes des pans : le modèle entier (pans de toiture ; 4 pans : long pans puis croupes), ou un pan par ligne.
+        if (everything) {
+          list.forEach(function (f) { rowOf[f.key] = kind === 'hip4' && (f.key === 'c' || f.key === 'd') ? 1 : 0; });
+        } else {
+          var nth = 0;
+          ['a', 'b', 'c', 'd'].forEach(function (key) { if (list.some(function (f) { return f.key === key && picked(key); })) { rowOf[key] = nth++; } });
+        }
         // Descentes : avec la hauteur des murs, une longueur chacune.
         if (out.counts.downpipes && eaveH > 0) {
           out.lengths.push({ type: 'downpipe', label: 'Descentes', length: Core.input(eaveH), count: out.counts.downpipes });
           delete out.counts.downpipes;
         }
       } else if (kind === 'flat') {
-        var L = dims.L > 0 ? dims.L : Math.sqrt(res.footprint);
-        out.surfaces.push({ type: 'roof', shape: 'rect', label: 'Toit plat', a: Core.input(L), b: '', h: Core.input((res.projected || res.footprint) / L), h2: '', slope: '', slope_unit: 'deg', count: '1' });
-        out.lengths.push({ type: 'other', label: 'Contour du toit plat (relevés, acrotères)', length: Core.input(res.openLength), count: '1' });
-      } else {
+        if (picked('a')) {
+          var L = dims.L > 0 ? dims.L : Math.sqrt(res.footprint);
+          out.surfaces.push({ type: 'roof', shape: 'rect', label: 'Toit plat', a: Core.input(L), b: '', h: Core.input((res.projected || res.footprint) / L), h2: '', slope: '', slope_unit: 'deg', count: '1' });
+          out.lengths.push({ type: 'other', label: 'Contour du toit plat (relevés, acrotères)', length: Core.input(res.openLength), count: '1' });
+          rowOf.a = 0;
+        }
+      } else if (kind === 'complex') {
         if (!res.pans.length) { out.problems.push('Pans du toit non trouvés : choisissez une forme (2 pans, 4 pans…) et indiquez la pente.'); return out; }
         var seen = {};
-        res.pans.forEach(function (p) {
+        res.pans.forEach(function (p, i) {
           var label = 'Pan ' + p.compass;
           seen[label] = (seen[label] || 0) + 1;
+          if (!picked('p' + i)) { return; }
           // Surface vue de dessus du pan (sa part du toit mesuré), en rectangle de même longueur de gouttière.
           var area = (res.projected || res.footprint) * p.share;
+          rowOf['p' + i] = out.surfaces.length;
           out.surfaces.push({
             type: 'roof', shape: 'rect', label: label + (seen[label] > 1 ? ' (' + seen[label] + ')' : ''),
             a: Core.input(p.span), b: '', h: Core.input(area / p.span), h2: '', slope: Core.input(Math.round(p.slope)), slope_unit: 'deg', count: '1'
           });
         });
+        // Égouts et rives : le mur sous un pan est son égout (le pan qui descend vers lui) ; un pignon, une rive
+        // pour chacun des deux pans qui montent le long de lui.
+        var takes = function (indexes) {
+          if (everything) { return 1; }
+          var found = indexes.filter(function (i) { return i !== -1; });
+          return found.length ? found.filter(function (i) { return picked('p' + i); }).length / found.length : 0;
+        };
         var eaves = 0, verges = 0;
         res.edges.forEach(function (e) {
           if (e.counted <= 0.4) { return; }
+          var best = -1, bestD = 0.5, plus = -1, minus = -1, bp = 0.5, bm = 0.5;
+          res.pans.forEach(function (p, i) {
+            var o = p.u[0] * e.out[0] + p.u[1] * e.out[1], a = p.u[0] * e.dir[0] + p.u[1] * e.dir[1];
+            if (o > bestD) { bestD = o; best = i; }
+            if (a > bp) { bp = a; plus = i; }
+            if (-a > bm) { bm = -a; minus = i; }
+          });
           if (e.gableArea > 0) {
             var rise = 2 * e.gableArea / e.len;
-            verges += 2 * Math.sqrt(e.len * e.len / 4 + rise * rise) * (e.counted / e.len);
-          } else { eaves += e.counted; }
+            verges += 2 * Math.sqrt(e.len * e.len / 4 + rise * rise) * (e.counted / e.len) * takes([plus, minus]);
+          } else { eaves += e.counted * takes([best]); }
         });
-        if (eaves > 0) { out.lengths.push({ type: 'eaves', label: 'Égouts (murs sans pignon)', length: Core.input(eaves), count: '1' }); }
-        if (verges > 0) { out.lengths.push({ type: 'verge', label: 'Rives (pignons)', length: Core.input(verges), count: '1' }); }
-        // Faîtages, arêtiers et noues trouvés : une ligne chacun (les pièces de bout en dépendent).
+        if (eaves > 0.05) { out.lengths.push({ type: 'eaves', label: 'Égouts (murs sans pignon)', length: Core.input(eaves), count: '1' }); }
+        if (verges > 0.05) { out.lengths.push({ type: 'verge', label: 'Rives (pignons)', length: Core.input(verges), count: '1' }); }
+        // Faîtages, arêtiers et noues trouvés, s'ils touchent un pan choisi : une ligne chacun (les pièces de bout en dépendent).
+        var lines = (res.lines || []).filter(function (l) { return everything || !l.pans || l.pans.some(function (i) { return picked('p' + i); }); });
         var names = { ridge: 'Faîtage', hip: 'Arêtier', valley: 'Noue' };
         var totals = { ridge: 0, hip: 0, valley: 0 }, rank = { ridge: 0, hip: 0, valley: 0 };
-        (res.lines || []).forEach(function (l) { totals[l.kind]++; });
+        lines.forEach(function (l) { totals[l.kind]++; });
         var ridgeEnds = 0, hipEnds = 0;
-        (res.lines || []).forEach(function (l) {
+        lines.forEach(function (l) {
           rank[l.kind]++;
           out.lengths.push({ type: l.kind, label: names[l.kind] + (totals[l.kind] > 1 ? ' ' + rank[l.kind] : '') + ' (relevé)', length: Core.input(l.length), count: '1' });
           if (l.kind === 'ridge') { ridgeEnds += l.ends; }
@@ -1026,9 +1347,33 @@
         if (totals.ridge) { out.counts.ridge_ends = String(ridgeEnds); }
         if (totals.hip) { out.counts.hip_ends = String(hipEnds); }
       }
-      // Toit plus bas contre un mur de la maison : un solin le long du mur.
-      stepRows(res.steps, function (st, name) {
+      // Toit plus bas contre un mur de la maison : un solin le long du mur (si ce toit bas est choisi).
+      stepRows((res.steps || []).filter(function (st) { return everything || list.some(function (f) { return picked(f.key) && f.compass === st.compass; }); }), function (st, name) {
         out.lengths.push({ type: 'flashing', label: 'Solin contre le mur ' + name, length: Core.input(st.length), count: '1' });
+      });
+      // Lucarnes choisies (toutes par défaut), par le modèle de lucarne ; les mêmes ensemble, nommées comme sur la
+      // photo (L1, L2…) ; le toit sous elles est retiré du pan où elles sont, s'il est ajouté aussi.
+      var groups = [], hosts = dormerHosts(res, kind);
+      (res.dormers || []).forEach(function (dm, i) {
+        if (choice.dormers && choice.dormers.indexOf(i) === -1) { return; }
+        var host = hosts[i], key = [dm.type, dm.width, dm.depth, dm.frontHeight, dm.slope, host].join('|');
+        var same = groups.filter(function (gr) { return gr.key === key; })[0];
+        if (same) { same.count++; same.names.push('L' + (i + 1)); } else { groups.push({ key: key, d: dm, host: host, count: 1, names: ['L' + (i + 1)] }); }
+      });
+      groups.forEach(function (gr) {
+        var lt = Core.roofTemplate({
+          kind: 'dormer', dormerType: gr.d.type, length: Core.input(gr.d.width), width: Core.input(gr.d.depth), slope: String(gr.d.slope),
+          slopeUnit: 'deg', frontHeight: Core.input(gr.d.frontHeight), count: String(gr.count)
+        });
+        if (lt.problems.length) { return; }
+        var names = gr.names.join(', '), named = function (row) { return Object.assign({}, row, { label: names + ' – ' + row.label }); };
+        out.surfaces = out.surfaces.concat(lt.surfaces.map(named));
+        out.lengths = out.lengths.concat(lt.lengths.map(named));
+        if (rowOf[gr.host] !== undefined) {
+          (lt.openings || []).forEach(function (o) {
+            out.openings.push(Object.assign({}, o, { label: 'Sous ' + (gr.count > 1 ? 'les lucarnes ' : 'la lucarne ') + names + ' (toit retiré)', surfaceRow: rowOf[gr.host] }));
+          });
+        }
       });
     }
 
@@ -1084,6 +1429,6 @@
 
   return {
     KINDS: KINDS, buildingsUrl: buildingsUrl, gridUrl: gridUrl, grid: grid, buildings: buildings,
-    pick: pick, frame: frame, analyse: analyse, rows: rows
+    pick: pick, frame: frame, analyse: analyse, rows: rows, panList: panList, dormerHosts: dormerHosts
   };
 }));
