@@ -787,6 +787,7 @@
     var params = function () {
       var p = { kind: kindOf(), slopeUnit: tpl('slope_unit').value, wallHeight: tpl('wall').value };
       ['length', 'width', 'wingLength', 'wingWidth', 'slope', 'overhang', 'brisisSlope', 'brisisHeight', 'frontHeight', 'count'].forEach(function (k) { p[k] = tpl(k).value; });
+      if (p.kind === 'tower') { p.towerPart = tpl('towerPart') ? tpl('towerPart').value : '1'; }
       if (p.kind === 'dormer') {
         p.overhang = ''; p.wallHeight = '';
         p.dormerType = tpl('dormerType') ? tpl('dormerType').value : 'gable';
@@ -808,7 +809,8 @@
       lshape: ['Longueur du corps principal (m)', 'Largeur du corps principal (m)', 'Pente ou hauteur'],
       mansard: ['Longueur de la maison (m)', 'Largeur de la maison (m)', 'Pente du terrasson (partie haute)'],
       shed: ['Longueur, le long de la gouttière (m)', 'Profondeur, dans le sens de la pente (m)', 'Pente ou hauteur'],
-      dormer: ['Largeur de la façade de lucarne (m)', 'Profondeur de la lucarne dans le toit (m)', 'Pente du toit de la lucarne']
+      dormer: ['Largeur de la façade de lucarne (m)', 'Profondeur de la lucarne dans le toit (m)', 'Pente du toit de la lucarne'],
+      tower: ['Diamètre de la tour, au nu du mur (m)', 'Largeur (m)', 'Pente du toit de la tour']
     };
     var labels = function () {
       var kind = kindOf();
@@ -818,8 +820,8 @@
       var dormerType = tpl('dormerType') ? tpl('dormerType').value : 'gable';
       dialog.querySelector('[data-tpl-label-slope]').textContent = kind === 'dormer' ? (DORMER_SLOPES[dormerType] || text[2]) : text[2];
       if (riseOption) {
-        riseOption.textContent = kind !== 'dormer' ? riseText
-          : (dormerType === 'shed' || dormerType === 'reverse' ? 'hauteur entre le haut et le bas de son toit (m)' : 'hauteur de son faîtage au-dessus de ses égouts (m)');
+        riseOption.textContent = kind === 'tower' ? 'hauteur du sommet au-dessus des murs (m)' : (kind !== 'dormer' ? riseText
+          : (dormerType === 'shed' || dormerType === 'reverse' ? 'hauteur entre le haut et le bas de son toit (m)' : 'hauteur de son faîtage au-dessus de ses égouts (m)'));
       }
       dialog.querySelectorAll('[data-tpl-only]').forEach(function (f) { toggle(f, f.getAttribute('data-tpl-only').split(' ').indexOf(kind) !== -1); });
       // Lucarne : le dessin des cotes de la sorte choisie.
@@ -843,8 +845,8 @@
     };
     dialog.addEventListener('input', update);
     dialog.addEventListener('change', function (event) {
-      // La lucarne s'ajoute au toit déjà saisi ; les autres modèles le remplacent.
-      if (event.target.name === 'tpl_kind') { tpl('replace').checked = event.target.value !== 'dormer'; }
+      // La lucarne et la tour s'ajoutent au toit déjà saisi ; les autres modèles le remplacent.
+      if (event.target.name === 'tpl_kind') { tpl('replace').checked = ['dormer', 'tower'].indexOf(event.target.value) === -1; }
       if (isNumberField(event.target) && Core.isExpression(event.target.value) && Core.number(event.target.value) > 0) {
         event.target.value = Core.input(Core.number(event.target.value));
       }
@@ -864,6 +866,16 @@
       } else {
         removeEmpty('surfaces', ['a', 'b', 'h', 'h2']);
         removeEmpty('lengths', ['length']);
+        // Tour ajoutée : ses pièces (épi, fonds de gouttière, descente) s'ajoutent à celles du toit déjà saisi ; ses
+        // abouts de faîtage restent (l'épi de la tour n'en retire pas).
+        if (kindOf() === 'tower') {
+          var before = last && last.counts ? last.counts : {};
+          var added = Object.assign({ ridge_ends: '0' }, res.counts);
+          Object.keys(added).forEach(function (key) {
+            var input = form.querySelector('[data-count="' + key + '"]');
+            if (input) { input.value = String((Number(before[key]) || 0) + (Number(added[key]) || 0)); }
+          });
+        }
       }
       res.surfaces.forEach(function (values) { addRow('surfaces', values); });
       res.lengths.forEach(function (values) { addRow('lengths', values); });
@@ -885,6 +897,8 @@
       recalc();
       dialog.close();
       say('Modèle appliqué : vérifiez les surfaces et les longueurs créées.'
+        + (kindOf() === 'tower' ? ' Tour ronde : ardoises ou tuiles à tailler, prévoyez plus de chutes ; son épi est compté avec les « Rencontres d\'arêtiers »'
+          + (res.counts.ends === '2' ? ', et ses deux fonds de gouttière.' : '.') : '')
         + (deducted ? ' Le toit sous la lucarne est retiré de « ' + deducted + ' » (ouverture « Sous les lucarnes »).' : '')
         + (missing ? ' Pas de pan de toit principal dans le métré : le toit sous la lucarne n\'est pas retiré.' : ''));
       goTo('surfaces');
@@ -897,6 +911,11 @@
   function currentHouse() { try { return JSON.parse(houseInput.value || 'null'); } catch (e) { return null; } }
   function keepHouse(p, replace) {
     if (!houseInput || !p) { return; }
+    // Tour ronde : pas dans la maison 3D (qui reste celle du toit déjà saisi, ou aucune si la tour le remplace).
+    if (p.kind === 'tower') {
+      if (replace) { houseInput.value = 'null'; }
+      return;
+    }
     var n = function (v) { return Core.number(v); };
     var house = currentHouse();
     if (p.kind === 'dormer') {

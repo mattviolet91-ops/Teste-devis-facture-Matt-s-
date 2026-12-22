@@ -155,6 +155,40 @@ class House3DTest extends TestCase
         $this->assertContains('Lucarne rampante : sa pente doit être plus faible que celle du toit ; dessinée à 27°.', $out[7]['notes']);
     }
 
+    public function test_dormers_fit_between_the_hips_of_a_hipped_roof(): void
+    {
+        $g = fn (int $count, string $type = 'gable', string $side = 'front') => ['type' => $type, 'side' => $side, 'count' => $count,
+            'width' => $type === 'reverse' ? 1.5 : 1.2, 'frontHeight' => 1.2, 'slope' => $type === 'reverse' ? 10 : 45];
+        $house = fn (string $kind, float $l, float $w, float $slope, array $dormers) => ['kind' => $kind, 'length' => $l, 'width' => $w,
+            'slope' => $slope, 'overhang' => 0.3, 'wallHeight' => 3, 'dormers' => $dormers];
+        $out = $this->run3d([
+            $house('hip4', 10, 8, 40, [$g(5)]),
+            $house('hip4', 8, 7, 35, [$g(3)]),
+            $house('hip4', 7, 6, 35, [$g(4)]),
+            $house('hip4', 14, 10, 40, [$g(5)]),
+            $house('hip3', 9, 8, 40, [$g(5)]),
+            $house('hip4', 12, 9, 40, [$g(3), $g(3, 'reverse', 'back')]),
+        ])['houses'];
+
+        foreach ($out as $i => $h) {
+            $this->assertSame([0, 0, true], [$h['bad'], $h['cut'], $h['upward']], "Maison $i");
+            // Aucune lucarne ne passe sur un arêtier (25 cm au moins).
+            $this->assertGreaterThanOrEqual(0.24, $h['hipGap'], "Maison $i : lucarne trop près d'un arêtier");
+        }
+        // 10 × 8 m à 40° : les 5 lucarnes (avant : 3), un peu plus étroites ; 8 × 7 m : les 3 (avant : aucune).
+        $this->assertSame(5, $out[0]['dormers']);
+        $this->assertContains('Pan avant : lucarnes dessinées un peu plus étroites, pour tenir entre les arêtiers.', $out[0]['notes']);
+        $this->assertSame(3, $out[1]['dormers']);
+        // Vraiment trop petit : celles qui tiennent, et un mot.
+        $this->assertSame(2, $out[2]['dormers']);
+        $this->assertContains('Pan avant : 2 lucarnes dessinées sur 4 (pas assez de place entre les arêtiers).', $out[2]['notes']);
+        // Assez de place : à leur largeur, sans mot.
+        $this->assertSame(5, $out[3]['dormers']);
+        $this->assertSame([], $out[3]['notes']);
+        $this->assertSame(5, $out[4]['dormers']);
+        $this->assertSame(6, $out[5]['dormers']);
+    }
+
     public function test_dormers_of_an_old_measurement_are_found_in_its_lines(): void
     {
         $out = $this->run3d([], [], [

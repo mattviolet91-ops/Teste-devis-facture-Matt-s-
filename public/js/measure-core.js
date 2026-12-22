@@ -627,10 +627,33 @@
   }
 
   /**
+   * Pièces comptées d'un métré (saisies dans counts, sinon déduites de ses longueurs), comme calculate() les compte
+   * (sans les pièces des ouvertures) : pour en ajouter d'autres sans changer celles déjà là.
+   */
+  function countsOf(lengths, given) {
+    var rows = {};
+    (lengths || []).forEach(function (l) {
+      l = l || {};
+      var count = countOf(l.count);
+      if (round(number(l.length) * count) > 0) { rows[l.type] = (rows[l.type] || 0) + count; }
+    });
+    given = given || {};
+    var explicit = function (key) { return String(given[key] === undefined || given[key] === null ? '' : given[key]).trim() !== ''; };
+    var value = function (key, auto) { return explicit(key) ? trunc(number(given[key])) : auto; };
+    var hipRows = rows.hip || 0, ridgeRows = rows.ridge || 0;
+    var hipMeets = value('hip_meets', hipRows > 0 ? (ridgeRows > 0 ? Math.min(2 * ridgeRows, Math.ceil(hipRows / 2)) : 1) : 0);
+    return {
+      downpipes: value('downpipes', rows.downpipe || 0), ends: value('ends', 2 * (rows.eaves || 0)), corners: value('corners', 0),
+      ridge_ends: value('ridge_ends', Math.max(0, 2 * ridgeRows - hipMeets)), hip_meets: hipMeets, hip_ends: value('hip_ends', hipRows)
+    };
+  }
+
+  /**
    * Modèle de toiture : pans, longueurs (et murs si leur hauteur est donnée) à partir
    * des dimensions de la maison.
    * kind : 'gable2' (2 pans), 'hip3' (3 pans : une croupe, un pignon), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
-   * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes).
+   * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes), 'tower' (tour
+   * ronde : toit en cône, L = diamètre au nu du mur ; towerPart : 1 entière, 0.75 ou 0.5 engagée dans la maison).
    * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
    * dormerType (lucarne) : 'gable' (2 pans, jacobine), 'hip' (à croupe, capucine), 'shed' (rampante, 1 pan)
    * ou 'reverse' (chien-assis, 1 pan en pente inversée).
@@ -645,12 +668,13 @@
     var slope = number(p.slope), unit = p.slopeUnit || 'deg';
     var dtype = has(DORMER_TYPES, p.dormerType) ? p.dormerType : 'gable', onePan = dtype === 'shed' || dtype === 'reverse';
     if ((kind === 'hip4' || kind === 'hip3') && W > L) { var swap = L; L = W; W = swap; }
-    if (L <= 0 || W <= 0) {
-      problems.push(kind === 'dormer' ? 'Indiquez la largeur et la profondeur de la lucarne.' : 'Indiquez la longueur et la largeur de la maison.');
+    if (kind === 'tower' ? L <= 0 : (L <= 0 || W <= 0)) {
+      problems.push(kind === 'dormer' ? 'Indiquez la largeur et la profondeur de la lucarne.'
+        : (kind === 'tower' ? 'Indiquez le diamètre de la tour.' : 'Indiquez la longueur et la largeur de la maison.'));
     }
     // « Hauteur » : du faîtage au-dessus des égouts (lucarne à 2 pans ou à croupe : sur sa demi-largeur),
     // ou du haut au bas du pan (lucarne à 1 pan : sur sa profondeur).
-    var run = kind === 'shed' ? W : (kind === 'dormer' ? (onePan ? W : L / 2) : W / 2);
+    var run = kind === 'shed' ? W : (kind === 'dormer' ? (onePan ? W : L / 2) : (kind === 'tower' ? L / 2 : W / 2));
     var angle = slopeAngle(slope, unit, run);
     if (!(slope > 0) || angle >= 85 / 180 * Math.PI) { problems.push('Indiquez la pente (en degrés, en % ou par la hauteur du faîtage).'); }
 
@@ -863,6 +887,22 @@
         lengths.push(length('flashing', 'Solins des jouées', solin(hf / W - tan), 2 * times));
         hole(W, hf / W - tan);
       }
+    } else if (kind === 'tower') {
+      // Tour ronde : toit en cône (diamètre L au nu du mur, débord d), entière ou engagée dans la maison (aux trois
+      // quarts, à moitié). Le cône s'écrit comme un triangle : base = longueur de l'égout, hauteur = rayon vu de
+      // dessus ; avec la pente, c'est sa surface exacte (π × rayon × longueur de pente).
+      var part = [1, 0.75, 0.5].indexOf(number(p.towerPart)) !== -1 ? number(p.towerPart) : 1;
+      var Re = L / 2 + d, eaveLength = 2 * Math.PI * Re * part;
+      surfaces.push(pan('triangle', 'Toit de la tour (cône)', eaveLength, null, Re, 1));
+      if (hw > 0) { surfaces.push(wall('rect', 'wall', 'Mur de la tour', Math.PI * L * part, null, hw, null, 1)); }
+      lengths.push(length('eaves', 'Égout de la tour (cintré)', eaveLength, 1));
+      // Engagée : le cône s'arrête contre la maison, de l'égout au sommet, de chaque côté.
+      if (part < 1) { lengths.push(length('flashing', 'Raccords de la tour contre la maison', Re / cos, 2)); }
+      // Sommet : un épi (compté avec les rencontres d'arêtiers) ; gouttière ronde : pas de fond, sauf contre la maison.
+      counts.hip_meets = '1';
+      counts.ends = part < 1 ? '2' : '0';
+      counts.corners = '0';
+      downpipes(perEave(eaveLength));
     } else if (kind === 'gable2' && partial) {
       // 2 pans, un seul choisi : son pan, son égout, ses rives ; le faîtage (refait avec lui).
       var chosenPans = ['a', 'b'].filter(function (k) { return on[k]; });
@@ -934,6 +974,6 @@
 
   return {
     number: number, isExpression: isExpression, round: round, format: format, input: input,
-    calculate: calculate, roofTemplate: roofTemplate, spoken: spoken, polygon: polygon
+    calculate: calculate, countsOf: countsOf, roofTemplate: roofTemplate, spoken: spoken, polygon: polygon
   };
 }));

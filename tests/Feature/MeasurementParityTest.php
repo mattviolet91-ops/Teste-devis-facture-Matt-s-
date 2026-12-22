@@ -315,6 +315,41 @@ class MeasurementParityTest extends TestCase
         $this->assertSame([2, 2, 1, 1, 2, 2], [$r['counts']['ends'], $r['counts']['corners'], $r['counts']['ridge_ends'], $r['counts']['hip_meets'], $r['counts']['hip_ends'], $r['counts']['downpipes']]);
     }
 
+    public function test_round_tower_template_gives_the_exact_cone(): void
+    {
+        $tower = fn (string $part, string $slope = '50', string $unit = 'deg') => ['kind' => 'tower', 'length' => '4', 'overhang' => '0,3',
+            'slope' => $slope, 'slopeUnit' => $unit, 'wallHeight' => '6', 'towerPart' => $part];
+        $generated = $this->node([], [
+            $tower('1'),
+            $tower('0.5'),
+            $tower('1', '2,74', 'rise'),
+            ['kind' => 'tower', 'length' => '', 'slope' => '50', 'slopeUnit' => 'deg'],
+        ])['templates'];
+        $calc = fn (array $t) => app(MeasurementCalculator::class)->calculate(['surfaces' => $t['surfaces'], 'lengths' => $t['lengths'], 'counts' => $t['counts']]);
+
+        // Tour entière, 4 m de diamètre, débord 0,3 m, 50° : le cône (π × 2,3² ÷ cos 50°), l'égout rond (2π × 2,3), le
+        // mur rond (π × 4 × 6) ; un épi au sommet, ni fond ni angle de gouttière, une descente.
+        $r = $calc($generated[0]);
+        $this->assertSame(['Toit de la tour (cône)', 'Mur de la tour'], array_column($generated[0]['surfaces'], 'label'));
+        $this->assertEqualsWithDelta(25.86, $r['by_surface']['roof'], 0.02);
+        $this->assertEqualsWithDelta(14.45, $r['by_length']['eaves'], 0.01);
+        $this->assertEqualsWithDelta(75.4, $r['by_surface']['wall'], 0.05);
+        $this->assertSame(0.0, $r['by_length']['hip']);
+        $this->assertSame([0, 0, 0, 1, 0, 1], [$r['counts']['ends'], $r['counts']['corners'], $r['counts']['ridge_ends'], $r['counts']['hip_meets'], $r['counts']['hip_ends'], $r['counts']['downpipes']]);
+
+        // Demi-tour contre la façade : la moitié du cône, de l'égout et du mur ; deux raccords contre la maison (de
+        // l'égout au sommet : 2,3 ÷ cos 50°) ; deux fonds de gouttière.
+        $r = $calc($generated[1]);
+        $this->assertEqualsWithDelta(12.93, $r['by_surface']['roof'], 0.02);
+        $this->assertEqualsWithDelta(7.23, $r['by_length']['eaves'], 0.01);
+        $this->assertEqualsWithDelta(7.16, $r['by_length']['flashing'], 0.02);
+        $this->assertSame(2, $r['counts']['ends']);
+
+        // Pente donnée par la hauteur du sommet au-dessus des murs (sur le rayon).
+        $this->assertSame(['53,87', 'deg'], [$generated[2]['surfaces'][0]['slope'], $generated[2]['surfaces'][0]['slope_unit']]);
+        $this->assertSame(['Indiquez le diamètre de la tour.'], $generated[3]['problems']);
+    }
+
     public function test_new_roof_templates_l_shape_mansard_and_dormer(): void
     {
         $generated = $this->node([], [

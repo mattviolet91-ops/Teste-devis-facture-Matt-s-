@@ -488,17 +488,20 @@
     var ch = choice(), res = auto.result, kind = ch.kind || res.kind;
     var model = ['gable2', 'hip3', 'hip4', 'shed', 'flat'].indexOf(kind) !== -1 ? kind : 'gable2';
     var dims = (res.dims && (res.dims[model] || res.dims.gable2)) || { L: 0, W: 0 };
-    var house = ch.roof && dims.L > 0 && dims.W > 0 ? {
+    // (Tour ronde : pas de maison 3D.)
+    var house = ch.roof && kind !== 'tower' && dims.L > 0 && dims.W > 0 ? {
       kind: model, length: Core.round(dims.L), width: Core.round(dims.W), slope: ch.slope, slopeUnit: 'deg', overhang: ch.overhang,
       wallHeight: Core.number(ch.wallHeight) > 0 ? ch.wallHeight : Core.round(res.wallHeight || 0), source: 'auto', approx: model !== kind
     } : null;
     // Lucarnes prises : dans la 3D aussi, par sorte et par pan (avant : le pan a ; cotes moyennes), 4 groupes au plus
-    // (une capucine rejoint alors les lucarnes à 2 pans de son pan).
+    // (une capucine rejoint alors les lucarnes à 2 pans de son pan). Celles d'une croupe : au métré seulement.
     var taken = ch.roof ? (res.dormers || []).filter(function (d, i) { return auto.dormerOn[i]; }) : [];
-    if (house && taken.length) {
+    var onEnds = taken.filter(function (d) { return d.side === 'end'; }).length;
+    if (house && taken.length > onEnds) {
       var groups3d = function (sort) {
         var out = [];
         taken.forEach(function (d) {
+          if (d.side === 'end') { return; }
           var type = sort(d.type), side = d.side === 'back' ? 'back' : 'front';
           var g = out.filter(function (o) { return o.type === type && o.side === side; })[0];
           if (!g) { g = { type: type, side: side, n: 0, width: 0, depth: 0, frontHeight: 0, slope: 0 }; out.push(g); }
@@ -520,6 +523,7 @@
       house: house,
       surfaces: rows.surfaces, lengths: rows.lengths, openings: rows.openings, counts: replace ? rows.counts : null, replace: replace, keepOpen: true,
       message: 'Mesure automatique ajoutée' + (taken.length ? ', avec ' + taken.length + (taken.length > 1 ? ' lucarnes (sortes et cotes à vérifier)' : ' lucarne (sorte et cotes à vérifier)') : '')
+        + (house && onEnds ? (onEnds > 1 ? ' ; les ' + onEnds + ' lucarnes des croupes sont au métré mais pas dessinées en 3D' : ' ; la lucarne de la croupe est au métré mais pas dessinée en 3D') : '')
         + ' : vérifiez sur place, puis ajoutez portes et fenêtres d\'un geste dans « Ouvertures ».'
     } }));
     // Le bâtiment reste affiché en gris (et figure sur l'image gardée avec le métré).

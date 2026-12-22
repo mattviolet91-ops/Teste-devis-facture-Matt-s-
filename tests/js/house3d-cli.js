@@ -32,9 +32,20 @@ process.stdin.on('end', () => {
       });
       // Les pans de toiture regardent vers le ciel, les murs vers l'extérieur.
       const upward = r.faces.filter((f) => f.part === 'toiture').every((f) => f.normal[2] > 0);
+      // 4 pans (3 pans : croupe en x = L) : distance des toits de lucarne (petits pans) aux arêtiers, vue de dessus ; les
+      // arêtiers partent à 45° des coins des murs.
+      let hipGap = null;
+      const L = Number(h.length), W = Number(h.width);
+      if ((r.kind === 'hip4' || r.kind === 'hip3') && L >= W) {
+        r.faces.filter((f) => f.part === 'toiture' && Core.area(f.pts) < 6).forEach((f) => f.pts.forEach(([x, y]) => {
+          const v = y < W / 2 ? y : W - y, gap = r.kind === 'hip4' ? Math.min(x - v, L - x - v) : L - x - v;
+          hipGap = hipGap === null ? gap : Math.min(hipGap, gap);
+        }));
+      }
       return {
         kind: r.kind, roofArea: r.roofArea, ridge: r.ridge, wallHeight: r.wallHeight, problems: r.problems, notes: r.notes, dormers: r.dormers || 0, roofWindows: r.roofWindows || 0, vents: r.vents || 0, chimneys: r.chimneys || 0,
         parts, faces: r.faces.length, bad, cut, upward, cotes: r.cotes.map((c) => c.text), bounds: r.bounds || null,
+        hipGap: hipGap === null ? null : Math.round(hipGap * 100) / 100,
       };
     }),
     openings: (openings || []).map((rows) => Core.openingsFrom(rows)),

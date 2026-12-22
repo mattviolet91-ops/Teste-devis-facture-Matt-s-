@@ -45,6 +45,31 @@ class MeasurementAutoTest extends TestCase
         return array_map(fn ($p) => [$p[0] * $c - $p[1] * $s, $p[0] * $s + $p[1] * $c], $points);
     }
 
+    /** Points d'un cercle de rayon $r autour de (cx, cy), de $from à $to degrés (inclus), tous les $step degrés. */
+    private static function arc(float $cx, float $cy, float $r, float $from, float $to, float $step): array
+    {
+        $points = [];
+        for ($a = $from; $a <= $to + 1e-9; $a += $step) {
+            $points[] = [$cx + $r * cos(deg2rad($a)), $cy + $r * sin(deg2rad($a))];
+        }
+
+        return $points;
+    }
+
+    /** Maison 2 pans de 12 × 8 m, tournée de $angle degrés, avec une tourelle de 3,60 m (aux ¾) à l'angle sud-est. */
+    private static function turretHouse(float $angle, bool $cone = true): array
+    {
+        $center = self::turn([[6, -4]], $angle)[0];
+        $turret = $cone
+            ? ['kind' => 'cone', 'R' => 1.8, 'slope' => 55, 'overhang' => 0.2, 'wall' => 6, 'cx' => $center[0], 'cy' => $center[1]]
+            : ['kind' => 'flat', 'L' => 3.6, 'W' => 3.6, 'wall' => 3, 'angle' => $angle, 'cx' => $center[0], 'cy' => $center[1]];
+
+        return [
+            'polygon' => self::turn([...self::arc(6, -4, 1.8, 180, 450, 15), [6, 4], [-6, 4], [-6, -4]], $angle),
+            'roofs' => [['kind' => 'gable2', 'L' => 12, 'W' => 8, 'slope' => 40, 'overhang' => 0.3, 'wall' => 3, 'angle' => $angle], $turret],
+        ];
+    }
+
     private function simulate(): array
     {
         if (self::$out !== null) {
@@ -137,6 +162,41 @@ class MeasurementAutoTest extends TestCase
                 ['kind' => 'gable2', 'L' => 9.5, 'W' => 6, 'slope' => 35, 'overhang' => 0.3, 'wall' => 3, 'angle' => 110, 'cx' => self::turn([[2, -4.75]], 20)[0][0], 'cy' => self::turn([[2, -4.75]], 20)[0][1]],
             ]],
         ];
+        // Tours rondes (Ø 6 m, cône à 55°, 30 cm de débord, murs de 7 m) : entière, à moitié et aux ¾ contre une maison ;
+        // une cuve ronde à toit plat et une tour octogonale ne sont pas des tours ; tourelle accolée à une maison, ou
+        // avancée ronde à toit plat.
+        $cone = ['kind' => 'cone', 'R' => 3, 'slope' => 55, 'overhang' => 0.3, 'wall' => 7];
+        array_push($scenarios,
+            ['name' => 'tower', 'polygon' => self::arc(0, 0, 3, 0, 345, 15), 'roofs' => [$cone]],
+            ['name' => 'tower-real', 'sampling' => 'max', 'noise' => 0.08, 'polygon' => self::arc(0, 0, 3, 0, 345, 15), 'roofs' => [$cone]],
+            ['name' => 'tower-half', 'polygon' => self::turn(self::arc(0, 0, 3, 0, 180, 15), 30), 'roofs' => [$cone]],
+            ['name' => 'tower-34', 'polygon' => self::turn([...self::arc(0, 0, 3, 0, 270, 15), [0, 0]], -20), 'roofs' => [$cone]],
+            ['name' => 'tank', 'polygon' => self::arc(0, 0, 4, 0, 345, 15), 'roofs' => [['kind' => 'flat', 'L' => 8, 'W' => 8, 'wall' => 6]]],
+            ['name' => 'octagon', 'polygon' => self::arc(0, 0, 3, 0, 315, 45), 'roofs' => [$cone]],
+            ['name' => 'turret', ...self::turretHouse(0)],
+            ['name' => 'turret-real', 'sampling' => 'max', 'noise' => 0.06, ...self::turretHouse(20)],
+            ['name' => 'bay-flat', ...self::turretHouse(20, false)],
+        );
+        // Lucarnes souvent manquées, relevé réaliste (le plus haut point de chaque case, bruit, coyau) : dans
+        // l'alignement du mur (front 0), serrées (60 cm entre elles), rampantes et chiens-assis, sur les croupes.
+        $real = fn (array $roof) => ['sampling' => 'max', 'noise' => 0.06, 'roofs' => [$roof + ['coyau' => ['run' => 0.8, 'rise' => 0.25]]]];
+        $d = fn (string $type, float $x, int $side, float $wd, float $hf, float $slope, array $more = []) => ['type' => $type, 'x' => $x, 'side' => $side, 'wd' => $wd, 'hf' => $hf, 'slope' => $slope] + $more;
+        array_push($scenarios,
+            ['name' => 'dormers-flush', 'polygon' => self::rect(12, 9, 20)] + $real(['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 20, 'dormers' => [
+                $d('gable', -3.5, -1, 1.4, 1.2, 45, ['front' => 0]), $d('hip', 0, -1, 1.4, 1.2, 45, ['front' => 0]), $d('shed', 3.5, -1, 1.8, 1.1, 15, ['front' => 0]),
+                $d('reverse', -2, 1, 1.8, 1.3, 12, ['front' => 0]), $d('gable', 3, 1, 1.2, 1.1, 50, ['front' => 0]),
+            ]]),
+            ['name' => 'dormers-close', 'polygon' => self::rect(15, 9, 30)] + $real(['kind' => 'gable2', 'L' => 15, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 30, 'dormers' => [
+                $d('gable', -5.4, -1, 1.2, 1.1, 45), $d('gable', -3.6, -1, 1.2, 1.1, 45), $d('gable', -1.8, -1, 1.2, 1.1, 45), $d('gable', 0, -1, 1.2, 1.1, 45), $d('gable', 1.8, -1, 1.2, 1.1, 45),
+            ]]),
+            ['name' => 'dormers-shed', 'polygon' => self::rect(12, 9, 10)] + $real(['kind' => 'gable2', 'L' => 12, 'W' => 9, 'slope' => 45, 'overhang' => 0.3, 'wall' => 3, 'angle' => 10, 'dormers' => [
+                $d('shed', -3.5, -1, 2.0, 1.0, 25), $d('shed', 0, -1, 2.5, 1.1, 20), $d('reverse', 3.5, -1, 2.2, 1.3, 15),
+            ]]),
+            ['name' => 'dormers-croupes', 'polygon' => self::rect(14, 10, -10)] + $real(['kind' => 'hip4', 'L' => 14, 'W' => 10, 'slope' => 40, 'overhang' => 0.3, 'wall' => 3, 'angle' => -10, 'dormers' => [
+                $d('gable', -3.5, -1, 1.4, 1.2, 45), $d('reverse', 0, -1, 1.8, 1.3, 10), $d('gable', 3.5, -1, 1.4, 1.2, 45), $d('gable', 0, 1, 1.4, 1.2, 45),
+                ['type' => 'gable', 'end' => 1, 'y' => 0, 'wd' => 1.2, 'hf' => 1.1, 'slope' => 45], ['type' => 'shed', 'end' => -1, 'y' => 0, 'wd' => 1.4, 'hf' => 1.0, 'slope' => 15],
+            ]]),
+        );
         $process = new Process([$node, base_path('tests/js/roof-auto-cli.js')]);
         $process->setInput(json_encode([
             'scenarios' => $scenarios,
@@ -475,6 +535,34 @@ class MeasurementAutoTest extends TestCase
         }
     }
 
+    public function test_dormers_flush_close_shed_and_on_hip_ends_are_found(): void
+    {
+        $types = fn (array $r) => collect($r['dormers'])->countBy('type')->sortKeys()->all();
+
+        // Dans l'alignement du mur : les 5, dont la capucine (à croupe) reconnue comme telle.
+        $flush = $this->roof('dormers-flush');
+        $this->assertSame(['gable' => 2, 'hip' => 1, 'reverse' => 1, 'shed' => 1], $types($flush));
+        $hip = collect($flush['dormers'])->firstWhere('type', 'hip');
+        $this->assertEqualsWithDelta(45, $hip['slope'], 8);
+        $this->assertEqualsWithDelta(1.4, $hip['width'], 0.3);
+
+        // Cinq jacobines à 60 cm l'une de l'autre : cinq lucarnes, pas une seule bosse.
+        $close = $this->roof('dormers-close');
+        $this->assertSame(['gable' => 5], $types($close));
+        foreach ($close['dormers'] as $dormer) {
+            $this->assertLessThan(2, $dormer['width']);
+        }
+
+        // Rampantes (20 et 25°) et chien-assis d'un même pan.
+        $this->assertSame(['reverse' => 1, 'shed' => 2], $types($this->roof('dormers-shed')));
+
+        // Toit à 4 pans : les lucarnes des long pans et celles des deux croupes.
+        $croupes = $this->roof('dormers-croupes');
+        $this->assertCount(6, $croupes['dormers']);
+        $this->assertSame(['gable' => 4, 'reverse' => 1, 'shed' => 1], $types($croupes));
+        $this->assertCount(2, collect($croupes['dormers'])->whereIn('compass', ['est', 'ouest']));
+    }
+
     public function test_chosen_pans_get_their_own_lines(): void
     {
         // 2 pans : un seul pan refait, avec tout son faîtage, son égout et ses deux rives.
@@ -515,6 +603,86 @@ class MeasurementAutoTest extends TestCase
         $this->assertSame([0, 0], array_column($north['rows']['openings'], 'surfaceRow'));
         $this->assertSame(1, collect($north['rows']['surfaces'])->filter(fn ($s) => str_ends_with($s['label'], 'Toit de chien-assis'))->count());
         $this->assertSame(0, collect($north['rows']['surfaces'])->filter(fn ($s) => str_ends_with($s['label'], 'Toit de lucarne rampante'))->count());
+    }
+
+    public function test_round_towers_and_turrets_are_measured_with_the_tower_model(): void
+    {
+        // Tour entière : cône, diamètre au mur, surface du cône (vraie : π × 3,30² / cos 55° = 59,65 m²), égout cintré,
+        // l'épi compté avec les rencontres d'arêtiers, pas de lucarne.
+        foreach (['tower', 'tower-real'] as $name) {
+            $r = $this->roof($name);
+            $this->assertSame('tower', $r['kind'], $name);
+            $this->assertEqualsWithDelta(55, $r['slope'], 3, $name);
+            $this->assertEqualsWithDelta(6, $r['dims']['tower']['L'], 0.15, $name);
+            $this->assertEquals(1, $r['towerPart'], $name);
+            $this->assertSame([], $r['dormers'], $name);
+            $this->assertCount(1, $r['panList'], $name);
+            $this->assertEqualsWithDelta(59.65, $r['calc']['by_surface']['roof'], 59.65 * 0.15, $name);
+            $this->assertSame('Toit de la tour (cône)', $r['rows']['surfaces'][0]['label'], $name);
+            $this->assertContains('Égout de la tour (cintré)', array_column($r['rows']['lengths'], 'label'), $name);
+            $this->assertSame(['hip_meets' => '1', 'ends' => '0', 'corners' => '0'], $r['rows']['counts'], $name);
+            $this->assertStringStartsWith('Tour ronde : toit en cône', $r['warnings'][0], $name);
+        }
+
+        // À moitié et aux ¾ dans un angle : la part de la tour, ses 2 raccords contre la maison et les 2 bouts d'égout.
+        foreach (['tower-half' => 0.5, 'tower-34' => 0.75] as $name => $part) {
+            $r = $this->roof($name);
+            $this->assertSame('tower', $r['kind'], $name);
+            $this->assertEquals($part, $r['towerPart'], $name);
+            $eave = collect($r['rows']['lengths'])->firstWhere('type', 'eaves');
+            $this->assertEqualsWithDelta(2 * M_PI * (3 + $r['overhang']) * $part, self::n($eave['length']), 0.05, $name);
+            $flashing = collect($r['rows']['lengths'])->firstWhere('label', 'Raccords de la tour contre la maison');
+            $this->assertSame('2', $flashing['count'], $name);
+            $this->assertSame('2', $r['rows']['counts']['ends'], $name);
+        }
+
+        // Cuve ronde à toit plat : un toit plat ; tour octogonale : ses 8 pans gardés, pas une tour.
+        $this->assertSame('flat', $this->roof('tank')['kind']);
+        $octagon = $this->roof('octagon');
+        $this->assertNotSame('tower', $octagon['kind']);
+        $this->assertSame([], $octagon['turrets']);
+        $this->assertGreaterThan(45, $octagon['roofArea']);
+
+        // Tourelle à l'angle d'une maison : la maison mesurée sans elle (son rectangle de 12 × 8 m, 2 pans, ses façades
+        // sans l'arc de la tourelle, le pignon en partie caché), la tourelle à part (toit, mur à sa hauteur, égout,
+        // raccords, épi) ; relevé réaliste et maison tournée aussi.
+        foreach (['turret', 'turret-real'] as $name) {
+            $r = $this->roof($name);
+            $this->assertSame('gable2', $r['kind'], $name);
+            $this->assertEqualsWithDelta(12, $r['dims']['gable2']['L'], 0.3, $name);
+            $this->assertEqualsWithDelta(8, $r['dims']['gable2']['W'], 0.3, $name);
+            $this->assertEqualsWithDelta(96, $r['footprint'], 2, $name);
+            $this->assertCount(2, $r['pans'], $name);
+            foreach ($r['pans'] as $slope) {
+                $this->assertEqualsWithDelta(40, $slope, 3, $name);
+            }
+            $this->assertCount(1, $r['turrets'], $name);
+            $this->assertEqualsWithDelta(3.6, $r['turrets'][0]['diameter'], 0.2, $name);
+            $this->assertEquals(0.75, $r['turrets'][0]['part'], $name);
+            $this->assertEqualsWithDelta(55, $r['turrets'][0]['slope'], 4, $name);
+            $this->assertSame('t0', end($r['panList'])['key'], $name);
+            $label = 'Tour '.$r['turrets'][0]['compass'].' – ';
+            $this->assertContains($label.'Égout de la tour (cintré)', array_column($r['rows']['lengths'], 'label'), $name);
+            $this->assertContains($label.'Raccords de la tour contre la maison', array_column($r['rows']['lengths'], 'label'), $name);
+            $wall = collect($r['rows']['surfaces'])->firstWhere('label', $label.'Mur de la tour');
+            $this->assertEqualsWithDelta(0.75 * M_PI * 3.6, self::n($wall['a']), 0.2, $name);
+            $this->assertEqualsWithDelta(6, self::n($wall['h']), 0.4, $name);
+            // Murs vrais : maison 36 + 30,6 + 37,4 (pignon ouest) + 30,7 (pignon est, en partie caché), tourelle 50,9.
+            $walls = $r['calc']['by_surface']['wall'] + $r['calc']['by_surface']['gable'];
+            $this->assertEqualsWithDelta(185.6, $walls, 185.6 * 0.08, $name);
+            $this->assertSame([], collect($r['rows']['surfaces'])->filter(fn ($s) => str_starts_with($s['label'], 'Façade sud-est') || str_starts_with($s['label'], 'Façade est'))->values()->all(), $name);
+            // 2 gouttières de la maison et celle de la tourelle (arrêtée contre la maison) : 6 fonds ; l'épi de la tourelle.
+            $this->assertSame('1', $r['rows']['counts']['hip_meets'], $name);
+            $this->assertSame('6', $r['rows']['counts']['ends'], $name);
+            $this->assertSame('2', $r['rows']['counts']['ridge_ends'], $name);
+            $this->assertNotEmpty(collect($r['warnings'])->filter(fn ($w) => str_starts_with($w, 'Tour ronde côté '.$r['turrets'][0]['compass'].' (Ø 3,6 m')), $name);
+        }
+        $this->assertSame('sud-est', $this->roof('turret')['turrets'][0]['compass']);
+
+        // Avancée ronde à toit plat : pas de tourelle.
+        $bay = $this->roof('bay-flat');
+        $this->assertSame([], $bay['turrets']);
+        $this->assertSame([], collect($bay['warnings'])->filter(fn ($w) => str_starts_with($w, 'Tour ronde'))->values()->all());
     }
 
     public function test_without_laser_survey_the_slope_is_asked(): void

@@ -20,7 +20,7 @@
   };
   var KINDS = {
     gable2: 'Toit à 2 pans', hip3: 'Toit à 3 pans (une croupe)', hip4: 'Toit à 4 pans (croupes)', shed: 'Toit à 1 pan (appentis)',
-    flat: 'Toit plat', complex: 'Toit à plusieurs pans'
+    flat: 'Toit plat', complex: 'Toit à plusieurs pans', tower: 'Tour ronde (toit en cône)'
   };
   var COMPASS = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
 
@@ -111,6 +111,179 @@
     return signedArea(pts) < 0 ? pts.reverse() : pts;
   }
   // Plus petit rectangle orienté autour du contour : longueur L ≥ largeur W, direction de L.
+  // Cercle passant au mieux par des points (moindres carrés) : centre, rayon, plus grand écart au cercle.
+  function circleOf(pts) {
+    var n = pts.length, mx = 0, my = 0;
+    pts.forEach(function (p) { mx += p[0] / n; my += p[1] / n; });
+    var suu = 0, svv = 0, suv = 0, b1 = 0, b2 = 0;
+    pts.forEach(function (p) {
+      var u = p[0] - mx, v = p[1] - my;
+      suu += u * u; svv += v * v; suv += u * v; b1 += (u * u * u + u * v * v) / 2; b2 += (v * v * v + v * u * u) / 2;
+    });
+    var det = suu * svv - suv * suv;
+    if (Math.abs(det) < 1e-9) { return null; }
+    var cx = mx + (b1 * svv - b2 * suv) / det, cy = my + (suu * b2 - suv * b1) / det;
+    var rs = pts.map(function (p) { return Math.sqrt((p[0] - cx) * (p[0] - cx) + (p[1] - cy) * (p[1] - cy)); });
+    var r = rs.reduce(function (s, x) { return s + x; }, 0) / n;
+    return { cx: cx, cy: cy, r: r, err: Math.max.apply(null, rs.map(function (x) { return Math.abs(x - r); })) };
+  }
+
+  // Tour ronde : contour en cercle (10 sommets au moins, rayon de 1 à 12 m), entier, aux trois quarts ou à moitié
+  // contre la maison ; toit en cône : le relevé descend régulièrement du centre vers le bord (pente de 15 à 75°).
+  // ring : contour complet ; roof : points du toit ; z : relevé. Rend { cx, cy, r, part, slope } ou null.
+  function towerOf(ring, footprint, roof, z, X, Y, w) {
+    if (ring.length < 10) { return null; }
+    // Les sommets hors du cercle (3 au plus : le coin de la maison d'une tour engagée) sont écartés.
+    var pts = ring.slice(), fit = circleOf(pts);
+    for (var drop = 0; drop < 3 && fit && fit.err > Math.max(0.3, fit.r * 0.08); drop++) {
+      var worst = 0, far = -1;
+      pts.forEach(function (p, k) { var e = Math.abs(Math.sqrt((p[0] - fit.cx) * (p[0] - fit.cx) + (p[1] - fit.cy) * (p[1] - fit.cy)) - fit.r); if (e > far) { far = e; worst = k; } });
+      pts.splice(worst, 1);
+      fit = circleOf(pts);
+    }
+    if (!fit || fit.r < 1 || fit.r > 12 || fit.err > Math.max(0.3, fit.r * 0.08)) { return null; }
+    var share = footprint / (Math.PI * fit.r * fit.r);
+    var part = [1, 0.75, 0.5].filter(function (q) { return Math.abs(share - q) <= 0.12; })[0];
+    if (!part) { return null; }
+    var best = coneIn(fit, roof, z, X, Y, w);
+    if (!best || !(best.slope >= 15 && best.slope <= 75) || best.r2 < 0.6) { return null; }
+    // eave : hauteur du cône au droit du mur (relevé).
+    return { cx: best.cx, cy: best.cy, r: fit.r, part: part, slope: best.slope, eave: best.eave };
+  }
+
+  // Cône dans le cercle fit (cx, cy, r) : la hauteur baisse régulièrement avec la distance à son sommet, tout autour.
+  // Le contour du cadastre est souvent décalé d'un mètre du relevé : on essaie le centre du cercle et le sommet du
+  // relevé (le plus haut, une fois lissé sur 3 × 3 points : pas une antenne ni une branche), et on garde le meilleur.
+  // Rend { cx, cy, slope, r2, eave (hauteur au droit du mur) } ou null.
+  function coneIn(fit, roof, z, X, Y, w) {
+    var xy = function (i) { return [X(i % w), Y(Math.floor(i / w))]; };
+    var apex = null, apexZ = -Infinity;
+    roof.forEach(function (i) {
+      var q = xy(i);
+      if ((q[0] - fit.cx) * (q[0] - fit.cx) + (q[1] - fit.cy) * (q[1] - fit.cy) > fit.r * fit.r) { return; }
+      var around = [];
+      for (var dr = -1; dr <= 1; dr++) { for (var dc = -1; dc <= 1; dc++) { var v = z[i + dr * w + dc]; if (!isNaN(v)) { around.push(v); } } }
+      var m = around.length >= 5 ? quantile(around, 0.5) : NaN;
+      if (m > apexZ) { apexZ = m; apex = q; }
+    });
+    var cone = function (cx, cy) {
+      var rs = [], hs = [];
+      roof.forEach(function (i) {
+        var q = xy(i), r = Math.sqrt((q[0] - cx) * (q[0] - cx) + (q[1] - cy) * (q[1] - cy));
+        if (r <= fit.r * 0.95 && !isNaN(z[i])) { rs.push(r); hs.push(z[i]); }
+      });
+      if (rs.length < 12) { return null; }
+      var n = rs.length, mr = rs.reduce(function (s, x) { return s + x; }, 0) / n, mh = hs.reduce(function (s, x) { return s + x; }, 0) / n;
+      var srr = 0, srh = 0, shh = 0;
+      rs.forEach(function (r, k) { srr += (r - mr) * (r - mr); srh += (r - mr) * (hs[k] - mh); shh += (hs[k] - mh) * (hs[k] - mh); });
+      if (!(srr > 0) || !(shh > 0)) { return null; }
+      var b = srh / srr;
+      return { cx: cx, cy: cy, slope: Math.atan(-b) / DEG, r2: srh * srh / (srr * shh), eave: mh + b * (fit.r - mr) };
+    };
+    var best = cone(fit.cx, fit.cy);
+    if (apex && Math.sqrt((apex[0] - fit.cx) * (apex[0] - fit.cx) + (apex[1] - fit.cy) * (apex[1] - fit.cy)) <= Math.max(1.5, fit.r * 0.6)) {
+      var atApex = cone(apex[0], apex[1]);
+      if (atApex && (!best || atApex.r2 > best.r2)) { best = atApex; }
+    }
+    return best;
+  }
+
+  // Tours rondes dans le contour d'une maison : un arc de cercle (6 sommets au moins, côtés courts et réguliers qui
+  // tournent dans le même sens, rayon de 1 à 6 m, sur 150° et plus) et, dedans, un cône dans le relevé (pente de 20 à
+  // 75°). Rend [{ cx, cy, r, part (3/4 ou 1/2 hors de la maison), slope, eave }].
+  function turretsOf(ring, roof, z, X, Y, w) {
+    var n = ring.length, found = [], used = new Uint8Array(n), area = Math.abs(signedArea(ring));
+    if (n < 8) { return found; }
+    for (var i = 0; i < n; i++) {
+      if (used[i]) { continue; }
+      var best = null;
+      for (var len = 6; len <= Math.min(n - 1, 48); len++) {
+        var pts = [];
+        for (var k = 0; k < len; k++) { pts.push(ring[(i + k) % n]); }
+        var fit = circleOf(pts);
+        if (!fit || fit.r < 1 || fit.r > 6 || fit.err > Math.max(0.15, fit.r * 0.06)) { break; }
+        var steps = [];
+        for (var j = 1; j < len; j++) {
+          var d = Math.atan2(pts[j][1] - fit.cy, pts[j][0] - fit.cx) - Math.atan2(pts[j - 1][1] - fit.cy, pts[j - 1][0] - fit.cx);
+          while (d > Math.PI) { d -= 2 * Math.PI; }
+          while (d < -Math.PI) { d += 2 * Math.PI; }
+          steps.push(d);
+        }
+        if (!steps.every(function (x) { return x * steps[0] > 0 && Math.abs(x) >= 5 * DEG && Math.abs(x) <= 50 * DEG; })) { break; }
+        var span = Math.abs(steps.reduce(function (a, x) { return a + x; }, 0)) / DEG;
+        if (span >= 150) { best = { fit: fit, len: len, span: span, arc: pts.slice() }; }
+      }
+      // Le contour entier en arc (tour octogonale, rotonde) : ce n'est pas une tourelle accolée à une maison.
+      if (!best || area < 2.5 * Math.PI * best.fit.r * best.fit.r) { continue; }
+      for (var u = 0; u < best.len; u++) { used[(i + u) % n] = 1; }
+      var c = coneIn(best.fit, roof, z, X, Y, w);
+      if (!c || !(c.slope >= 20 && c.slope <= 75) || c.r2 < 0.55) { continue; }
+      found.push({ cx: c.cx, cy: c.cy, r: best.fit.r, part: best.span >= 300 ? 1 : (best.span >= 225 ? 0.75 : 0.5), slope: c.slope, eave: c.eave, arc: best.arc });
+    }
+    return found;
+  }
+
+  // Contour de la maison sans l'arc de ses tourelles : les deux murs qui y arrivent sont prolongés jusqu'à leur coin
+  // (tourelle d'angle), ou l'arc est remplacé par le mur droit (tourelle contre une façade). hidden : n° des côtés
+  // derrière une tourelle (ni façade ni égout). null si aucun arc n'est retrouvé.
+  function houseWithout(ring, turrets) {
+    var pts = ring.slice(), behind = pts.map(function () { return false; }), changed = false;
+    turrets.forEach(function (t) {
+      // Sommets du contour qui sont ceux de l'arc du mur de la tourelle (le contour simplifié en garde une partie).
+      var n = pts.length, on = pts.map(function (p) { return t.arc.some(function (q) { return dist(p, q) < 1e-6; }); });
+      var start = on.indexOf(false);
+      if (start === -1) { return; }
+      // Plus longue suite de sommets sur le cercle (en tournant à partir d'un sommet qui n'y est pas).
+      var best = null, run = null;
+      for (var k = 1; k <= n; k++) {
+        var i = (start + k) % n;
+        if (on[i] && k < n) {
+          if (!run) { run = { from: i, len: 0 }; }
+          run.len++;
+        } else if (run) {
+          if (!best || run.len > best.len) { best = run; }
+          run = null;
+        }
+      }
+      if (!best || best.len < 3 || best.len > n - 2) { return; }
+      var ia = best.from, ib = (best.from + best.len - 1) % n;
+      var A = pts[ia], B = pts[ib], P = pts[(ia - 1 + n) % n], N = pts[(ib + 1) % n];
+      var d1 = [A[0] - P[0], A[1] - P[1]], d2 = [N[0] - B[0], N[1] - B[1]], cross = d1[0] * d2[1] - d1[1] * d2[0];
+      var corner = null;
+      if (Math.abs(cross) > 0.2 * Math.sqrt(d1[0] * d1[0] + d1[1] * d1[1]) * Math.sqrt(d2[0] * d2[0] + d2[1] * d2[1])) {
+        var u = ((B[0] - A[0]) * d2[1] - (B[1] - A[1]) * d2[0]) / cross, C = [A[0] + u * d1[0], A[1] + u * d1[1]];
+        if (u > 0 && dist(C, A) <= 2.2 * t.r && dist(C, B) <= 2.2 * t.r) { corner = C; }
+      }
+      // Nouveau contour : B, N … P, A, (coin) ; les côtés A → coin → B (ou A → B) sont derrière la tourelle.
+      var next = [B], flags = [behind[ib]];
+      for (var q = (ib + 1) % n; q !== ia; q = (q + 1) % n) { next.push(pts[q]); flags.push(behind[q]); }
+      next.push(A);
+      flags.push(true);
+      if (corner) { next.push(corner); flags.push(true); }
+      pts = next;
+      behind = flags;
+      changed = true;
+    });
+    if (!changed || pts.length < 3 || signedArea(pts) <= 0) { return null; }
+    // Murs visibles dans le prolongement d'un mur caché (le reste d'un pignon ou d'un long pan).
+    var n2 = pts.length, partial = [];
+    var unit = function (k) { var a = pts[k], b = pts[(k + 1) % n2], l = dist(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    behind.forEach(function (b, k) {
+      if (b) { return; }
+      [(k - 1 + n2) % n2, (k + 1) % n2].forEach(function (j) {
+        var u = unit(k), v = unit(j);
+        if (behind[j] && Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.1 && partial.indexOf(k) === -1) { partial.push(k); }
+      });
+    });
+    return { ring: pts, partial: partial, hidden: behind.map(function (b, k) { return b ? k : -1; }).filter(function (k) { return k >= 0; }) };
+  }
+
+  // Aire sous un pignon : ∫ max(0, half − |s|) ds de s0 à s1 (s : position en travers, depuis le milieu du pignon).
+  function tentArea(s0, s1, half) {
+    var F = function (x) { x = Math.max(-half, Math.min(half, x)); return x < 0 ? half * x + x * x / 2 : half * x - x * x / 2; };
+    return Math.abs(F(Math.max(s0, s1)) - F(Math.min(s0, s1)));
+  }
+
   function minRect(pts) {
     var best = null;
     for (var i = 0; i < pts.length; i++) {
@@ -342,8 +515,9 @@
     var lidar = !!mns && insideList.length >= 12 && validInside >= insideList.length * 0.6 && isFinite(ground);
 
     // Murs : chaque côté du contour, avec la part collée à un bâtiment voisin.
-    var edges = outer.map(function (a, k) {
-      var b = outer[(k + 1) % outer.length], len = dist(a, b);
+    var edgesOf = function (ring, hidden) {
+      return ring.map(function (a, k) {
+      var b = ring[(k + 1) % ring.length], len = dist(a, b);
       var dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], out = [dir[1], -dir[0]];
       var steps = Math.max(1, Math.floor((len - 0.6) / 0.5) + 1), shared = 0, grounds = [], profile = [];
       for (var s = 0; s < steps; s++) {
@@ -354,13 +528,16 @@
         if (!isNaN(g) && !inNeighbour(sx + out[0] * 0.9, sy + out[1] * 0.9)) { grounds.push(g); }
         profile.push({ t: t, z: at(mns, sx - out[0] * 0.4, sy - out[1] * 0.4) });
       }
-      var sharedPart = shared / steps;
+      // Mur de la maison caché derrière une tourelle : ni façade ni égout (compté comme un mur mitoyen, sans en être un).
+      var behind = !!hidden && hidden.indexOf(k) !== -1, sharedPart = behind ? 1 : shared / steps;
       return {
-        a: a, len: len, dir: dir, out: out, compass: compass(out[0], out[1]),
+        a: a, len: len, dir: dir, out: out, compass: compass(out[0], out[1]), hidden: behind,
         shared: round(len * sharedPart), counted: round(len * (1 - sharedPart)),
         ground: grounds.length ? quantile(grounds, 0.5) : ground, profile: profile, height: 0, gableArea: 0
       };
-    });
+      });
+    };
+    var edges = edgesOf(outer);
     var openLength = edges.reduce(function (s, e) { return s + e.counted; }, 0);
     var sharedLength = round(edges.reduce(function (s, e) { return s + e.shared; }, 0));
 
@@ -415,6 +592,41 @@
       if (slope < 6) { flatN++; } else if (slope > 65) { steepN++; } else { vecs.push(v); cells.push(i); }
     });
     var measured = flatN + steepN + vecs.length;
+    var tower = towerOf(fr.outerFull || outer, footprint, roof, mns, X, Y, w);
+    // Tours rondes dans le contour de la maison : mesurées à part (leur cône n'est pas dans les pans de la maison).
+    var turrets = tower ? [] : turretsOf(fr.outerFull || outer, roof, mns, X, Y, w), houseCut = false;
+    if (turrets.length) {
+      var inTurret = function (i) {
+        var x = X(i % w), y = Y(Math.floor(i / w));
+        return turrets.some(function (t) { return (x - t.cx) * (x - t.cx) + (y - t.cy) * (y - t.cy) <= (t.r + 0.4) * (t.r + 0.4); });
+      };
+      var keepV = [], keepC = [];
+      cells.forEach(function (i, k) { if (!inTurret(i)) { keepV.push(vecs[k]); keepC.push(i); } });
+      vecs = keepV;
+      cells = keepC;
+      roof = roof.filter(function (i) { return !inTurret(i); });
+      insideList = insideList.filter(function (i) { return !inTurret(i); });
+      // La maison sans ses tourelles : ses dimensions, ses façades et ses égouts ; le mur rond de chaque tourelle est
+      // compté à part, à sa hauteur.
+      var house = houseWithout(outer, turrets);
+      if (house) {
+        houseCut = true;
+        outer = house.ring;
+        footprint = Math.abs(signedArea(outer));
+        rect = minRect(outer);
+        // Forme : une tourelle qui comble un creux du contour, ou qui dépasse d'un angle, ne rend pas le toit découpé.
+        rectangularity = Math.max(rectangularity, rect.L * rect.W > 0 ? footprint / (rect.L * rect.W) : 0);
+        edges = edgesOf(outer, house.hidden);
+        house.partial.forEach(function (k) { edges[k].partial = true; });
+        openLength = edges.reduce(function (s, e) { return s + e.counted; }, 0);
+        sharedLength = round(edges.reduce(function (s, e) { return s + (e.hidden ? 0 : e.shared); }, 0));
+        Object.assign(result, {
+          footprint: round(footprint), perimeter: round(edges.reduce(function (s, e) { return s + e.len; }, 0)),
+          rect: { L: round(rect.L), W: round(rect.W) }, rectangularity: round(rectangularity, 3),
+          sharedLength: sharedLength, openLength: round(openLength), edges: edges
+        });
+      }
+    }
     if (measured && steepN > measured * 0.2) {
       warnings.push('Végétation au-dessus du toit, ou toit très découpé : vérifiez la pente et les surfaces.');
     }
@@ -515,7 +727,7 @@
     // lucarnes n'y deviennent pas des pans) ; puis la forme du toit, d'après les pans sans les points des lucarnes,
     // en cherchant aussi les croupes.
     var pans = findPans(vecs, cells, true);
-    var foundDormers = pans.length ? dormersIn(geo, roof, pans) : [];
+    var foundDormers = pans.length && !tower ? dormersIn(geo, roof, pans) : [];
     var inDormer = {}, vecs2 = [], cells2 = [];
     foundDormers.forEach(function (d) { d.cells.forEach(function (i) { inDormer[i] = 1; }); });
     vecs.forEach(function (v, k) { if (!inDormer[cells[k]]) { vecs2.push(v); cells2.push(cells[k]); } });
@@ -579,13 +791,17 @@
     // faîtage ; sur un toit vu à 2 pans, si un de ses bouts ne monte pas en pignon), ou 2 pans là où le prudent n'en
     // voyait qu'un. Sinon le prudent : pas de « pans » en trop (partie plus raide d'un pan, lucarnes non reconnues).
     var shapeC = shapeOf(pansCautious), shapeF = shapeOf(pansFull), useFull = false;
-    if (pansFull.length > pansCautious.length) {
+    // Un seul « pan » bien moins pentu que ses points (pans symétriques dont les directions s'annulent, comme les
+    // quatre pans d'une pyramide) : ce n'est pas un pan, le regroupement complet est gardé.
+    var tilts = vecs2.map(function (v) { return Math.acos(Math.min(1, v[2])) / DEG; });
+    var flattened = pansCautious.length === 1 && tilts.length >= 12 && quantile(tilts, 0.5) - pansCautious[0].slope > 10;
+    if (flattened && pansFull.length > 1) { useFull = true; } else if (pansFull.length > pansCautious.length) {
       var hipped = shapeF.kind === 'hip3' || shapeF.kind === 'hip4';
       if (shapeC.kind === 'gable2') { useFull = hipped && flatEnd(pansCautious); }
       else { useFull = hipped || (pansCautious.length === 1 && shapeF.kind === 'gable2'); }
     }
     pans = useFull ? pansFull : pansCautious;
-    var shape = useFull ? shapeF : shapeC, kind = shape.kind, croupe = shape.croupe, longPans = shape.longPans;
+    var shape = useFull ? shapeF : shapeC, kind = tower ? 'tower' : shape.kind, croupe = shape.croupe, longPans = shape.longPans;
 
     // Pente retenue : moyenne des pans principaux (pondérée par leur taille).
     var totalCount = pans.reduce(function (s, p) { return s + p.count; }, 0);
@@ -595,6 +811,7 @@
       var tc = top2.reduce(function (s, p) { return s + p.count; }, 0);
       slopeAll = top2.reduce(function (s, p) { return s + p.slope * p.count; }, 0) / tc;
     }
+    if (tower) { slopeAll = tower.slope; }
     var tan = Math.tan(slopeAll * DEG);
 
     // Axe de la pente (vers le bas du pan principal) : sert aux 2 pans et à l'appentis. Les murs étant
@@ -612,6 +829,16 @@
         if (Math.abs(d) >= Math.cos(25 * DEG)) { axis = d < 0 ? [-c[0], -c[1]] : [c[0], c[1]]; }
       });
     }
+
+    // Mur en partie caché par une tourelle : sa place en travers du toit, depuis le milieu (pour la pointe du pignon).
+    var acrossAll = outer.map(function (q) { return q[0] * axis[0] + q[1] * axis[1]; });
+    var acrossMid = (Math.max.apply(null, acrossAll) + Math.min.apply(null, acrossAll)) / 2;
+    result.halfAcross = round((Math.max.apply(null, acrossAll) - Math.min.apply(null, acrossAll)) / 2, 3);
+    edges.forEach(function (e) {
+      if (!e.partial) { return; }
+      var s0 = e.a[0] * axis[0] + e.a[1] * axis[1] - acrossMid;
+      e.span = [round(s0, 3), round(s0 + e.len * (e.dir[0] * axis[0] + e.dir[1] * axis[1]), 3)];
+    });
 
     var zsByEdge = [];
     edges.forEach(function (e, i) {
@@ -644,7 +871,7 @@
       return best ? best.slope : slopeAll;
     };
     var isEave = function (e) {
-      if (kind === 'flat' || kind === 'hip4') { return true; }
+      if (kind === 'flat' || kind === 'hip4' || kind === 'tower') { return true; }
       if (kind === 'gable2') { return Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.5; }
       if (kind === 'hip3') { return Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]) < 0.5 || e.out[0] * croupe[0] + e.out[1] * croupe[1] > 0.5; }
       if (kind === 'shed') { return e.out[0] * axis[0] + e.out[1] * axis[1] > 0.5; }
@@ -682,6 +909,29 @@
       e.attached = tried >= 3 && tall >= tried * 0.6;
       if (!e.attached && inner.length >= 2) { e.eave = quantile(inner, 0.5); }
     });
+    // Tour ronde : ses côtés sont trop courts pour le relevé mur par mur. Égout : la hauteur du cône au droit du mur ;
+    // débord : là où le toit retombe à mi-hauteur, sur des rayons tout autour (côté libre de la tour).
+    if (tower) {
+      var reach = [];
+      for (var deg = 0; deg < 360; deg += 10) {
+        var ux = Math.cos(deg * DEG), uy = Math.sin(deg * DEG), cxT = tower.cx, cyT = tower.cy, rT = tower.r;
+        var xin = cxT + ux * (rT - 0.6), yin = cyT + uy * (rT - 0.6);
+        if (!inside(xin, yin, rings) || inside(cxT + ux * (rT + 0.35), cyT + uy * (rT + 0.35), rings) || inNeighbour(cxT + ux * (rT + 0.35), cyT + uy * (rT + 0.35))) { continue; }
+        var zin = bilinear(mns, xin, yin), halfT = ground + (zin - ground) / 2;
+        for (var tt = 0; tt <= 1.5; tt += 0.05) {
+          var zt = bilinear(mns, cxT + ux * (rT + tt), cyT + uy * (rT + tt));
+          if (isNaN(zt)) { break; }
+          if (zt < halfT) { reach.push(tt); break; }
+        }
+      }
+      // (un arbre contre la tour allonge quelques rayons : on prend le bas de la fourchette)
+      var towerOver = reach.length >= 3 ? quantile(reach, 0.3) : null;
+      edges.forEach(function (e) {
+        e.attached = false;
+        e.eave = tower.eave;
+        if (e.counted >= 0.4) { e.overhang = towerOver; }
+      });
+    }
 
     // Forme à vérifier : un pignon monte le long de son mur, une croupe non. Les bouts du toit (murs en travers du
     // faîtage) disent si le relevé a vu les croupes ; sinon, la forme probable est proposée. Un bout mitoyen ne dit
@@ -750,6 +1000,7 @@
     if (totalCount) {
       factor = pans.reduce(function (s, p) { return s + p.count / Math.cos(p.slope * DEG); }, 0) / totalCount;
     }
+    if (tower) { factor = 1 / Math.cos(tower.slope * DEG); }
 
     result.kind = kind;
     result.pans = pans.map(function (p) {
@@ -765,7 +1016,27 @@
     result.roofArea = round(projected * factor, 1);
     result.projected = round(projected, 1);
     result.axis = axis;
-    result.dims = dimsFor(outer, rect, axis, footprint);
+    result.dims = dimsFor(outer, rect, axis, footprint, houseCut);
+    // Tour ronde : son diamètre au nu du mur, et sa part (entière, aux trois quarts, à moitié contre la maison).
+    if (tower) {
+      result.dims.tower = { L: round(2 * tower.r), W: round(2 * tower.r) };
+      result.towerPart = tower.part;
+      warnings.push('Tour ronde : toit en cône (surface exacte, égout cintré), l\'épi du sommet compté avec les « Rencontres d\'arêtiers » ; ardoises ou tuiles à tailler, prévoyez plus de chutes.'
+        + (tower.part < 1 ? ' Tour engagée dans la maison : ses deux raccords contre elle sont comptés.' : ''));
+    }
+    result.turrets = turrets.map(function (t) {
+      var cx0 = 0, cy0 = 0;
+      outer.forEach(function (q) { cx0 += q[0] / outer.length; cy0 += q[1] / outer.length; });
+      var dx = t.cx - cx0, dy = t.cy - cy0, dl = Math.sqrt(dx * dx + dy * dy) || 1, circle = [];
+      for (var a = 0; a < 24; a++) { circle.push(latlng([t.cx + t.r * Math.cos(a * 15 * DEG), t.cy + t.r * Math.sin(a * 15 * DEG)])); }
+      return {
+        diameter: round(2 * t.r), part: t.part, slope: Math.round(t.slope), wallHeight: round(Math.max(0, t.eave - ground), 2),
+        compass: compass(dx / dl, dy / dl), center: latlng([t.cx, t.cy]), shape: [circle]
+      };
+    });
+    result.turrets.forEach(function (t) {
+      warnings.push('Tour ronde côté ' + t.compass + ' (Ø ' + String(t.diameter).replace('.', ',') + ' m, toit en cône à ' + t.slope + '°) : mesurée à part, avec le modèle de la tour ; son toit n\'est pas compté dans les pans de la maison.');
+    });
     result.open = openness(edges, axis);
     result.openRect = openness(edges, [-rect.dir[1], rect.dir[0]]);
     // 3 pans : sens de la croupe (vers l'extérieur, au bout du faîtage), le long du faîtage.
@@ -781,7 +1052,8 @@
     result.dormers = foundDormers.map(function (d) {
       return {
         type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, pan: hostOf(d.u),
-        compass: d.compass, u: d.u, side: d.u[0] * axis[0] + d.u[1] * axis[1] >= 0 ? 'front' : 'back',
+        // Côté pour la 3D : avant, arrière, ou « end » (sur une croupe, tournée vers un bout du toit).
+        compass: d.compass, u: d.u, side: Math.abs(d.u[0] * axis[0] + d.u[1] * axis[1]) < 0.5 ? 'end' : (d.u[0] * axis[0] + d.u[1] * axis[1] >= 0 ? 'front' : 'back'),
         shape: strips(d.cells, geo), center: centerOf(d.cells, geo)
       };
     });
@@ -1104,13 +1376,16 @@
   // Dimensions pour les modèles de toiture : 4 pans selon le rectangle, 2 pans et appentis selon la pente
   // (L le long du faîtage ou de la gouttière, W dans le sens de la pente). Maison presque rectangulaire :
   // rectangle de même surface que le contour, pour ne pas compter les décrochements deux fois.
-  function dimsFor(outer, rect, axis, footprint) {
+  // cut : maison mesurée sans ses tourelles (le creux où elles s'engagent n'est pas du toit de la maison) : rectangle
+  // toujours ramené à la surface de la maison.
+  function dimsFor(outer, rect, axis, footprint, cut) {
     var along = extent(outer, -axis[1], axis[0]), across = extent(outer, axis[0], axis[1]);
     var fit = function (L, W) {
-      var k = L * W > 0 && footprint / (L * W) >= 0.8 ? Math.sqrt(Math.min(1, footprint / (L * W))) : 1;
+      var k = L * W > 0 && (cut || footprint / (L * W) >= 0.8) ? Math.sqrt(Math.min(1, footprint / (L * W))) : 1;
       return { L: round(L * k), W: round(W * k) };
     };
-    return { hip4: fit(rect.L, rect.W), gable2: fit(along, across), hip3: fit(along, across), shed: fit(along, across), flat: fit(rect.L, rect.W) };
+    var round0 = round(2 * Math.sqrt(footprint / Math.PI));
+    return { hip4: fit(rect.L, rect.W), gable2: fit(along, across), hip3: fit(along, across), shed: fit(along, across), flat: fit(rect.L, rect.W), tower: { L: round0, W: round0 } };
   }
 
   // Part des murs non mitoyens : côtés dans le sens de la pente (pignons, côtés d'appentis) et en travers (égouts).
@@ -1203,14 +1478,15 @@
         face('c', along, [pt(D[1], A[0]), pt(D[1], A[1]), pt(dm + r, am)]),
         face('d', minus(along), [pt(D[0], A[1]), pt(D[0], A[0]), pt(dm - r, am)])
       ],
-      flat: [{ key: 'a', u: [0, 0], compass: '', shape: [outer.map(latlng)], center: pt(dm, am) }]
+      flat: [{ key: 'a', u: [0, 0], compass: '', shape: [outer.map(latlng)], center: pt(dm, am) }],
+      tower: [{ key: 'a', u: [0, 0], compass: '', shape: [outer.map(latlng)], center: pt(dm, am) }]
     };
   }
 
   // Pan où est chaque lucarne (clé de panList) : toit découpé, celui du relevé ; sinon le pan du modèle qui descend
   // dans le même sens.
   function dormerHosts(res, kind) {
-    var list = panList(res, kind);
+    var list = panList(res, kind).filter(function (f) { return f.key.charAt(0) !== 't'; });
     return (res.dormers || []).map(function (dm) {
       if (kind === 'complex') { return 'p' + dm.pan; }
       var host = null, best = -2;
@@ -1228,8 +1504,13 @@
     list.forEach(function (p) { total[p.compass] = (total[p.compass] || 0) + 1; });
     list.forEach(function (p) {
       seen[p.compass] = (seen[p.compass] || 0) + 1;
-      p.name = kind === 'flat' ? 'toit plat' : p.compass + (total[p.compass] > 1 ? ' (' + seen[p.compass] + ')' : '');
+      p.name = kind === 'flat' ? 'toit plat' : (kind === 'tower' ? 'toit de la tour' : p.compass + (total[p.compass] > 1 ? ' (' + seen[p.compass] + ')' : ''));
     });
+    if (kind !== 'tower') {
+      (res.turrets || []).forEach(function (t, i) {
+        list.push({ key: 't' + i, compass: 'tour ' + t.compass, name: 'tour ronde ' + t.compass, slope: t.slope, u: [0, 0], shape: t.shape, center: t.center });
+      });
+    }
     return list;
   }
 
@@ -1243,16 +1524,22 @@
     var w = g.w, h = g.h, n = w * h, z = g.z;
     var total = pans.reduce(function (s, p) { return s + p.count; }, 0) || 1;
     var xy = function (i) { return [g.X(i % w), g.Y(Math.floor(i / w))]; };
-    // Plan de chaque grand pan, recalculé sans ce qui dépasse (lucarnes, cheminées).
-    var planes = pans.map(function (p) {
-      if (p.count < total * 0.12 || p.cells.length < 20) { return null; }
+    // Plan de chaque grand pan, recalculé sans ce qui dépasse (lucarnes, cheminées), sur son plus grand morceau d'un
+    // seul tenant : les joues des lucarnes, rattachées à un pan par leur seule orientation (celles d'une lucarne du
+    // long pan, à la croupe), sont ailleurs sur le toit et fausseraient son plan.
+    var mains = pans.map(function (p) {
+      return p.count < total * 0.12 || p.cells.length < 20 ? [] : pieces(p.cells, w, h).sort(function (a, b) { return b.length - a.length; })[0];
+    });
+    var planes = pans.map(function (p, k) {
+      var main = mains[k];
+      if (main.length < 20) { return null; }
       // De plus en plus serré (1 m, 60 cm, 30 cm) : le plan suit la plus grande partie du pan.
-      var cells = p.cells, plane = null;
+      var cells = main, plane = null;
       [1, 0.6, 0.3, 0.3].forEach(function (limit) {
         var next = planeFit(cells.map(function (i) { var q = xy(i); return [q[0], q[1], z[i]]; }));
         if (!next) { return; }
         plane = next;
-        var kept = p.cells.filter(function (i) { var q = xy(i); return Math.abs(z[i] - (next.a * q[0] + next.b * q[1] + next.c)) < limit; });
+        var kept = main.filter(function (i) { var q = xy(i); return Math.abs(z[i] - (next.a * q[0] + next.b * q[1] + next.c)) < limit; });
         if (kept.length >= 12) { cells = kept; }
       });
       return plane;
@@ -1265,7 +1552,7 @@
     roof.forEach(function (i) { isRoof[i] = 1; });
     pans.forEach(function (p, k) {
       if (!planes[k]) { return; }
-      p.cells.forEach(function (i) { if (owner[i] === -1 && Math.abs(above(k, i)) < 0.25) { owner[i] = k; queue.push(i); } });
+      mains[k].forEach(function (i) { if (owner[i] === -1 && Math.abs(above(k, i)) < 0.25) { owner[i] = k; queue.push(i); } });
     });
     var grow = function (from, rr, cc) {
       var j = rr * w + cc;
@@ -1298,18 +1585,54 @@
           }
         }
       }
-      var d = dormerOf(g, part, rim, pans, owner, above, level, xy);
-      if (d) { found.push(d); }
+      splitAcross(g, part, rim, pans, owner, lift, xy).forEach(function (gp) {
+        var d = dormerOf(g, gp.part, gp.rim, pans, owner, above, level, xy, gp.cut);
+        if (d) { found.push(d); }
+      });
       rim.forEach(function (j) { seen[j] = 0; });
     });
     return found;
   }
 
+  // Lucarnes serrées, que le relevé (le point le plus haut de chaque case de 50 cm) a soudées en une seule bosse :
+  // en travers de la pente, le dessus redescend nettement entre deux lucarnes (30 cm au moins sous les faîtages
+  // ou les dessus de part et d'autre) ; la bosse est coupée à ces creux. Sinon la bosse entière.
+  function splitAcross(g, part, rim, pans, owner, lift, xy) {
+    var votes = {};
+    part.forEach(function (i) { votes[owner[i]] = (votes[owner[i]] || 0) + 1; });
+    var k = Number(Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0]);
+    var u = pans[k].u, t = [-u[1], u[0]], bin = g.px;
+    var sOf = function (i) { var q = xy(i); return q[0] * t[0] + q[1] * t[1]; };
+    var s0 = Math.min.apply(null, part.map(sOf));
+    var bOf = function (i) { return Math.floor((sOf(i) - s0) / bin); };
+    var top = [];
+    part.forEach(function (i) { var b = bOf(i); top[b] = Math.max(top[b] === undefined ? -Infinity : top[b], lift(i)); });
+    var nb = top.length;
+    for (var b0 = 0; b0 < nb; b0++) { if (top[b0] === undefined) { top[b0] = 0; } }
+    var cuts = [];
+    for (var b = 1; b < nb - 1; b++) {
+      var left = Math.max.apply(null, top.slice(Math.max(0, b - 3), b)), right = Math.max.apply(null, top.slice(b + 1, b + 4));
+      if (top[b] <= top[b - 1] && top[b] <= top[b + 1] && top[b] <= Math.min(left, right) - 0.3) { cuts.push(b); }
+    }
+    if (!cuts.length) { return [{ part: part, rim: rim }]; }
+    // Morceaux entre les creux (au moins 2 colonnes, soit une lucarne d'un mètre).
+    var spans = [], from = 0;
+    cuts.concat([nb]).forEach(function (c) { if (c - from >= 2) { spans.push([from, c - 1]); } from = c + 1; });
+    if (spans.length < 2) { return [{ part: part, rim: rim }]; }
+    return spans.map(function (sp) {
+      return {
+        cut: true,
+        part: part.filter(function (i) { var b = bOf(i); return b >= sp[0] && b <= sp[1]; }),
+        rim: rim.filter(function (i) { var b = bOf(i); return b >= sp[0] - 1 && b <= sp[1] + 1; })
+      };
+    });
+  }
+
   // Une bosse du toit (core : ses points nettement au-dessus du pan, rim : son pourtour un peu au-dessus) :
   // lucarne (sorte, largeur, hauteur de façade, pente, profondeur au sol) ou null.
-  function dormerOf(g, core, rim, pans, owner, above, level, xy) {
+  function dormerOf(g, core, rim, pans, owner, above, level, xy, cut) {
     var w = g.w, cells = core.concat(rim), area = cells.length * g.px * g.py;
-    if (area < 0.9 || area > 25) { return null; }
+    if (area < 0.6 || area > 25) { return null; }
     var votes = {};
     cells.forEach(function (i) { votes[owner[i]] = (votes[owner[i]] || 0) + 1; });
     var k = Number(Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0]);
@@ -1359,10 +1682,12 @@
     // Façade : sur son premier mètre, la bosse dépasse d'au moins 40 cm le toit juste devant elle (le relevé adoucit
     // le bord : le premier rang n'est souvent qu'à moitié haut) ; au fond, elle rejoint le pan : son dernier rang
     // dépasse au plus de ce que le pan monte en un pas et demi (une cheminée a un mur derrière).
-    var before = [], backs = [];
+    // Une lucarne au ras du mur (de 3 m de large au plus) : le toit à deux pas devant elle (le relevé étale le haut de
+    // sa façade sur la case juste devant).
+    var before = [], backs = [], flush = width <= 3;
     pts.forEach(function (p) {
-      var f = next(p, u[0], u[1]), b = next(p, -u[0], -u[1]);
-      if (f !== null) { before.push(above(k, f)); }
+      var f = next(p, u[0], u[1]), f2 = flush ? next(p, 2 * u[0], 2 * u[1]) : null, b = next(p, -u[0], -u[1]);
+      if (f !== null) { before.push(f2 !== null ? Math.min(above(k, f), above(k, f2)) : above(k, f)); }
       if (b !== null) { backs.push(p.r - above(k, b)); }
     });
     var front = pts.filter(function (p) { return p.core && p.v - vmin < 2 * g.py; }).map(function (p) { return p.r; });
@@ -1379,17 +1704,34 @@
       var f0 = lsq3(onTop.map(function (p) { return [1, p.v - vmin, Math.abs(p.s - at0)]; }), onTop.map(function (p) { return p.z; }));
       if (f0 && (!fit || f0.rms + 0.02 * Math.abs(at0 - mid) < fit.rms + 0.02 * Math.abs(sc - mid))) { fit = f0; sc = at0; }
     }
-    if (!fit || fit.rms > 0.35) { return null; }
-    var gv = fit.b[1], kx = fit.b[2], type, tanB;
+    // Dessus lisse : une grande bosse (plus de 3 m de large) au dessus irrégulier est une autre partie du toit (aile,
+    // niveau, terrasse), pas une lucarne.
+    if (!fit || fit.rms > 0.35 || (width > 3 && fit.rms > 0.12)) { return null; }
+    var gv = fit.b[1], kx = fit.b[2], type, tanB, ridgeZ = fit.b[0];
+    // Morceau d'une bosse coupée, au dessus plus bas au milieu que sur ses côtés : le creux entre deux choses, pas le
+    // toit d'une lucarne.
+    if (cut && kx > 0.3) { return null; }
     // La bosse rejoint le pan au fond : elle monte moins vite que lui (sinon : un morceau de toit plus haut).
     if (tanA - gv < 0.25) { return null; }
-    // Dessus presque plat (moins de 6°) et petit : une cheminée, un coffre (une rampante a plus de pente).
-    if (kx > -0.35 && gv > -0.02 && gv < 0.1 && area < 3) { return null; }
-    if (kx < -0.35) {
-      // 2 pans ; sa croupe devant (capucine) fait monter le premier rang.
-      type = gv > 0.15 ? 'hip' : 'gable';
+    // Dessus presque plat (moins de 6°) et petit : une cheminée, un coffre, s'il est étroit (une rampante peu pentue
+    // est large) ; large, voir aussi sa façade plus bas.
+    var flatTop = kx > -0.35 && gv > -0.02 && gv < 0.1 && area < 3;
+    if (flatTop && width < 1.4) { return null; }
+    if (kx < -0.45 || (kx < -0.15 && gv > 0.25 && width <= 2.5)) {
+      // 2 pans ; sa croupe devant (capucine) fait monter les premiers rangs (sur une petite lucarne, la croupe
+      // occupe une bonne part du dessus : il paraît moins pointu en travers).
+      type = gv > 0.25 || kx > -0.45 ? 'hip' : 'gable';
       tanB = Math.min(-kx, 3);
-    } else if (gv < -0.05) {
+      if (type === 'hip') {
+        // Toit à croupe : le dessus descend du faîtage, à la même pente, en travers et vers l'avant (sa croupe).
+        var hipFit = null;
+        for (var vr = vmin; vr <= vmin + width; vr += g.py / 2) {
+          var hf0 = lsq3(onTop.map(function (p) { return [1, Math.max(Math.abs(p.s - sc), vr - p.v), 0]; }), onTop.map(function (p) { return p.z; }));
+          if (hf0 && (!hipFit || hf0.rms < hipFit.rms)) { hipFit = hf0; }
+        }
+        if (hipFit && -hipFit.b[1] > 0.2) { tanB = Math.min(-hipFit.b[1], 3); ridgeZ = hipFit.b[0]; }
+      }
+    } else if (gv < -0.03) {
       type = 'reverse';
       tanB = Math.min(-gv, 1.5);
     } else {
@@ -1399,11 +1741,13 @@
     // Hauteur de la façade : le dessus de la bosse au premier rang (à son égout pour une lucarne à 2 pans), au-dessus
     // du pan au même endroit, ramenée au nu de la façade (un quart de point devant le premier rang).
     var at = [sc * t[0] - vmin * u[0], sc * t[1] - vmin * u[1]];
-    var top = fit.b[0] + (type === 'gable' || type === 'hip' ? -tanB * width / 2 : 0);
+    var top = ridgeZ + (type === 'gable' || type === 'hip' ? -tanB * width / 2 : 0);
     var hf = top - level(k, at[0], at[1]) + g.py * 0.25 * Math.max(0, tanA - gv);
     // Une façade d'au moins 60 cm (une fenêtre y tient) ; large et basse : une marche du toit ; étroite et très haute
     // devant : une cheminée sur un toit raide ; toit de lucarne bien plus raide que le toit : pas une lucarne.
     if (!(hf >= 0.6) || (width > 3.5 && hf < 1) || (width < 1.6 && hf > 2)) { return null; }
+    // Dessus plat, petit et haut devant (plus d'1,50 m) : une souche de cheminée sur la pente, pas une lucarne.
+    if (flatTop && hf > 1.5) { return null; }
     if ((type === 'gable' || type === 'hip') && Math.atan(tanB) / DEG > host.slope + 30) { return null; }
     // Profondeur au sol, comme le modèle de lucarne : là où son égout (2 pans) ou son toit rejoint le pan.
     var run = type === 'gable' || type === 'hip' ? tanA : (type === 'shed' ? tanA - tanB : tanA + tanB);
@@ -1432,7 +1776,8 @@
     var dims = res.dims[kind] || res.dims.gable2 || { L: 0, W: 0 };
     var eaveH = wallWanted > 0 ? wallWanted : res.wallHeight;
     // Pans choisis (tous par défaut) ; rowOf : pan → n° de sa ligne parmi celles ajoutées.
-    var list = panList(res, kind), rowOf = {};
+    var all = panList(res, kind), rowOf = {};
+    var list = all.filter(function (f) { return f.key.charAt(0) !== 't'; });
     var picked = function (key) { return !choice.pans || choice.pans.indexOf(key) !== -1; };
     var everything = list.every(function (f) { return picked(f.key); }), anyPan = list.some(function (f) { return picked(f.key); });
 
@@ -1464,6 +1809,23 @@
           out.lengths.push({ type: 'downpipe', label: 'Descentes', length: Core.input(eaveH), count: out.counts.downpipes });
           delete out.counts.downpipes;
         }
+      } else if (kind === 'tower') {
+        // Tour ronde : le modèle de la tour (cône, égout cintré, épi, raccords si elle est engagée dans la maison).
+        if (picked('a')) {
+          var tw = Core.roofTemplate({
+            kind: 'tower', length: Core.input(dims.L), slope: choice.slope, slopeUnit: 'deg', overhang: choice.overhang,
+            wallHeight: '', towerPart: String(res.towerPart || 1)
+          });
+          if (tw.problems.length) { out.problems = tw.problems; return out; }
+          out.surfaces = tw.surfaces;
+          out.lengths = tw.lengths;
+          out.counts = tw.counts;
+          rowOf.a = 0;
+          if (out.counts.downpipes && eaveH > 0) {
+            out.lengths.push({ type: 'downpipe', label: 'Descentes', length: Core.input(eaveH), count: out.counts.downpipes });
+            delete out.counts.downpipes;
+          }
+        }
       } else if (kind === 'flat') {
         if (picked('a')) {
           var L = dims.L > 0 ? dims.L : Math.sqrt(res.footprint);
@@ -1472,7 +1834,7 @@
           rowOf.a = 0;
         }
       } else if (kind === 'complex') {
-        if (!res.pans.length) { out.problems.push('Pans du toit non trouvés : choisissez une forme (2 pans, 4 pans…) et indiquez la pente.'); return out; }
+        if (!res.pans.length && !(res.turrets || []).length) { out.problems.push('Pans du toit non trouvés : choisissez une forme (2 pans, 4 pans…) et indiquez la pente.'); return out; }
         var seen = {};
         res.pans.forEach(function (p, i) {
           var label = 'Pan ' + p.compass;
@@ -1553,9 +1915,44 @@
           });
         }
       });
+      // Tours rondes du contour (choisies) : le modèle de la tour, sa pente à elle ; leurs pièces (épi, fonds de
+      // gouttière, descentes) s'ajoutent à celles de la maison, qui restent (plus de pièce déduite).
+      var turrets = (res.turrets || []).filter(function (t, i) { return picked('t' + i); });
+      if (turrets.length) {
+        var pieces = Core.countsOf(out.lengths, out.counts);
+        (res.turrets || []).forEach(function (t, i) {
+          if (!picked('t' + i)) { return; }
+          var tt = Core.roofTemplate({
+            kind: 'tower', length: Core.input(t.diameter), slope: String(t.slope), slopeUnit: 'deg', overhang: choice.overhang,
+            wallHeight: '', towerPart: String(t.part)
+          });
+          if (tt.problems.length) { return; }
+          var name = function (row) { return Object.assign({}, row, { label: 'Tour ' + t.compass + ' – ' + row.label }); };
+          rowOf['t' + i] = out.surfaces.length;
+          out.surfaces = out.surfaces.concat(tt.surfaces.map(name));
+          out.lengths = out.lengths.concat(tt.lengths.map(name));
+          pieces.hip_meets += 1;
+          pieces.ends += Core.number(tt.counts.ends);
+          var pipes = Core.number(tt.counts.downpipes);
+          if (pipes > 0) {
+            pieces.downpipes += pipes;
+            var pipeH = t.wallHeight > 0 ? t.wallHeight : eaveH;
+            if (pipeH > 0) { out.lengths.push(name({ type: 'downpipe', label: 'Descentes', length: Core.input(pipeH), count: String(pipes) })); }
+          }
+        });
+        out.counts = {};
+        Object.keys(pieces).forEach(function (key) { out.counts[key] = String(pieces[key]); });
+      }
     }
 
-    if (choice.walls) {
+    if (choice.walls && kind === 'tower') {
+      // Tour ronde : son mur rond, sans la partie collée à la maison.
+      if (!(eaveH > 0)) { out.problems.push('Indiquez la hauteur des murs pour les façades.'); return out; }
+      var free = res.edges.reduce(function (sum, e) { return sum + (e.counted >= 0.4 ? e.counted : 0); }, 0);
+      if (free > 0) {
+        out.surfaces.push({ type: 'wall', shape: 'rect', label: 'Mur de la tour', a: Core.input(free), b: '', h: Core.input(eaveH), h2: '', slope: '', slope_unit: 'deg', count: '1' });
+      }
+    } else if (choice.walls) {
       if (!(eaveH > 0)) { out.problems.push('Indiquez la hauteur des murs pour les façades.'); return out; }
       var groups = [];
       res.edges.forEach(function (e) {
@@ -1563,10 +1960,12 @@
         var hgt = baseWall(e), top = 0;
         if (!(hgt > 0)) { return; }
         var along = Math.abs(e.dir[0] * axis[0] + e.dir[1] * axis[1]);   // côté dans le sens de la pente
-        if (kind === 'gable2' && along > 0.9) { top = e.len / 2 * tan; }
+        // Pignon dont un bout est caché par une tourelle : pointe d'égale surface pour sa partie visible.
+        var gableTop = e.span && res.halfAcross > 0 ? 2 * tan * tentArea(e.span[0], e.span[1], res.halfAcross) / e.len : e.len / 2 * tan;
+        if (kind === 'gable2' && along > 0.9) { top = gableTop; }
         // 3 pans : pignon au bout opposé à la croupe seulement.
         var croupe = res.croupe || [-axis[1], axis[0]];
-        if (kind === 'hip3' && along > 0.9 && e.out[0] * croupe[0] + e.out[1] * croupe[1] < 0) { top = e.len / 2 * tan; }
+        if (kind === 'hip3' && along > 0.9 && e.out[0] * croupe[0] + e.out[1] * croupe[1] < 0) { top = gableTop; }
         if (kind === 'shed' && along > 0.9) { top = e.len * tan; }
         if (kind === 'shed' && e.out[0] * axis[0] + e.out[1] * axis[1] < -0.9) { hgt += dims.W * tan; }
         if (kind === 'complex' && e.gableArea > 0) { top = 2 * e.gableArea / e.len; }
@@ -1584,6 +1983,14 @@
           type: g.gable ? 'gable' : 'wall', shape: g.gable ? 'gable' : 'rect',
           label: g.label + (count[g.label] > 1 ? ' (' + nth[g.label] + ')' : ''),
           a: Core.input(g.a), b: '', h: Core.input(g.h), h2: g.gable ? Core.input(g.h + g.top) : '', slope: '', slope_unit: 'deg', count: '1'
+        });
+      });
+      // Mur rond de chaque tourelle (hors de la maison), à sa hauteur à elle.
+      (res.turrets || []).forEach(function (t) {
+        var hw = t.wallHeight > 0 ? t.wallHeight : eaveH;
+        var tw = Core.roofTemplate({ kind: 'tower', length: Core.input(t.diameter), slope: String(t.slope), slopeUnit: 'deg', overhang: '0', wallHeight: Core.input(hw), towerPart: String(t.part) });
+        tw.surfaces.filter(function (row) { return row.type === 'wall'; }).forEach(function (row) {
+          out.surfaces.push(Object.assign({}, row, { label: 'Tour ' + t.compass + ' – ' + row.label }));
         });
       });
       // Mur ou pignon de la maison qui dépasse au-dessus d'un toit plus bas (appentis, véranda, garage).

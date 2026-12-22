@@ -14,10 +14,11 @@
         <label class="check"><input type="radio" name="tpl_kind" value="mansard"> <span><strong>Mansarde</strong><br><span class="small muted">Brisis raide en bas, terrasson en haut, de chaque côté.</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="shed"> <span><strong>Appentis ou auvent (1 pan)</strong><br><span class="small muted">Un seul pan, appuyé contre un mur (le mur haut n'est pas compté).</span></span></label>
         <label class="check"><input type="radio" name="tpl_kind" value="dormer"> <span><strong>Lucarne ou chien-assis (ajoutée)</strong><br><span class="small muted">À 2 pans, à croupe, rampante ou chien-assis : toit, jouées, façade, noues et solins, ajoutés aux surfaces déjà saisies.</span></span></label>
+        <label class="check"><input type="radio" name="tpl_kind" value="tower"> <span><strong>Tour ronde (ajoutée)</strong><br><span class="small muted">Toit en cône : sa surface exacte, l'égout rond, l'épi du sommet et le mur rond ; tour entière ou engagée dans la maison, ajoutée aux surfaces déjà saisies.</span></span></label>
     </fieldset>
     <div class="line-grid">
         <div class="field"><label for="tpl-length" data-tpl-label-length>Longueur de la maison (m)</label><input id="tpl-length" type="text" inputmode="decimal" data-tpl="length" placeholder="ex. 12"></div>
-        <div class="field"><label for="tpl-width" data-tpl-label-width>Largeur de la maison (m)</label><input id="tpl-width" type="text" inputmode="decimal" data-tpl="width" placeholder="ex. 8"></div>
+        <div class="field" data-tpl-hide="tower"><label for="tpl-width" data-tpl-label-width>Largeur de la maison (m)</label><input id="tpl-width" type="text" inputmode="decimal" data-tpl="width" placeholder="ex. 8"></div>
         <div class="field" data-tpl-only="lshape"><label for="tpl-wing-length">Avancée de l'aile depuis le mur (m)</label><input id="tpl-wing-length" type="text" inputmode="decimal" data-tpl="wingLength" placeholder="ex. 5"></div>
         <div class="field" data-tpl-only="lshape"><label for="tpl-wing-width">Largeur de l'aile (m)</label><input id="tpl-wing-width" type="text" inputmode="decimal" data-tpl="wingWidth" placeholder="ex. 6"></div>
         <div class="field"><label for="tpl-slope" data-tpl-label-slope>Pente ou hauteur</label><input id="tpl-slope" type="text" inputmode="decimal" data-tpl="slope" placeholder="ex. 35">
@@ -45,6 +46,13 @@
                 <option value="back">Arrière</option>
             </select>
         </div>
+        <div class="field" data-tpl-only="tower"><label for="tpl-tower-part">Tour</label>
+            <select id="tpl-tower-part" data-tpl="towerPart">
+                <option value="1">Entière</option>
+                <option value="0.75">Aux ¾ (dans un angle)</option>
+                <option value="0.5">À moitié (contre la façade)</option>
+            </select>
+        </div>
         <div class="field" data-tpl-only="dormer"><label for="tpl-front-height">Hauteur de la façade de lucarne (m)</label><input id="tpl-front-height" type="text" inputmode="decimal" data-tpl="frontHeight" placeholder="ex. 1,2"></div>
         <div class="field" data-tpl-only="dormer"><label for="tpl-count">Nombre de lucarnes identiques</label><input id="tpl-count" type="text" inputmode="numeric" data-tpl="count" value="1"></div>
         <div class="field" data-tpl-hide="dormer"><label for="tpl-overhang">Débord de toit (m)</label><input id="tpl-overhang" type="text" inputmode="decimal" data-tpl="overhang" placeholder="ex. 0,30"></div>
@@ -52,6 +60,7 @@
     </div>
     @include('measurements._dormer-diagrams')
     <p class="small muted" data-tpl-only="dormer">L : largeur de la façade de la lucarne. H : hauteur de sa façade, du toit à son égout (ou au bord de son toit). P : profondeur au sol, de sa façade jusqu'où elle rejoint le toit. Noues, solins des jouées et raccords sont comptés ; le toit principal sous la lucarne est retiré du premier pan de toit (ouverture « Sous les lucarnes »).</p>
+    <p class="small muted" data-tpl-only="tower">Diamètre au nu du mur. Toit en cône : ardoises ou tuiles à tailler, prévoyez plus de chutes. L'épi du sommet est compté avec les « Rencontres d'arêtiers » ; tour engagée : ses deux raccords contre la maison et deux fonds de gouttière en plus.</p>
     <label class="check small" style="margin:.5rem 0"><input type="checkbox" data-tpl="replace" checked> <span>Remplacer les surfaces, ouvertures et longueurs déjà saisies</span></label>
     <p class="alert alert-error small" data-tpl-problems role="alert" hidden></p>
     <p class="small" data-tpl-preview aria-live="polite"></p>

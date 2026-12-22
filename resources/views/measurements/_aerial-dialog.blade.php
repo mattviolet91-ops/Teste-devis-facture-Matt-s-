@@ -46,6 +46,7 @@
                         <option value="hip4">4 pans (croupes)</option>
                         <option value="shed">1 pan (appentis)</option>
                         <option value="flat">Toit plat</option>
+                        <option value="tower">Tour ronde (toit en cône)</option>
                         <option value="complex">Un pan par ligne (toit découpé)</option>
                     </select>
                 </div>

@@ -13,9 +13,12 @@ const toLatLon = ([x, y]) => [LAT + y / kLat, LON + x / kLon];
 const toXY = (lat, lon) => [(lon - LON) * kLon, (lat - LAT) * kLat];
 
 // Lucarne d'un toit à 2 ou 4 pans : { type (gable, hip, shed, reverse), x (milieu, le long du faîtage), side (-1 :
-// pan côté y < 0, 1 : côté y > 0), wd (largeur), hf (hauteur de façade), slope, front (retrait depuis le mur, 0,7 m) }.
+// pan côté y < 0, 1 : côté y > 0), wd (largeur), hf (hauteur de façade), slope, front (retrait depuis le mur, 0,7 m ;
+// 0 : dans l'alignement du mur, le débord s'arrête devant elle) } ; sur la croupe d'un toit à 4 pans : end (-1 : bout
+// côté x < 0, 1 : côté x > 0) et y (milieu, le long de la croupe) à la place de side et x.
 // Hauteur de son dessus en (x, y), ou null hors de la lucarne.
 function dormerHeight(t, dm, x, y) {
+  if (dm.end) { return dormerHeight(Object.assign({}, t, { W: t.L }), Object.assign({}, dm, { end: 0, side: dm.end, x: dm.y || 0 }), y, x); }
   const tanA = Math.tan(t.slope * DEG), tb = Math.tan(dm.slope * DEG), side = dm.side || -1, front = dm.front === undefined ? 0.7 : dm.front;
   const yf = side * (t.W / 2 - front), q = side < 0 ? y - yf : yf - y;
   if (q < 0 || side * y < 0 || Math.abs(x - dm.x) > dm.wd / 2) { return null; }
@@ -28,9 +31,17 @@ function dormerHeight(t, dm, x, y) {
 
 // Hauteur d'un toit au-dessus du sol en (x, y) (repère du bâtiment : x le long du faîtage), null hors toit.
 // chimneys : [{ x, y, w (le long du faîtage), d, top (hauteur du dessus au-dessus du sol) }].
+// Devant une lucarne dans l'alignement du mur (front 0) : pas de débord, le toit s'arrête au mur.
+function cutByDormer(t, dm, x, y) {
+  if (dm.front !== 0) { return false; }
+  if (dm.end) { return cutByDormer(Object.assign({}, t, { W: t.L }), Object.assign({}, dm, { end: 0, side: dm.end, x: dm.y || 0 }), y, x); }
+  const side = dm.side || -1;
+  return Math.abs(x - dm.x) <= dm.wd / 2 && side * y > t.W / 2;
+}
+
 function roofHeight(t, x, y) {
   let z = mainHeight(t, x, y);
-  if (z === null) { return z; }
+  if (z === null || (t.dormers || []).some((dm) => cutByDormer(t, dm, x, y))) { return null; }
   (t.dormers || []).forEach((dm) => { const zd = dormerHeight(t, dm, x, y); if (zd !== null && zd > z) { z = zd; } });
   (t.chimneys || []).forEach((c) => { if (Math.abs(x - c.x) <= c.w / 2 && Math.abs(y - c.y) <= c.d / 2 && c.top > z) { z = c.top; } });
   return z;
@@ -38,6 +49,7 @@ function roofHeight(t, x, y) {
 
 function mainHeight(t, x, y) {
   const tan = Math.tan((t.slope || 0) * DEG), d = t.overhang || 0, L = t.L, W = t.W;
+  if (t.kind === 'cone') { const r = Math.sqrt(x * x + y * y); return r <= t.R + d ? t.wall + (t.R - r) * tan : null; }   // tour ronde (rayon R au mur)
   if (t.kind === 'flat') { return Math.abs(x) <= L / 2 && Math.abs(y) <= W / 2 ? t.wall : null; }
   if (Math.abs(x) > L / 2 + d || Math.abs(y) > W / 2 + d) { return null; }
   // coyau : { run, rise } : le bas du pan se relève (jusqu'à rise mètres au bord, sur run mètres), comme souvent.
@@ -105,8 +117,12 @@ function run(s, config) {
   return {
     name: s.name, kind: res.kind, lidar: res.lidar, slope: res.slope, overhang: res.overhang, wallHeight: res.wallHeight, ridgeHeight: res.ridgeHeight,
     footprint: res.footprint, roofArea: res.roofArea, sharedLength: res.sharedLength, dims: res.dims, pans: res.pans.map((p) => p.slope), warnings: res.warnings,
-    lines: res.lines || [],
-    dormers: (res.dormers || []).map((d) => ({ type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, side: d.side, compass: d.compass, pan: d.pan, shapes: d.shape.length })),
+    lines: res.lines || [], towerPart: res.towerPart || null,
+    turrets: (res.turrets || []).map((t) => ({ diameter: t.diameter, part: t.part, slope: t.slope, wallHeight: t.wallHeight, compass: t.compass })),
+    dormers: (res.dormers || []).map((d) => ({
+      type: d.type, width: d.width, depth: d.depth, frontHeight: d.frontHeight, slope: d.slope, side: d.side, compass: d.compass, pan: d.pan, shapes: d.shape.length,
+      at: d.center ? toXY(d.center[0], d.center[1]).map((v) => Math.round(v * 100) / 100) : null,
+    })),
     panList: Auto.panList(res, choice.kind).map((p) => ({ key: p.key, name: p.name, shapes: p.shape.length, center: !!p.center })),
     rows: { surfaces: rows.surfaces, lengths: rows.lengths, counts: rows.counts, openings: rows.openings, problems: rows.problems },
     calc: calc && { by_surface: calc.by_surface, by_length: calc.by_length, problems: calc.problems },

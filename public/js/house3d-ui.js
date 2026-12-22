@@ -102,7 +102,11 @@
     if (!h || !h.kind) {
       info.textContent = '';
       notes.hidden = true;
-      say('Pas encore de maison : utilisez « Modèle de toiture » ou « Mesure automatique », ou donnez ses dimensions ci-dessous.');
+      // Métré d'une tour ronde seule : elle n'est pas dessinée en 3D.
+      var tower = (surfaceRows() || []).some(function (row) { return /Toit de la tour \(cône\)/.test(row.label || ''); });
+      say(tower
+        ? 'Les tours rondes ne sont pas dessinées en 3D (leur métré, lui, est complet). Pour voir une maison, donnez ses dimensions ci-dessous.'
+        : 'Pas encore de maison : utilisez « Modèle de toiture » ou « Mesure automatique », ou donnez ses dimensions ci-dessous.');
       dims.open = true;
       return;
     }

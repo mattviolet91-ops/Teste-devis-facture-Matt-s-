@@ -329,6 +329,8 @@
     if (g.type === 'gable' || g.type === 'hip') {
       // Égouts horizontaux : ils rejoignent le toit en vb ; le faîtage, plus haut, en vrb.
       sh.zdr = Math.min(zde + wd / 2 * tb, zTop - 0.15);
+      // Faîtage abaissé sous celui du toit : la lucarne prend la pente qui y mène (ses pans restent plans).
+      sh.tb = (sh.zdr - zde) / (wd / 2);
       sh.vb = s.v(zde);
       sh.vrb = s.v(sh.zdr);
       sh.deep = sh.vrb;
@@ -435,13 +437,53 @@
       });
       if (!list.length) { return; }
       var s = roofSide(c, side), widthOf = function (g) { return g.width > 0 ? g.width : 1.2; };
-      if (c.kind === 'hip4' || c.kind === 'hip3') {
-        // 4 pans : le pan rétrécit en montant (arêtiers) ; les lucarnes restent entre les arêtiers. 3 pans : un seul
-        // arêtier par pan, côté croupe (x = L : à droite du pan avant, à gauche du pan arrière).
-        var deep = 0;
-        list.forEach(function (g) { var sh = dormerShape(s, g, widthOf(g), function () {}); if (sh) { deep = Math.max(deep, sh.deep); } });
-        if (c.kind === 'hip4' || s.back) { s.from = Math.max(s.from, deep + 0.4); }
-        if (c.kind === 'hip4' || !s.back) { s.to = Math.min(s.to, c.L - deep - 0.4); }
+      var hipFrom = c.kind === 'hip4' || (c.kind === 'hip3' && s.back), hipTo = c.kind === 'hip4' || (c.kind === 'hip3' && !s.back);
+      if (hipFrom || hipTo) {
+        // 4 pans : le pan rétrécit en montant (arêtiers, à 45° vu de dessus) ; chaque lucarne reste dans le pan, à 25 cm
+        // des arêtiers : les coins du fond de ses jouées et le bout de son faîtage (au milieu). 3 pans : un seul arêtier
+        // par pan, côté croupe (x = L : à droite du pan avant, à gauche du pan arrière). Toutes à leur largeur si elles
+        // tiennent (30 cm entre elles) ; sinon un peu plus étroites (60 cm au moins) ; sinon moins de lucarnes.
+        var layout = function (count, f) {
+          var ws = list.slice(0, count).map(function (g) { return Math.max(Math.min(widthOf(g), 0.6), widthOf(g) * f); });
+          var shapes = ws.map(function (w, i) { return dormerShape(s, list[i], w, function () {}); });
+          var reach = 0, wmax = 0, need = 0;
+          ws.forEach(function (w, i) {
+            if (!shapes[i]) { return; }
+            wmax = Math.max(wmax, w);
+            // (lucarne à un pan : son toit dépasse de 10 cm les jouées, jusqu'au fond)
+            var side0 = w / 2 + (shapes[i].type === 'gable' || shapes[i].type === 'hip' ? 0 : 0.1);
+            reach = Math.max(reach, Math.max(shapes[i].vb + side0, shapes[i].deep) + 0.25);
+            if (i) { need += (ws[i - 1] + w) / 2 + 0.3; }
+          });
+          var lo = Math.max(s.from + ws[0] / 2 + 0.2, hipFrom ? reach : 0), hi = Math.min(s.to - ws[ws.length - 1] / 2 - 0.2, hipTo ? c.L - reach : c.L);
+          return wmax > 0 && hi - lo >= need - 1e-9 ? { ws: ws, lo: lo, hi: hi, need: need, narrower: f < 1 } : null;
+        };
+        var plan = null;
+        for (var n = list.length; n > 0 && !plan; n--) {
+          for (var f = 1; f > 0.15 && !plan; f -= 0.05) {
+            plan = layout(n, f);
+            var least = list.slice(0, n).every(function (g) { return widthOf(g) * f <= Math.min(widthOf(g), 0.6) + 1e-9; });
+            if (!plan && least) { break; }
+          }
+        }
+        var count = plan ? plan.ws.length : 0, sideName = side === 'back' ? 'arrière' : 'avant';
+        if (count < list.length) {
+          note('Pan ' + sideName + ' : ' + count + ' lucarne' + (count > 1 ? 's' : '') + ' dessinée' + (count > 1 ? 's' : '') + ' sur ' + list.length + ' (pas assez de place entre les arêtiers).');
+        } else if (plan && plan.narrower) {
+          note('Pan ' + sideName + ' : lucarnes dessinées un peu plus étroites, pour tenir entre les arêtiers.');
+        }
+        if (!count) { return; }
+        // Réparties régulièrement dans la place libre : la place en trop va pour moitié entre elles, pour moitié aux bouts.
+        var spare = (plan.hi - plan.lo - plan.need) / count, spots = [plan.lo + spare / 2];
+        for (var i = 1; i < count; i++) { spots.push(spots[i - 1] + (plan.ws[i - 1] + plan.ws[i]) / 2 + 0.3 + spare); }
+        plan.ws.forEach(function (w, i) {
+          var shape = dormerShape(s, list[i], w, note);
+          if (!shape) { note('Lucarne trop haute pour ce toit : non dessinée.'); return; }
+          drawDormer(B, s, shape, spots[i], w);
+          taken[side].push([spots[i] - w / 2 - 0.2, spots[i] + w / 2 + 0.2, shape.vf - 0.3, shape.deep + 0.2]);
+          drawn++;
+        });
+        return;
       }
       var span = s.to - s.from, fit = Math.max(0, Math.min(list.length, Math.floor(span / 0.9)));
       if (fit < list.length) {
