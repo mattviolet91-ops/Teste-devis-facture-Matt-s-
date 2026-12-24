@@ -71,6 +71,9 @@
                     <div class="chips chips-wrap">
                         <a class="chip" href="{{ $worksite->mapsUrl() }}" target="_blank" rel="noopener" data-nav="{{ $worksite->fullAddress() }}"><x-icon name="navigation" /> Itinéraire</a>
                         <a class="chip" href="{{ route('photos.worksite', $worksite) }}"><x-icon name="camera" /> Photos ({{ $worksite->photos->count() }})</a>
+                        @if ($worksite->photos->isNotEmpty() && auth()->user()->canOpen('site-posts.create'))
+                            <a class="chip" href="{{ route('site-posts.create', ['worksite' => $worksite->id]) }}"><x-icon name="globe" /> Publier sur le site</a>
+                        @endif
                         @if ($worksite->contact_phone)
                             <a class="chip" href="{{ Phone::href($worksite->contact_phone) }}"><x-icon name="phone" /> {{ $worksite->contact_name ?: 'Contact sur place' }}</a>
                         @endif

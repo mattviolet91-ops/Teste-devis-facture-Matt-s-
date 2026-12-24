@@ -23,6 +23,7 @@ final class Guide
     private const PAGES = [
         'quotes.express*' => 'devis-express',
         'settings.api*' => 'claude',
+        'settings.publishing*' => 'site',
         'settings.account*' => 'compte',
         'settings.*' => 'reglages',
         'dashboard' => 'premiers-pas',
@@ -39,6 +40,7 @@ final class Guide
         'planning.*' => 'planning',
         'reports.*' => 'rapports',
         'photos.*' => 'photos',
+        'site-posts.*' => 'site',
         'measurements.*' => 'metres',
         'maintenance.*' => 'entretiens',
         'reviews.*' => 'avis',
@@ -275,6 +277,23 @@ final class Guide
                     'Nuancier : les teintes RAL fabriquées par Unikalo. Une teinte d\'une autre carte Unikalo (K\'220, Unik\'Colors, toiture…) : ajoutez-la dans « Mes couleurs » avec sa carte et sa référence ; « Prendre sur une photo » relève la couleur sur une photo de la carte (touchez d\'abord le blanc de la carte, puis la teinte). Les couleurs à l\'écran sont approchées : validez sur le nuancier papier.',
                     'Maison 3D : touchez la partie (toiture, façade, soubassement, menuiseries / volets, zinguerie) puis la teinte : toute la partie change d\'un coup, lucarnes comprises. La liste sous la maison change la couverture montrée (tuiles, ardoises, bac acier, zinc…), celle du métré au départ. Tournez la maison d\'un doigt. L\'image enregistrée va dans les photos du client, jamais dans un devis.',
                     'L\'image enregistrée devient une nouvelle photo du client (catégorie « Simulation »), avec les couleurs choisies et la mention « Simulation non contractuelle ». La photo d\'origine ne change pas.',
+                ],
+            ],
+            [
+                'id' => 'site', 'title' => 'Chantiers sur le site', 'icon' => 'globe', 'route' => 'site-posts.index', 'link' => 'Ouvrir les chantiers publiés',
+                'intro' => 'Publiez un chantier terminé sur votre site internet, dans la rubrique « Réalisations » : une page par chantier, avec les photos, un texte écrit pour Google et un bouton « Demander un devis ». Les gens qui cherchent un couvreur dans leur ville vous trouvent plus facilement.',
+                'steps' => [
+                    'Une seule fois : Réglages → Publication sur le site. Indiquez votre identifiant WordPress et un « mot de passe d\'application » (créé dans WordPress : Comptes → Profil → Mots de passe d\'application), puis la clé de l\'API Claude (platform.claude.com) pour la rédaction. « Tester la connexion au site » et « Tester la clé Claude » vérifient sans rien publier.',
+                    '« + Nouveau » → Chantier pour le site, ou « Publier sur le site » sur un chantier (fiche client ou photos du chantier).',
+                    '1. Photos : touchez celles du chantier, ou ajoutez-en depuis la galerie ou l\'appareil photo (12 au plus). 2. Travaux : choisissez dans la liste ou tapez. 3. Ce que vous avez fait : écrivez, ou touchez « Dicter ». 4. Ville : celle du chantier, « Ma position », ou tapez-la ; et le mois des travaux.',
+                    '« Préparer le texte » : l\'IA écrit trois parties avec intertitres et une description pour Google, d\'après vos notes seulement (environ 3 à 5 centimes, affichés sur la page). Relisez et corrigez tout : titre, intertitres, paragraphes, photos (« Garder », « Photo principale », « Ajouter des photos »). « Rédiger à nouveau » refait le texte.',
+                    '« Envoyer en brouillon sur le site » : les photos et la page arrivent dans WordPress en brouillon, invisibles des visiteurs. « Voir le brouillon dans WordPress » pour vérifier, puis « Mettre en ligne ». Après une correction, « Envoyer les modifications » met à jour la même page.',
+                    '« Retirer du site » remet la page en brouillon : rien n\'est supprimé. « Chantiers sur le site » (Menu → Autres) liste vos pages et leur état.',
+                ],
+                'tips' => [
+                    'Confidentialité : seule la ville apparaît. Le nom du client, son adresse, les téléphones, emails et plaques d\'immatriculation sont retirés de vos notes avant la rédaction, et l\'IA a pour consigne de n\'en écrire aucun. Les informations cachées des photos (lieu GPS, appareil) sont retirées. Vérifiez qu\'aucun visage, plaque ou numéro de maison ne se voit sur les photos.',
+                    'La rubrique « Réalisations » est créée sur le site au premier envoi. Pour l\'afficher dans le menu du site : dans WordPress, Apparence → Menus (ou l\'éditeur Elementor), ajoutez la catégorie « Réalisations ».',
+                    'Des notes précises donnent un meilleur texte : état du toit, travaux, matériaux, durée. L\'IA n\'invente rien sur le chantier.',
                 ],
             ],
             [

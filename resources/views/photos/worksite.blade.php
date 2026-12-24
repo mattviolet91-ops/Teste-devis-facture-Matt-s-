@@ -6,6 +6,9 @@
             <h1>Photos du chantier</h1>
             <p><a href="{{ route('clients.show', $worksite->client) }}#chantier-{{ $worksite->id }}">{{ $worksite->client->displayName() }}</a> · {{ $worksite->fullAddress() }}</p>
         </div>
+        @if (auth()->user()->canOpen('site-posts.create') && $photos->isNotEmpty())
+            <a class="btn btn-secondary" href="{{ route('site-posts.create', ['worksite' => $worksite->id]) }}"><x-icon name="globe" /> Publier sur le site</a>
+        @endif
     </div>
 
     @error('photos')<div class="alert alert-error" role="alert">{{ $message }}</div>@enderror

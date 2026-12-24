@@ -14,7 +14,7 @@ class Settings
 {
     private const CACHE_KEY = 'settings.all';
 
-    private const GROUPS = ['company', 'bank', 'vat', 'branding', 'documents', 'insurance', 'pdf', 'mail', 'push', 'reminders', 'backups', 'mypos', 'reviews', 'site_form', 'layout', 'site_stats', 'simulation'];
+    private const GROUPS = ['company', 'bank', 'vat', 'branding', 'documents', 'insurance', 'pdf', 'mail', 'push', 'reminders', 'backups', 'mypos', 'reviews', 'site_form', 'layout', 'site_stats', 'simulation', 'publishing'];
 
     private ?array $values = null;
 

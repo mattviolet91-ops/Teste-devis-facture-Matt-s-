@@ -12,6 +12,7 @@
         'settings.emails' => 'Emails',
         'settings.payments' => 'Paiement en ligne',
         'settings.site-form' => 'Formulaire du site',
+        'settings.publishing' => 'Publication sur le site',
         'settings.texts' => 'Textes types',
         'settings.materials' => 'Matériaux',
         'settings.labor' => 'Main d\'œuvre',

@@ -193,6 +193,18 @@ TXT,
         'last_error' => '',
     ],
 
+    // Publication des chantiers sur le site (rubrique « Réalisations ») : WordPress et rédaction par Claude.
+    // Mot de passe d'application et clé Claude enregistrés chiffrés.
+    'publishing' => [
+        'wp_url' => '',
+        'wp_username' => '',
+        'wp_app_password' => '',
+        'wp_category' => 'Réalisations',
+        'wp_category_id' => null,
+        'quote_url' => '',
+        'claude_key' => '',
+    ],
+
     // Statistiques du site internet : lecture de WordPress.com (Jetpack Stats). Jeton enregistré chiffré.
     'site_stats' => [
         'wpcom_client_id' => '',

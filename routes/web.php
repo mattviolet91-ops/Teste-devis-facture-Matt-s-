@@ -39,6 +39,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\Settings;
+use App\Http\Controllers\SitePostController;
 use App\Http\Controllers\SiteStatsCollectController;
 use App\Http\Controllers\SiteStatsController;
 use App\Http\Controllers\StatisticsController;
@@ -321,6 +322,18 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     // Simulation de couleur : « Mes couleurs » partagées par l'équipe.
     Route::post('/photos/couleurs', [PhotoController::class, 'storeColor'])->middleware('throttle:30,1')->name('photos.colors.store');
     Route::delete('/photos/couleurs/{index}', [PhotoController::class, 'destroyColor'])->whereNumber('index')->name('photos.colors.destroy');
+    // Publier un chantier sur le site (rubrique « Réalisations ») : gérant seulement.
+    Route::prefix('publications')->name('site-posts.')->controller(SitePostController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/nouvelle', 'create')->name('create');
+        Route::post('/', 'store')->middleware('throttle:20,1')->name('store');
+        Route::get('/{sitePost}', 'edit')->whereNumber('sitePost')->name('edit');
+        Route::put('/{sitePost}', 'update')->whereNumber('sitePost')->middleware('throttle:30,1')->name('update');
+        Route::post('/{sitePost}/en-ligne', 'publish')->whereNumber('sitePost')->middleware('throttle:20,1')->name('publish');
+        Route::post('/{sitePost}/retirer', 'unpublish')->whereNumber('sitePost')->middleware('throttle:20,1')->name('unpublish');
+        Route::delete('/{sitePost}', 'destroy')->whereNumber('sitePost')->name('destroy');
+        Route::get('/{sitePost}/photos/{index}/{variant}', 'image')->whereNumber(['sitePost', 'index'])->whereIn('variant', ['mini', 'photo'])->name('image');
+    });
     Route::get('/chantiers/{worksite}/photos', [PhotoController::class, 'worksite'])->whereNumber('worksite')->name('photos.worksite');
     Route::post('/chantiers/{worksite}/photos', [PhotoController::class, 'store'])->whereNumber('worksite')->middleware('throttle:60,1')->name('photos.store');
     Route::prefix('photos/{photo}')->whereNumber('photo')->name('photos.')->group(function () {
@@ -410,6 +423,11 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/formulaire-site', [Settings\SiteFormController::class, 'edit'])->name('site-form');
         Route::put('/formulaire-site', [Settings\SiteFormController::class, 'update']);
         Route::post('/formulaire-site/apercu', [Settings\SiteFormController::class, 'preview'])->middleware('throttle:10,1')->name('site-form.preview');
+
+        Route::get('/publication-site', [Settings\PublishingController::class, 'edit'])->name('publishing');
+        Route::put('/publication-site', [Settings\PublishingController::class, 'update']);
+        Route::post('/publication-site/test-wordpress', [Settings\PublishingController::class, 'testWordpress'])->middleware('throttle:10,1')->name('publishing.wordpress');
+        Route::post('/publication-site/test-claude', [Settings\PublishingController::class, 'testClaude'])->middleware('throttle:10,1')->name('publishing.claude');
 
         Route::get('/paiement', [Settings\PaymentController::class, 'edit'])->name('payments');
         Route::put('/paiement', [Settings\PaymentController::class, 'update']);

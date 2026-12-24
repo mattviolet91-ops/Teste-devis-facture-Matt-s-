@@ -134,6 +134,7 @@
             <a class="sheet-item" href="{{ route('photos.index') }}"><x-icon name="camera" /> Photo</a>
             <a class="sheet-item" href="{{ route('photos.simulator') }}"><x-icon name="palette" /> Simulation couleur</a>
             <a class="sheet-item" href="{{ route('measurements.create') }}"><x-icon name="ruler" /> Métré</a>
+            @if ($user->isAdmin())<a class="sheet-item" href="{{ route('site-posts.create') }}"><x-icon name="globe" /> Chantier pour le site</a>@endif
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('payments.index') }}"><x-icon name="euro" /> Paiement</a>@endif
             @if ($user->isAdmin())<a class="sheet-item" href="{{ route('expenses.create') }}"><x-icon name="cart" /> Frais</a>@endif
             <a class="sheet-item" href="{{ route('planning.create', ['type' => 'rdv']) }}"><x-icon name="calendar" /> Rendez-vous</a>
@@ -170,6 +171,7 @@
                     <a href="{{ route($route) }}"><x-icon :name="$icon" /> {{ $key === 'avis' ? 'Avis Google' : $label }}</a>
                 @endforeach
                 @if ($user->isAdmin())
+                    <a href="{{ route('site-posts.index') }}"><x-icon name="globe" /> Chantiers sur le site</a>
                     <a href="{{ route('archives.index') }}"><x-icon name="archive" /> Archives Wix</a>
                     <a href="{{ route('trash.index') }}"><x-icon name="trash" /> Corbeille</a>
                 @endif

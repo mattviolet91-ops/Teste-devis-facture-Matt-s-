@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Http\Controllers\Settings;
+
+use App\Http\Controllers\Controller;
+use App\Services\ActivityLogger;
+use App\Services\Publishing\PublishingSettings;
+use App\Services\Publishing\SitePostWriter;
+use App\Services\Publishing\WordpressClient;
+use App\Services\Publishing\WordpressException;
+use App\Services\Publishing\WriterException;
+use App\Services\Settings;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+/** Réglages → Publication sur le site : site WordPress (mot de passe d'application) et clé Claude. */
+class PublishingController extends Controller
+{
+    public function edit(Settings $settings, PublishingSettings $config): View
+    {
+        return view('settings.publishing', [
+            'values' => $settings->group('publishing'),
+            'siteUrl' => $config->siteUrl(),
+            'category' => $config->category(),
+            'quoteUrl' => $config->quoteUrl(),
+            'defaultQuoteUrl' => PublishingSettings::defaultQuoteUrl(),
+            'hasPassword' => $config->appPassword() !== null,
+            'hasKey' => $config->claudeReady(),
+            'model' => SitePostWriter::MODEL,
+        ]);
+    }
+
+    public function update(Request $request, Settings $settings, PublishingSettings $config): RedirectResponse
+    {
+        $data = $request->validate([
+            'wp_url' => ['nullable', 'url', 'starts_with:https://', 'max:200'],
+            'wp_username' => ['nullable', 'string', 'max:120'],
+            'wp_app_password' => ['nullable', 'string', 'max:100'],
+            'wp_category' => ['nullable', 'string', 'max:80'],
+            'quote_url' => ['nullable', 'url', 'starts_with:https://', 'max:300'],
+            'claude_key' => ['nullable', 'string', 'max:300', 'starts_with:sk-ant-'],
+        ], [
+            'wp_url.starts_with' => 'L\'adresse du site doit commencer par https:// (connexion sécurisée).',
+            'quote_url.starts_with' => 'Le lien doit commencer par https://.',
+            'claude_key.starts_with' => 'Une clé Claude commence par « sk-ant- » : copiez-la de nouveau depuis platform.claude.com.',
+        ], [
+            'wp_url' => 'adresse du site', 'wp_username' => 'identifiant WordPress', 'wp_app_password' => 'mot de passe d\'application',
+            'wp_category' => 'rubrique', 'quote_url' => 'lien du bouton', 'claude_key' => 'clé Claude',
+        ]);
+
+        $category = trim((string) ($data['wp_category'] ?? ''));
+        $values = [
+            'publishing.wp_url' => rtrim(trim((string) ($data['wp_url'] ?? '')), '/'),
+            'publishing.wp_username' => trim((string) ($data['wp_username'] ?? '')),
+            'publishing.wp_category' => $category,
+            'publishing.quote_url' => trim((string) ($data['quote_url'] ?? '')),
+        ];
+        // Autre rubrique ou autre site : la rubrique est cherchée de nouveau au prochain envoi.
+        if (($category !== '' ? $category : PublishingSettings::DEFAULT_CATEGORY) !== $config->category()
+            || ($values['publishing.wp_url'] !== '' ? $values['publishing.wp_url'] : rtrim((string) $settings->get('company.website'), '/')) !== $config->siteUrl()) {
+            $values['publishing.wp_category_id'] = null;
+        }
+        if ($request->boolean('forget_password')) {
+            $values['publishing.wp_app_password'] = '';
+        } elseif (trim((string) ($data['wp_app_password'] ?? '')) !== '') {
+            $values['publishing.wp_app_password'] = PublishingSettings::encrypt($data['wp_app_password']);
+        }
+        if ($request->boolean('forget_key')) {
+            $values['publishing.claude_key'] = '';
+        } elseif (trim((string) ($data['claude_key'] ?? '')) !== '') {
+            $values['publishing.claude_key'] = PublishingSettings::encrypt($data['claude_key']);
+        }
+
+        $settings->set($values);
+        ActivityLogger::log('settings.publishing', 'Réglages de publication sur le site modifiés');
+
+        return back()->with('status', 'Réglages enregistrés. Touchez « Tester la connexion » pour vérifier.');
+    }
+
+    public function testWordpress(WordpressClient $wordpress): RedirectResponse
+    {
+        try {
+            $account = $wordpress->account();
+        } catch (WordpressException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        if (! $account['can_publish'] || ! $account['can_upload']) {
+            return back()->with('error', 'Connexion réussie, mais le compte « '.$account['name'].' » ne peut pas publier d\'articles ou ajouter des photos : choisissez un compte Administrateur ou Éditeur.');
+        }
+
+        return back()->with('status', 'Connexion réussie au site : compte « '.$account['name'].' », qui peut publier des articles et des photos.');
+    }
+
+    public function testClaude(SitePostWriter $writer): RedirectResponse
+    {
+        try {
+            $writer->check();
+        } catch (WriterException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', 'Clé Claude valide (vérification gratuite, rien n\'a été rédigé).');
+    }
+}

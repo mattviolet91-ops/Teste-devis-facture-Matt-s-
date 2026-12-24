@@ -278,7 +278,7 @@ img { max-width: 100%; }
 .field .error { color: var(--danger); font-size: .875rem; font-weight: 500; }
 
 input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"],
-input[type="number"], input[type="search"], input[type="date"], input[type="time"], input[type="datetime-local"], select, textarea {
+input[type="number"], input[type="search"], input[type="date"], input[type="month"], input[type="time"], input[type="datetime-local"], select, textarea {
   width: 100%; min-height: 44px; padding: .5rem .75rem;
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--text); font: inherit;
@@ -1268,11 +1268,11 @@ details.fold > summary:focus-visible { outline: 3px solid color-mix(in srgb, var
 .btn-secondary .icon { color: var(--accent-strong); }
 .btn-secondary .icon .duo { fill: var(--brand-accent); opacity: .35; }
 input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"],
-input[type="number"], input[type="search"], input[type="date"], input[type="time"], input[type="datetime-local"], select, textarea {
+input[type="number"], input[type="search"], input[type="date"], input[type="month"], input[type="time"], input[type="datetime-local"], select, textarea {
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, input[type="url"]:focus, input[type="tel"]:focus,
-input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, input[type="datetime-local"]:focus, select:focus, textarea:focus {
+input[type="number"]:focus, input[type="date"]:focus, input[type="month"]:focus, input[type="time"]:focus, input[type="datetime-local"]:focus, select:focus, textarea:focus {
   border-color: var(--brand-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 22%, transparent);
 }
 .card { box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 14px rgba(16, 24, 40, .05); }
@@ -1509,3 +1509,22 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="time"]:focus, 
 /* Éditeur de devis : suggestions de la bibliothèque sous la désignation d'une ligne libre. */
 .line-suggest { display: grid; gap: .375rem; margin: .375rem 0 .5rem; }
 .line-suggest > p { margin: 0; }
+
+/* Publier un chantier sur le site */
+.post-step { display: flex; align-items: center; gap: .5rem; margin: 1.25rem 0 .75rem; }
+.post-step:first-of-type { margin-top: 0; }
+.post-step-num { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: .875rem; font-weight: 700; flex: none; }
+.post-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+.post-tools form { margin: 0; }
+.post-previews { display: grid; grid-template-columns: repeat(4, 1fr); gap: .375rem; margin-top: .5rem; }
+.post-previews:empty { display: none; }
+.post-previews img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+.post-pick-badge { position: absolute; left: .375rem; bottom: .375rem; font-size: .6875rem; }
+.post-section { border-top: 1px solid var(--border); padding-top: .75rem; margin-top: .75rem; }
+.post-images { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
+@media (min-width: 640px) { .post-images { grid-template-columns: repeat(4, 1fr); } }
+.post-image { margin: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface, #fff); }
+.post-image img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.post-image figcaption { display: grid; gap: .125rem; padding: .375rem .625rem .5rem; font-size: .8125rem; }
+.post-details { margin-top: 1.25rem; }
+.post-details > summary { cursor: pointer; font-weight: 600; }

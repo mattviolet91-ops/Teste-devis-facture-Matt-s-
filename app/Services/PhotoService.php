@@ -51,6 +51,22 @@ class PhotoService
         return $photo;
     }
 
+    /**
+     * Photo hors chantier (page « Réalisation » du site) : même traitement, sans fiche photo.
+     * Le réenregistrement en JPEG retire les informations cachées (lieu GPS, appareil).
+     *
+     * @return array{path: string, thumb: string}
+     */
+    public function storeLoose(UploadedFile $file, string $directory): array
+    {
+        $image = $this->orient($this->load($file->getRealPath()), $file->getRealPath());
+        $base = trim($directory, '/').'/'.now()->format('Ymd-His').'-'.Str::random(8);
+        $this->save($this->resize($image, self::MAX_SIZE), $base.'.jpg', 82);
+        $this->save($this->resize($image, self::THUMB_SIZE), $base.'-mini.jpg', 75);
+
+        return ['path' => $base.'.jpg', 'thumb' => $base.'-mini.jpg'];
+    }
+
     /** Enregistre la version annotée (image dessinée dans le navigateur). */
     public function annotate(Photo $photo, UploadedFile $file): Photo
     {
