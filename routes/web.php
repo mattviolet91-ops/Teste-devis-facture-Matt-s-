@@ -428,6 +428,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::put('/publication-site', [Settings\PublishingController::class, 'update']);
         Route::post('/publication-site/test-wordpress', [Settings\PublishingController::class, 'testWordpress'])->middleware('throttle:10,1')->name('publishing.wordpress');
         Route::post('/publication-site/test-claude', [Settings\PublishingController::class, 'testClaude'])->middleware('throttle:10,1')->name('publishing.claude');
+        Route::get('/publication-site/relier', [Settings\PublishingController::class, 'connect'])->middleware('throttle:10,1')->name('publishing.connect');
+        Route::get('/publication-site/retour-wordpress', [Settings\PublishingController::class, 'linked'])->middleware('throttle:10,1')->name('publishing.linked');
 
         Route::get('/paiement', [Settings\PaymentController::class, 'edit'])->name('payments');
         Route::put('/paiement', [Settings\PaymentController::class, 'update']);

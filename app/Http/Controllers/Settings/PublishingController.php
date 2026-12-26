@@ -12,6 +12,7 @@ use App\Services\Publishing\WriterException;
 use App\Services\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /** Réglages → Publication sur le site : site WordPress (mot de passe d'application) et clé Claude. */
@@ -76,6 +77,59 @@ class PublishingController extends Controller
         ActivityLogger::log('settings.publishing', 'Réglages de publication sur le site modifiés');
 
         return back()->with('status', 'Réglages enregistrés. Touchez « Tester la connexion » pour vérifier.');
+    }
+
+    /** Même identifiant à chaque fois : WordPress range l'accès sous « Application Matt's Couverture ». */
+    private const WORDPRESS_APP_ID = '6f0b7c3e-2d4a-4c8e-9a51-3b7d2e9f8c14';
+
+    /**
+     * « Relier mon site WordPress » : la page officielle de WordPress demande l'accord du gérant,
+     * puis renvoie ici l'identifiant et un mot de passe d'application créé pour l'application.
+     */
+    public function connect(Request $request, PublishingSettings $config): RedirectResponse
+    {
+        $site = $config->siteUrl();
+        if (! str_starts_with($site, 'https://')) {
+            return redirect()->route('settings.publishing')->with('error', 'L\'adresse du site doit commencer par https:// : corrigez-la ci-dessous, enregistrez, puis touchez de nouveau « Relier mon site WordPress ».');
+        }
+
+        // Jeton à usage unique : seul ce retour de WordPress, demandé depuis cette session, est accepté.
+        $state = Str::random(40);
+        $request->session()->put('publishing.link_state', $state);
+
+        return redirect()->away($site.'/wp-admin/authorize-application.php?'.http_build_query([
+            'app_name' => 'Application Matt\'s Couverture',
+            'app_id' => self::WORDPRESS_APP_ID,
+            'success_url' => route('settings.publishing.linked', ['etat' => $state]),
+            'reject_url' => route('settings.publishing.linked', ['etat' => $state, 'refus' => 1]),
+        ], '', '&', PHP_QUERY_RFC3986));
+    }
+
+    /** Retour de WordPress : identifiant et mot de passe d'application enregistrés (chiffré), puis retour aux réglages. */
+    public function linked(Request $request, Settings $settings): RedirectResponse
+    {
+        $expected = (string) $request->session()->pull('publishing.link_state', '');
+        if ($expected === '' || ! hash_equals($expected, (string) $request->query('etat'))) {
+            return redirect()->route('settings.publishing')->with('error', 'Ce retour de WordPress a expiré : touchez de nouveau « Relier mon site WordPress ».');
+        }
+        if ($request->boolean('refus') || $request->query('success') === 'false') {
+            return redirect()->route('settings.publishing')->with('error', 'Accès refusé dans WordPress : rien n\'a été enregistré.');
+        }
+
+        $login = trim((string) $request->query('user_login'));
+        $password = trim((string) $request->query('password'));
+        if ($login === '' || mb_strlen($login) > 120 || ! preg_match('/^[A-Za-z0-9 ]{24,40}$/', $password)) {
+            return redirect()->route('settings.publishing')->with('error', 'WordPress n\'a pas renvoyé l\'identifiant et le mot de passe : touchez de nouveau « Relier mon site WordPress », ou remplissez-les à la main.');
+        }
+
+        $settings->set([
+            'publishing.wp_username' => $login,
+            'publishing.wp_app_password' => PublishingSettings::encrypt($password),
+        ]);
+        ActivityLogger::log('settings.publishing', 'Site WordPress relié (accès approuvé dans WordPress)');
+
+        return redirect()->route('settings.publishing')
+            ->with('status', 'Site relié : identifiant « '.$login.' » et mot de passe d\'application enregistrés. Touchez « Tester la connexion au site » pour vérifier.');
     }
 
     public function testWordpress(WordpressClient $wordpress): RedirectResponse

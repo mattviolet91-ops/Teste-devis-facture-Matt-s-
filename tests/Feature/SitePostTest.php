@@ -446,10 +446,72 @@ class SitePostTest extends TestCase
             ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Crédit Claude épuisé'));
     }
 
+    public function test_the_site_is_linked_in_one_touch_through_the_wordpress_approval_page(): void
+    {
+        app(Settings::class)->set(['publishing.wp_url' => self::SITE]);
+        $this->actingAs($this->admin());
+        $this->get(route('settings.publishing'))->assertOk()->assertSee('Relier mon site WordPress')->assertSee(route('settings.publishing.connect'), false);
+
+        // Le bouton ouvre la page officielle de WordPress, avec le retour vers l'application et un jeton à usage unique.
+        $response = $this->get(route('settings.publishing.connect'));
+        $location = (string) $response->headers->get('Location');
+        $this->assertStringStartsWith(self::SITE.'/wp-admin/authorize-application.php?', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame('Application Matt\'s Couverture', $query['app_name']);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $query['app_id']);
+        $state = session('publishing.link_state');
+        $this->assertSame(40, strlen($state));
+        $this->assertSame(route('settings.publishing.linked', ['etat' => $state]), $query['success_url']);
+        $this->assertSame(route('settings.publishing.linked', ['etat' => $state, 'refus' => 1]), $query['reject_url']);
+
+        // Retour d'un autre lien (jeton faux) : rien n'est enregistré.
+        $this->get(route('settings.publishing.linked', ['etat' => 'faux', 'user_login' => 'pirate', 'password' => 'abcdABCD1234abcdABCD1234']))
+            ->assertRedirect(route('settings.publishing'))->assertSessionHas('error', 'Ce retour de WordPress a expiré : touchez de nouveau « Relier mon site WordPress ».');
+        $this->assertNull(app(PublishingSettings::class)->appPassword());
+
+        // Accès refusé dans WordPress.
+        $this->get(route('settings.publishing.connect'));
+        $this->get(route('settings.publishing.linked', ['etat' => session('publishing.link_state'), 'refus' => 1, 'success' => 'false']))
+            ->assertSessionHas('error', 'Accès refusé dans WordPress : rien n\'a été enregistré.');
+        $this->assertNull(app(PublishingSettings::class)->appPassword());
+
+        // Réponse incomplète.
+        $this->get(route('settings.publishing.connect'));
+        $this->get(route('settings.publishing.linked', ['etat' => session('publishing.link_state'), 'user_login' => 'gerant', 'password' => 'court']))
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'WordPress n\'a pas renvoyé'));
+
+        // Accord donné : identifiant et mot de passe d'application enregistrés (chiffré), retour aux réglages.
+        $this->get(route('settings.publishing.connect'));
+        $state = session('publishing.link_state');
+        $this->get(route('settings.publishing.linked', ['etat' => $state, 'site_url' => self::SITE, 'user_login' => 'gerant', 'password' => 'Ab12Cd34Ef56Gh78Ij90Kl12']))
+            ->assertRedirect(route('settings.publishing'))
+            ->assertSessionHas('status', 'Site relié : identifiant « gerant » et mot de passe d\'application enregistrés. Touchez « Tester la connexion au site » pour vérifier.');
+        $config = app(PublishingSettings::class);
+        $this->assertSame('gerant', $config->username());
+        $this->assertSame('Ab12Cd34Ef56Gh78Ij90Kl12', $config->appPassword());
+        $this->assertStringNotContainsString('Ab12Cd34', (string) app(Settings::class)->get('publishing.wp_app_password'));
+        $this->assertTrue($config->wordpressReady());
+        $this->get(route('settings.publishing'))->assertSee('Site relié avec l\'identifiant « gerant »', false)->assertDontSee('Ab12Cd34');
+
+        // Le même retour ne sert qu'une fois.
+        $this->get(route('settings.publishing.linked', ['etat' => $state, 'user_login' => 'autre', 'password' => 'Zz12Cd34Ef56Gh78Ij90Kl12']))->assertSessionHas('error');
+        $this->assertSame('gerant', app(PublishingSettings::class)->username());
+
+        // Adresse du site sans https : on le dit, WordPress n'est pas ouvert.
+        app(Settings::class)->set(['publishing.wp_url' => '', 'company.website' => 'http://site.example']);
+        $this->get(route('settings.publishing.connect'))->assertRedirect(route('settings.publishing'))
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'L\'adresse du site doit commencer par https://'));
+
+        // Réservé au gérant.
+        $this->actingAs(User::factory()->create(['role' => 'commercial']));
+        $this->get(route('settings.publishing.connect'))->assertForbidden();
+        $this->get(route('settings.publishing.linked', ['etat' => 'x']))->assertForbidden();
+    }
+
     public function test_the_guide_explains_publishing_to_the_manager_only(): void
     {
         $this->actingAs($this->admin());
-        $this->get(route('guide'))->assertOk()->assertSee('Chantiers sur le site')->assertSee('Mettre en ligne');
+        $this->get(route('guide'))->assertOk()->assertSee('Chantiers sur le site')->assertSee('Mettre en ligne')->assertSee('Relier mon site WordPress');
         $this->get(route('site-posts.index'))->assertOk()->assertSee('href="'.route('guide').'#site"', false);
         $this->get(route('settings.publishing'))->assertSee('href="'.route('guide').'#site"', false);
 

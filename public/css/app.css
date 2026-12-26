@@ -1528,3 +1528,5 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="month"]:focus,
 .post-image figcaption { display: grid; gap: .125rem; padding: .375rem .625rem .5rem; font-size: .8125rem; }
 .post-details { margin-top: 1.25rem; }
 .post-details > summary { cursor: pointer; font-weight: 600; }
+.wp-link { margin: 0 0 1rem; padding: .875rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-soft); }
+.wp-link .icon { vertical-align: -3px; }

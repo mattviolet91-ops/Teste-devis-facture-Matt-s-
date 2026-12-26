@@ -12,6 +12,15 @@
     <p class="muted small">Pour publier vos chantiers dans la rubrique « {{ $category }} » de votre site. L'application ne touche à rien d'autre :
         elle ajoute des photos et des articles, toujours en brouillon d'abord, et ne supprime jamais rien.</p>
 
+    <div class="wp-link">
+        @if ($hasPassword && ($values['wp_username'] ?? '') !== '')
+            <p class="small" style="margin:0 0 .5rem"><x-icon name="check-circle" /> Site relié avec l'identifiant « {{ $values['wp_username'] }} ».</p>
+        @endif
+        <a class="btn {{ $hasPassword ? 'btn-secondary' : '' }}" href="{{ route('settings.publishing.connect') }}"><x-icon name="link" /> {{ $hasPassword ? 'Relier de nouveau mon site WordPress' : 'Relier mon site WordPress' }}</a>
+        <p class="small muted" style="margin:.5rem 0 0">Le plus simple : WordPress s'ouvre ({{ $siteUrl }}), vous vous connectez si besoin, puis vous touchez « Oui, j'approuve cette connexion ».
+            L'identifiant et le mot de passe d'application reviennent ici tout seuls, sans rien copier. Vous pourrez retirer cet accès à tout moment dans votre profil WordPress.</p>
+    </div>
+
     <div class="form-grid cols-2">
         <x-field name="wp_url" label="Adresse du site" type="url" :value="$values['wp_url'] ?? ''" :placeholder="$siteUrl" hint="Laisser vide : l'adresse de Réglages → Entreprise." inputmode="url" autocomplete="off" />
         <x-field name="wp_username" label="Identifiant WordPress" :value="$values['wp_username'] ?? ''" placeholder="Votre identifiant de connexion à WordPress" autocomplete="off" autocapitalize="none" />
@@ -29,7 +38,7 @@
     </div>
 
     <details>
-        <summary class="small">Comment créer le mot de passe d'application ?</summary>
+        <summary class="small">Ou à la main : comment créer le mot de passe d'application ?</summary>
         <ol class="small" style="margin:.5rem 0 0;padding-left:1.25rem">
             <li>Connectez-vous à l'administration de votre site ({{ $siteUrl }}/wp-admin).</li>
             <li>Menu <strong>Comptes</strong> (ou Utilisateurs) → <strong>Profil</strong>.</li>
