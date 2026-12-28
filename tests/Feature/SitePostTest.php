@@ -367,13 +367,27 @@ class SitePostTest extends TestCase
         $this->assertSame([77], $created['categories']);
         $this->assertSame(503, $created['featured_media']);
         $this->assertSame('Démoussage de toiture à Massy (91), décembre 2026', $created['title']);
+        // Au style du site : fiche du chantier, photo principale, parties étiquetées, photos en grille, bande bleue.
         $content = $created['content'];
-        $this->assertStringStartsWith('<!-- wp:image {"id":503', $content);
-        $this->assertStringContainsString('<h2 class="wp-block-heading">Le chantier</h2>', $content);
-        $this->assertStringContainsString('<p>Nettoyage &amp; traitement.</p>', $content);
-        $this->assertStringContainsString('wp-image-505', $content);
-        $this->assertStringContainsString('<strong>Lieu du chantier :</strong> Massy (91) · <strong>Date :</strong> décembre 2026', $content);
-        $this->assertStringContainsString('href="'.e(app(PublishingSettings::class)->quoteUrl()).'">Demander un devis</a>', $content);
+        $this->assertStringStartsWith('<!-- wp:html -->', $content);
+        $this->assertStringNotContainsString('wp:button', $content);
+        foreach (['>Lieu</p>', '>Massy (91)</p>', '>Date</p>', '>décembre 2026</p>', '>Travaux</p>', '>Démoussage de toiture</p>', '>2 photos du chantier</p>'] as $fact) {
+            $this->assertStringContainsString($fact, $content);
+        }
+        $this->assertLessThan(strpos($content, '>Le chantier</h2>'), strpos($content, 'class="wp-image-503"'), 'photo principale avant le texte');
+        $this->assertStringContainsString('aspect-ratio:3/2;object-fit:cover', $content);
+        $this->assertLessThan(strpos($content, '>Le chantier</h2>'), strpos($content, '>Le besoin</p>'), 'étiquette bleue au-dessus du titre');
+        $this->assertStringContainsString('>Toit couvert de mousse.</p>', $content);
+        $this->assertStringContainsString('>Nettoyage &amp; traitement.</p>', $content);
+        $this->assertLessThan(strpos($content, 'class="wp-image-505"'), strpos($content, '>Le chantier en photos</h2>'), 'autres photos en grille');
+        $this->assertStringContainsString('>Avant</span>', $content);
+        $this->assertStringContainsString('background:#2babe2', $content);
+        $this->assertStringContainsString('>Un projet de toiture à Massy ?</h2>', $content);
+        $this->assertStringContainsString('href="'.e(app(PublishingSettings::class)->quoteUrl()).'"', $content);
+        $this->assertStringContainsString('>Demander un devis gratuit</a>', $content);
+        $this->assertStringContainsString('href="tel:+33767926836"', $content);
+        $this->assertStringContainsString('>Appeler : 07 67 92 68 36</a>', $content);
+        $this->assertSame(5, substr_count($content, '<!-- wp:html -->'), 'fiche, photo, 1 partie, grille et bande bleue : 5 blocs HTML');
         foreach (['Duchemin', 'Jeanne', 'Lilas'] as $private) {
             $this->assertStringNotContainsString($private, json_encode($created->data()));
         }
@@ -506,6 +520,27 @@ class SitePostTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'commercial']));
         $this->get(route('settings.publishing.connect'))->assertForbidden();
         $this->get(route('settings.publishing.linked', ['etat' => 'x']))->assertForbidden();
+    }
+
+    public function test_the_page_follows_the_site_style_whatever_the_chantier(): void
+    {
+        app(Settings::class)->set(['company.phone' => '']);
+        $post = new SitePost([
+            'work_type' => 'Ravalement de façade', 'city' => 'Palaiseau', 'postal_code' => '91120',
+            'sections' => [['heading' => '', 'text' => "Façade nettoyée.\nPuis peinte."], ['heading' => 'Résultat', 'text' => 'Comme neuve.']],
+            'images' => [['photo_id' => null, 'path' => 'site-posts/a.jpg', 'thumb' => 'site-posts/a-mini.jpg', 'category' => null, 'media_id' => 7, 'media_url' => 'https://site.example/a.jpg']],
+        ]);
+
+        $content = app(SitePostPublisher::class)->content($post);
+        // Sans mois : pas de carte « Date » ; une seule photo : pas de grille ; façade : la bande le dit ; sans téléphone : pas de bouton d'appel.
+        $this->assertStringNotContainsString('>Date</p>', $content);
+        $this->assertStringContainsString('>1 photo du chantier</p>', $content);
+        $this->assertStringNotContainsString('Le chantier en photos', $content);
+        $this->assertStringContainsString('>Un projet de façade à Palaiseau ?</h2>', $content);
+        $this->assertStringNotContainsString('tel:', $content);
+        $this->assertStringContainsString(">Façade nettoyée.<br>\nPuis peinte.</p>", $content);
+        $this->assertStringContainsString('>Les travaux</p><h2', $content);
+        $this->assertStringContainsString('alt="Ravalement de façade à Palaiseau : photo du chantier"', $content);
     }
 
     public function test_the_guide_explains_publishing_to_the_manager_only(): void

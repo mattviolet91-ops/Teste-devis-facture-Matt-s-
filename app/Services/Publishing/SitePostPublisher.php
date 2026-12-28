@@ -4,6 +4,8 @@ namespace App\Services\Publishing;
 
 use App\Models\Photo;
 use App\Models\SitePost;
+use App\Services\Settings;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -13,7 +15,29 @@ use Illuminate\Support\Str;
  */
 class SitePostPublisher
 {
-    public function __construct(private readonly WordpressClient $wordpress, private readonly PublishingSettings $config) {}
+    /** Couleurs et formes du site, relevées sur ses pages : bleu, bleu nuit, texte, bord des cartes. */
+    private const ACCENT = '#2babe2';
+
+    private const NAVY = '#101820';
+
+    private const TEXT = '#2c3e50';
+
+    private const BORDER = '#e4eaf0';
+
+    private const KICKER = 'font-family:Montserrat,sans-serif;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:'.self::ACCENT.';margin:0 0 6px;';
+
+    private const H2 = 'font-family:Montserrat,sans-serif;font-size:clamp(22px,3.2vw,30px);font-weight:700;line-height:1.25;color:'.self::NAVY.';margin:0 0 14px;';
+
+    /** Petite étiquette bleue au-dessus de chaque partie, dans l'ordre du texte rédigé. */
+    private const KICKERS = ['Le besoin', 'Les travaux', 'Le résultat', 'Nos conseils'];
+
+    private const MOMENTS = ['avant' => 'Avant', 'pendant' => 'Pendant', 'apres' => 'Après'];
+
+    public function __construct(
+        private readonly WordpressClient $wordpress,
+        private readonly PublishingSettings $config,
+        private readonly Settings $settings,
+    ) {}
 
     public function send(SitePost $post): void
     {
@@ -84,46 +108,112 @@ class SitePostPublisher
         $post->forceFill(['wp_status' => $saved['status'], 'wp_link' => $saved['link']])->save();
     }
 
-    /** Contenu de l'article en blocs WordPress : photos, intertitres, paragraphes, lieu et bouton « Demander un devis ». */
+    /**
+     * Contenu de l'article au style du site : fiche du chantier (lieu, date, travaux, photos), photo principale,
+     * parties avec leur étiquette bleue, autres photos en grille, bande bleue « Demander un devis gratuit » et
+     * « Appeler ». En HTML avec ses styles (blocs « HTML personnalisé ») : le site ne charge pas les styles des
+     * blocs WordPress. Les grilles s'adaptent seules à la largeur (3 photos par ligne au plus, 2 sur téléphone).
+     */
     public function content(SitePost $post): string
     {
-        $images = array_values(array_filter($post->imageList(), fn ($image) => ! empty($image['media_id'])));
-        $count = count($post->imageList());
-        $blocks = [];
-        $next = 0;
-        $addImage = function () use (&$next, &$blocks, $images, $post, $count) {
-            if (isset($images[$next])) {
-                $blocks[] = $this->image($images[$next], $this->alt($post, $images[$next], $next, $count));
-                $next++;
-            }
-        };
+        $all = $post->imageList();
+        $images = array_values(array_filter($all, fn ($image) => ! empty($image['media_id'])));
+        $count = count($all);
 
-        // Photo principale en tête (le site n'affiche pas l'image mise en avant dans l'article).
-        $addImage();
-        foreach ($post->filledSections() as $section) {
-            if ($section['heading'] !== '') {
-                $blocks[] = "<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">".e($section['heading'])."</h2>\n<!-- /wp:heading -->";
-            }
-            foreach (preg_split('/\R\s*\R/u', $section['text']) ?: [] as $paragraph) {
-                if (trim($paragraph) !== '') {
-                    $blocks[] = $this->paragraph(nl2br(e(trim($paragraph)), false));
-                }
-            }
-            $addImage();
+        $parts = [$this->facts($post, $count)];
+        if (isset($images[0])) {
+            $parts[] = $this->photo($images[0], $this->alt($post, $images[0], 0, $count), 14, '0 0 36px');
         }
-        while ($next < count($images)) {
-            $addImage();
+        foreach ($post->filledSections() as $index => $section) {
+            $parts[] = $this->section(self::KICKERS[$index] ?? '', $section['heading'], $section['text']);
+        }
+        if (count($images) > 1) {
+            $parts[] = $this->gallery($post, array_slice($images, 1), $count);
+        }
+        $parts[] = $this->callToAction($post);
+
+        return implode("\n\n", array_map(fn (string $html) => "<!-- wp:html -->\n".$html."\n<!-- /wp:html -->", $parts));
+    }
+
+    /** Cartes blanches : Lieu, Date, Travaux, Photos (4 par ligne au plus, 2 sur téléphone). */
+    private function facts(SitePost $post, int $count): string
+    {
+        $department = SitePost::department($post->postal_code);
+        $facts = array_filter([
+            'Lieu' => trim($post->city).($department ? ' ('.$department.')' : ''),
+            'Date' => SitePost::monthLabel($post->work_month),
+            'Travaux' => trim($post->work_type),
+            'Photos' => $count > 0 ? $count.($count > 1 ? ' photos' : ' photo').' du chantier' : '',
+        ], fn (string $value) => $value !== '');
+
+        $cards = '';
+        foreach ($facts as $label => $value) {
+            $cards .= '<div style="background:#fff;border:1px solid '.self::BORDER.';border-radius:14px;padding:16px 18px;">'
+                .'<p style="'.self::KICKER.'font-size:12px;">'.e($label).'</p>'
+                .'<p style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:700;line-height:1.3;color:'.self::NAVY.';margin:0;">'.e($value).'</p></div>';
         }
 
-        $place = e($post->city).(SitePost::department($post->postal_code) ? ' ('.SitePost::department($post->postal_code).')' : '');
-        $when = SitePost::monthLabel($post->work_month);
-        $blocks[] = $this->paragraph('<strong>Lieu du chantier :</strong> '.$place.($when !== '' ? ' · <strong>Date :</strong> '.e($when) : ''));
+        return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,calc((100% - 36px) / 4)),1fr));gap:12px;margin:8px 0 28px;">'.$cards.'</div>';
+    }
 
-        $blocks[] = "<!-- wp:buttons -->\n<div class=\"wp-block-buttons\"><!-- wp:button -->\n"
-            .'<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="'.e($this->config->quoteUrl()).'">Demander un devis</a></div>'
-            ."\n<!-- /wp:button --></div>\n<!-- /wp:buttons -->";
+    private function section(string $kicker, string $heading, string $text): string
+    {
+        $html = '<div style="margin:0 0 30px;">';
+        if ($kicker !== '') {
+            $html .= '<p style="'.self::KICKER.'font-size:13px;">'.e($kicker).'</p>';
+        }
+        if ($heading !== '') {
+            $html .= '<h2 style="'.self::H2.'">'.e($heading).'</h2>';
+        }
+        foreach (preg_split('/\R\s*\R/u', $text) ?: [] as $paragraph) {
+            if (trim($paragraph) !== '') {
+                $html .= '<p style="font-family:Figtree,sans-serif;font-size:17px;line-height:1.65;color:'.self::TEXT.';margin:0 0 14px;">'.nl2br(e(trim($paragraph)), false).'</p>';
+            }
+        }
 
-        return implode("\n\n", $blocks);
+        return $html.'</div>';
+    }
+
+    /** Autres photos en grille, avec « Avant », « Pendant » ou « Après » quand on le sait. */
+    private function gallery(SitePost $post, array $images, int $count): string
+    {
+        $items = '';
+        foreach ($images as $offset => $image) {
+            $moment = self::MOMENTS[$image['category'] ?? ''] ?? null;
+            $items .= '<div style="position:relative;">'.$this->photo($image, $this->alt($post, $image, $offset + 1, $count), 10, '0')
+                .($moment ? '<span style="position:absolute;left:10px;top:10px;background:rgba(16,24,32,.78);color:#fff;font-family:Figtree,sans-serif;font-size:12px;font-weight:600;line-height:1;padding:6px 10px;border-radius:999px;">'.e($moment).'</span>' : '')
+                .'</div>';
+        }
+
+        return '<div style="margin:0 0 36px;"><p style="'.self::KICKER.'font-size:13px;">En images</p>'
+            .'<h2 style="'.self::H2.'">Le chantier en photos</h2>'
+            .'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(max(160px,calc((100% - 24px) / 3)),1fr));gap:12px;">'.$items.'</div></div>';
+    }
+
+    /** Bande bleue des pages du site : « Un projet de toiture à Massy ? », devis gratuit et appel. */
+    private function callToAction(SitePost $post): string
+    {
+        $about = preg_match('/fa[çc]ade|ravalement/iu', $post->work_type) ? 'de façade' : 'de toiture';
+        $phone = trim((string) $this->settings->get('company.phone'));
+        $call = Phone::href($phone);
+        $button = 'display:inline-block;border-radius:8px;font-family:Figtree,sans-serif;font-size:16px;font-weight:600;line-height:1.2;text-decoration:none;';
+        $buttons = '<a href="'.e($this->config->quoteUrl()).'" style="'.$button.'background:#fff;color:'.self::NAVY.';padding:15px 26px;">Demander un devis gratuit</a>';
+        if ($call !== null) {
+            $buttons .= '<a href="'.e($call).'" style="'.$button.'border:2px solid rgba(255,255,255,.7);color:#fff;padding:13px 24px;">Appeler : '.e($phone).'</a>';
+        }
+
+        return '<div style="background:'.self::ACCENT.';border-radius:14px;padding:40px 24px;text-align:center;margin:0 0 16px;">'
+            .'<h2 style="font-family:Montserrat,sans-serif;font-size:clamp(24px,3.6vw,34px);font-weight:700;line-height:1.2;color:#fff;margin:0 0 10px;">Un projet '.$about.' à '.e(trim($post->city)).' ?</h2>'
+            .'<p style="font-family:Figtree,sans-serif;font-size:17px;line-height:1.6;color:#fff;margin:0 0 22px;">Diagnostic sur place, devis détaillé et gratuit, sans engagement.</p>'
+            .'<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;">'.$buttons.'</div></div>';
+    }
+
+    private function photo(array $image, string $alt, int $radius, string $margin): string
+    {
+        $id = (int) $image['media_id'];
+
+        return '<img src="'.e((string) ($image['media_url'] ?? '')).'" alt="'.e($alt).'" class="wp-image-'.$id.'"'
+            .' style="display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:'.$radius.'px;margin:'.$margin.';">';
     }
 
     /** « Démoussage de toiture à Massy : après les travaux ». */
@@ -145,20 +235,6 @@ class SitePostPublisher
         $slug = Str::limit(Str::slug($post->work_type.' '.$post->city), 70, '');
 
         return ($slug !== '' ? $slug : 'chantier').'-'.($index + 1).'.jpg';
-    }
-
-    private function paragraph(string $html): string
-    {
-        return "<!-- wp:paragraph -->\n<p>".$html."</p>\n<!-- /wp:paragraph -->";
-    }
-
-    private function image(array $image, string $alt): string
-    {
-        $id = (int) $image['media_id'];
-
-        return '<!-- wp:image {"id":'.$id.',"sizeSlug":"full","linkDestination":"none"} -->'."\n"
-            .'<figure class="wp-block-image size-full"><img src="'.e((string) ($image['media_url'] ?? '')).'" alt="'.e($alt).'" class="wp-image-'.$id.'"/></figure>'
-            ."\n<!-- /wp:image -->";
     }
 
     /** Fiche photo d'un chantier → photo de la page. @return array<string, mixed> */
