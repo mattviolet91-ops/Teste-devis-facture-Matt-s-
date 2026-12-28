@@ -19,6 +19,8 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -132,7 +134,9 @@ class SitePostTest extends TestCase
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $key = $request->method().' '.preg_replace('#^/wp-json/wp/v2/#', '', $path);
             if (array_key_exists($key, $this->wpOverrides)) {
-                return $this->wpOverrides[$key];
+                $override = $this->wpOverrides[$key];
+
+                return $override instanceof \Closure ? $override($request) : $override;
             }
 
             return match (true) {
@@ -171,6 +175,7 @@ class SitePostTest extends TestCase
 
         $this->put(route('settings.publishing'), ['wp_url' => 'http://site.example'])->assertSessionHasErrors('wp_url');
         $this->put(route('settings.publishing'), ['claude_key' => 'ma-cle'])->assertSessionHasErrors('claude_key');
+        $this->put(route('settings.publishing'), ['gallery_url' => 'http://site.example/galerie/'])->assertSessionHasErrors('gallery_url');
         $this->put(route('settings.publishing'), [
             'wp_url' => self::SITE.'/', 'wp_username' => 'gerant', 'wp_app_password' => 'abcd efgh ijkl mnop qrst uvwx', 'claude_key' => 'sk-ant-api03-secret',
         ])->assertSessionHasNoErrors();
@@ -387,7 +392,12 @@ class SitePostTest extends TestCase
         $this->assertStringContainsString('>Demander un devis gratuit</a>', $content);
         $this->assertStringContainsString('href="tel:+33767926836"', $content);
         $this->assertStringContainsString('>Appeler : 07 67 92 68 36</a>', $content);
-        $this->assertSame(5, substr_count($content, '<!-- wp:html -->'), 'fiche, photo, 1 partie, grille et bande bleue : 5 blocs HTML');
+        $link = strpos($content, 'href="'.self::SITE.'/galerie/"');
+        $this->assertNotFalse($link, 'lien vers « Nos réalisations »');
+        $this->assertStringContainsString('>Voir toutes nos réalisations</a>', $content);
+        $this->assertLessThan($link, strpos($content, 'class="wp-image-505"'));
+        $this->assertLessThan(strpos($content, '>Un projet de toiture à Massy ?</h2>'), $link);
+        $this->assertSame(6, substr_count($content, '<!-- wp:html -->'), 'fiche, photo, 1 partie, grille, lien et bande bleue : 6 blocs HTML');
         foreach (['Duchemin', 'Jeanne', 'Lilas'] as $private) {
             $this->assertStringNotContainsString($private, json_encode($created->data()));
         }
@@ -541,6 +551,48 @@ class SitePostTest extends TestCase
         $this->assertStringContainsString(">Façade nettoyée.<br>\nPuis peinte.</p>", $content);
         $this->assertStringContainsString('>Les travaux</p><h2', $content);
         $this->assertStringContainsString('alt="Ravalement de façade à Palaiseau : photo du chantier"', $content);
+        $this->assertStringContainsString('>Voir toutes nos réalisations</a>', $content);
+
+        app(Settings::class)->set(['publishing.gallery_url' => 'https://site.example/nos-chantiers/']);
+        $this->assertStringContainsString('href="https://site.example/nos-chantiers/"', app(SitePostPublisher::class)->content($post));
+    }
+
+    public function test_an_unusual_answer_from_the_site_or_the_ai_gives_a_clear_message_never_an_error_page(): void
+    {
+        $this->connect();
+        $this->actingAs($this->admin());
+        $calls = [];
+
+        // Site momentanément indisponible, renvoyé par un intermédiaire (la réponse arrive comme un incident).
+        $this->wordpress($calls, ['GET users/me' => fn () => throw new RequestException(new Response(new PsrResponse(502, ['Content-Type' => 'text/html'], '<html>Bad gateway</html>')))]);
+        $this->post(route('settings.publishing.wordpress'))->assertRedirect()
+            ->assertSessionHas('error', 'Le site est momentanément indisponible (erreur 502) : réessayez dans quelques minutes.');
+
+        // Bloqué par un filtre de sécurité (page HTML, pas WordPress).
+        $this->wordpress($calls, ['GET users/me' => Http::response('<html>Accès refusé</html>', 403, ['Content-Type' => 'text/html'])]);
+        $this->post(route('settings.publishing.wordpress'))
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Le site a bloqué la demande de l\'application'));
+
+        // Problème inattendu : un message, jamais une page d'erreur.
+        $this->wordpress($calls, ['GET users/me' => fn () => throw new \RuntimeException('incident imprévu')]);
+        $this->post(route('settings.publishing.wordpress'))->assertRedirect()
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Le site a répondu de façon inhabituelle'));
+
+        // Pendant un envoi aussi.
+        $photo = $this->photo();
+        $post = SitePost::query()->create([
+            'worksite_id' => $this->worksite->id, 'work_type' => 'Démoussage de toiture', 'city' => 'Massy',
+            'sections' => [['heading' => 'Le chantier', 'text' => 'Toit nettoyé.']], 'images' => [SitePostPublisher::fromPhoto($photo)],
+        ]);
+        $this->wordpress($calls, ['GET categories' => fn () => throw new \RuntimeException('incident imprévu')]);
+        $this->put(route('site-posts.update', [$post, 'then' => 'send']), ['work_type' => 'Démoussage de toiture', 'city' => 'Massy', 'sections' => [['heading' => 'Le chantier', 'text' => 'Toit nettoyé.']], 'keep' => [0]])
+            ->assertRedirect(route('site-posts.edit', $post))
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Le site a répondu de façon inhabituelle'));
+
+        // L'IA : incident imprévu pendant la vérification de la clé.
+        $stack = HandlerStack::create(new MockHandler([new \RuntimeException('incident imprévu')]));
+        $this->app->instance(SitePostWriter::class, app(SitePostWriter::class)->withTransporter(new Guzzle(['handler' => $stack])));
+        $this->post(route('settings.publishing.claude'))->assertRedirect()->assertSessionHas('error');
     }
 
     public function test_the_guide_explains_publishing_to_the_manager_only(): void

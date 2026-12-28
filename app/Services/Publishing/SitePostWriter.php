@@ -17,6 +17,7 @@ use Anthropic\Core\Exceptions\ServiceUnavailableException;
 use App\Models\SitePost;
 use App\Services\Settings;
 use Psr\Http\Client\ClientInterface;
+use Throwable;
 
 /**
  * Texte de la page « Réalisation » rédigé par Claude (bibliothèque officielle) à partir des notes
@@ -68,6 +69,9 @@ class SitePostWriter
         'additionalProperties' => false,
     ];
 
+    /** Problème qui n'est pas une réponse de l'IA (réseau coupé net, réponse illisible…). */
+    private const UNEXPECTED = 'L\'IA n\'a pas pu être jointe (problème inattendu) : réessayez dans un instant.';
+
     private ?ClientInterface $transporter = null;
 
     public function __construct(private readonly PublishingSettings $config, private readonly Settings $settings) {}
@@ -89,6 +93,10 @@ class SitePostWriter
             $client->messages->countTokens(messages: [['role' => 'user', 'content' => 'Bonjour']], model: self::MODEL);
         } catch (AnthropicException $e) {
             throw new WriterException($this->explain($e));
+        } catch (Throwable $e) {
+            report($e);
+
+            throw new WriterException(self::UNEXPECTED);
         }
     }
 
@@ -115,6 +123,10 @@ class SitePostWriter
                 );
             } catch (AnthropicException $e) {
                 throw new WriterException($this->explain($e), $usage);
+            } catch (Throwable $e) {
+                report($e);
+
+                throw new WriterException(self::UNEXPECTED, $usage);
             }
 
             $usage = $this->add($usage, $message);

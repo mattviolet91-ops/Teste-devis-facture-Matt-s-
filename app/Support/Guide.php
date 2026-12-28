@@ -281,7 +281,7 @@ final class Guide
             ],
             [
                 'id' => 'site', 'title' => 'Chantiers sur le site', 'icon' => 'globe', 'route' => 'site-posts.index', 'link' => 'Ouvrir les chantiers publiés',
-                'intro' => 'Publiez un chantier terminé sur votre site internet, dans la rubrique « Réalisations » : une page par chantier, avec les photos, un texte écrit pour Google et un bouton « Demander un devis ». Les gens qui cherchent un couvreur dans leur ville vous trouvent plus facilement.',
+                'intro' => 'Publiez un chantier terminé sur votre site internet, dans la rubrique « Réalisations » : une page par chantier au style de votre site, avec les photos en grille, un texte écrit pour Google, un bouton « Demander un devis gratuit » et un lien « Voir toutes nos réalisations ». Les gens qui cherchent un couvreur dans leur ville vous trouvent plus facilement.',
                 'steps' => [
                     'Une seule fois : Réglages → Publication sur le site → « Relier mon site WordPress ». WordPress s\'ouvre : connectez-vous si besoin, puis touchez « Oui, j\'approuve cette connexion » ; l\'identifiant et le mot de passe d\'application reviennent tout seuls. (Ou à la main : identifiant et « mot de passe d\'application » créé dans WordPress, Comptes → Profil → Mots de passe d\'application.)',
                     'Puis la clé de l\'API Claude (platform.claude.com) pour la rédaction : collez-la, touchez « Enregistrer », puis « Tester la clé Claude ». « Tester la connexion au site » et « Tester la clé Claude » vérifient ce qui est enregistré, sans rien publier ni rédiger.',

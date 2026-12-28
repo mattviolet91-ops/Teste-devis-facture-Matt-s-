@@ -4,8 +4,10 @@ namespace App\Services\Publishing;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 /**
  * Le site WordPress, par son API (wp-json) et un mot de passe d'application :
@@ -150,6 +152,13 @@ class WordpressClient
             $response = $request($http);
         } catch (ConnectionException) {
             throw new WordpressException('Le site '.$this->config->siteUrl().' ne répond pas : vérifiez l\'adresse dans Réglages → Publication sur le site, puis réessayez.');
+        } catch (RequestException $e) {
+            // Réponse coupée, ou renvoyée par un intermédiaire (pare-feu, relais) : lue comme une réponse du site.
+            $response = $e->response;
+        } catch (Throwable $e) {
+            report($e);
+
+            throw new WordpressException('Le site a répondu de façon inhabituelle : réessayez dans quelques minutes. Si cela continue, vérifiez l\'adresse du site dans Réglages → Publication sur le site.');
         }
 
         return $this->check($response);
@@ -174,9 +183,12 @@ class WordpressClient
         $text = match (true) {
             $code === 'rest_not_logged_in' => 'Le mot de passe d\'application n\'arrive pas jusqu\'à WordPress : l\'hébergement filtre peut-être la connexion. Vérifiez l\'identifiant et le mot de passe, puis réessayez'.$said.'.',
             $status === 401 => 'WordPress refuse la connexion : vérifiez l\'identifiant et le mot de passe d\'application dans Réglages → Publication sur le site'.$said.'.',
+            $status === 403 && ! is_array($json) => 'Le site a bloqué la demande de l\'application (filtre de sécurité) : réessayez plus tard ; si cela continue, une extension de sécurité bloque peut-être l\'accès.',
             $status === 403 => 'Ce compte WordPress n\'a pas le droit de faire cela : il faut un compte Administrateur ou Éditeur'.$said.'.',
             $code === 'rest_no_route' || ($status === 404 && $code === '') => 'Cette adresse ne répond pas comme un site WordPress : vérifiez l\'adresse du site dans Réglages → Publication sur le site.',
             $status === 413 => 'Photo trop lourde pour le site.',
+            $status === 429 => 'Le site reçoit trop de demandes pour le moment : réessayez dans quelques minutes.',
+            $status >= 500 => 'Le site est momentanément indisponible (erreur '.$status.') : réessayez dans quelques minutes.',
             default => 'WordPress a répondu une erreur ('.$status.')'.$said.'.',
         };
 

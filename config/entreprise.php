@@ -202,6 +202,8 @@ TXT,
         'wp_category' => 'Réalisations',
         'wp_category_id' => null,
         'quote_url' => '',
+        // Bouton « Voir toutes nos réalisations » des pages de chantier ; vide = adresse du site + /galerie/.
+        'gallery_url' => '',
         'claude_key' => '',
     ],
 

@@ -66,6 +66,19 @@ class PublishingSettings
         return rtrim((string) config('entreprise.client_url'), '/').route('portal.request', [], false);
     }
 
+    /** Page « Nos réalisations » du site, où mène le bouton « Voir toutes nos réalisations ». */
+    public function galleryUrl(): string
+    {
+        $url = trim((string) $this->settings->get('publishing.gallery_url'));
+
+        return $url !== '' ? $url : $this->defaultGalleryUrl();
+    }
+
+    public function defaultGalleryUrl(): string
+    {
+        return $this->siteUrl().'/galerie/';
+    }
+
     public function claudeKey(): ?string
     {
         return $this->secret('publishing.claude_key');

@@ -130,6 +130,7 @@ class SitePostPublisher
         if (count($images) > 1) {
             $parts[] = $this->gallery($post, array_slice($images, 1), $count);
         }
+        $parts[] = $this->galleryLink();
         $parts[] = $this->callToAction($post);
 
         return implode("\n\n", array_map(fn (string $html) => "<!-- wp:html -->\n".$html."\n<!-- /wp:html -->", $parts));
@@ -185,9 +186,16 @@ class SitePostPublisher
                 .'</div>';
         }
 
-        return '<div style="margin:0 0 36px;"><p style="'.self::KICKER.'font-size:13px;">En images</p>'
+        return '<div style="margin:0 0 20px;"><p style="'.self::KICKER.'font-size:13px;">En images</p>'
             .'<h2 style="'.self::H2.'">Le chantier en photos</h2>'
             .'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(max(160px,calc((100% - 24px) / 3)),1fr));gap:12px;">'.$items.'</div></div>';
+    }
+
+    /** Bouton bleu « Voir toutes nos réalisations », comme sous les grilles de photos du site. */
+    private function galleryLink(): string
+    {
+        return '<p style="text-align:center;margin:0 0 36px;"><a href="'.e($this->config->galleryUrl()).'" style="display:inline-block;background:'.self::ACCENT.';color:#fff;'
+            .'border-radius:8px;padding:13px 24px;font-family:Figtree,sans-serif;font-size:16px;font-weight:600;line-height:1.2;text-decoration:none;">Voir toutes nos réalisations</a></p>';
     }
 
     /** Bande bleue des pages du site : « Un projet de toiture à Massy ? », devis gratuit et appel. */

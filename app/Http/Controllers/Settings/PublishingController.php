@@ -26,6 +26,7 @@ class PublishingController extends Controller
             'category' => $config->category(),
             'quoteUrl' => $config->quoteUrl(),
             'defaultQuoteUrl' => PublishingSettings::defaultQuoteUrl(),
+            'defaultGalleryUrl' => $config->defaultGalleryUrl(),
             'hasPassword' => $config->appPassword() !== null,
             'hasKey' => $config->claudeReady(),
             'model' => SitePostWriter::MODEL,
@@ -40,14 +41,16 @@ class PublishingController extends Controller
             'wp_app_password' => ['nullable', 'string', 'max:100'],
             'wp_category' => ['nullable', 'string', 'max:80'],
             'quote_url' => ['nullable', 'url', 'starts_with:https://', 'max:300'],
+            'gallery_url' => ['nullable', 'url', 'starts_with:https://', 'max:300'],
             'claude_key' => ['nullable', 'string', 'max:300', 'starts_with:sk-ant-'],
         ], [
             'wp_url.starts_with' => 'L\'adresse du site doit commencer par https:// (connexion sécurisée).',
             'quote_url.starts_with' => 'Le lien doit commencer par https://.',
+            'gallery_url.starts_with' => 'Le lien doit commencer par https://.',
             'claude_key.starts_with' => 'Une clé Claude commence par « sk-ant- » : copiez-la de nouveau depuis platform.claude.com.',
         ], [
             'wp_url' => 'adresse du site', 'wp_username' => 'identifiant WordPress', 'wp_app_password' => 'mot de passe d\'application',
-            'wp_category' => 'rubrique', 'quote_url' => 'lien du bouton', 'claude_key' => 'clé Claude',
+            'wp_category' => 'rubrique', 'quote_url' => 'lien du bouton', 'gallery_url' => 'lien vers vos réalisations', 'claude_key' => 'clé Claude',
         ]);
 
         $category = trim((string) ($data['wp_category'] ?? ''));
@@ -56,6 +59,7 @@ class PublishingController extends Controller
             'publishing.wp_username' => trim((string) ($data['wp_username'] ?? '')),
             'publishing.wp_category' => $category,
             'publishing.quote_url' => trim((string) ($data['quote_url'] ?? '')),
+            'publishing.gallery_url' => trim((string) ($data['gallery_url'] ?? '')),
         ];
         // Autre rubrique ou autre site : la rubrique est cherchée de nouveau au prochain envoi.
         if (($category !== '' ? $category : PublishingSettings::DEFAULT_CATEGORY) !== $config->category()

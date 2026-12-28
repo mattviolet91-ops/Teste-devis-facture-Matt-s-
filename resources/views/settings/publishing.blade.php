@@ -35,6 +35,7 @@
         @endif
         <x-field name="wp_category" label="Rubrique des chantiers" :value="$values['wp_category'] ?? ''" :placeholder="\App\Services\Publishing\PublishingSettings::DEFAULT_CATEGORY" hint="Créée sur le site au premier envoi si elle n'existe pas." />
         <x-field name="quote_url" label="Lien du bouton « Demander un devis »" type="url" :value="$values['quote_url'] ?? ''" :placeholder="$defaultQuoteUrl" hint="Laisser vide : votre formulaire de demande de devis." inputmode="url" />
+        <x-field name="gallery_url" label="Lien « Voir toutes nos réalisations »" type="url" :value="$values['gallery_url'] ?? ''" :placeholder="$defaultGalleryUrl" hint="Laisser vide : votre page « Nos réalisations »." inputmode="url" />
     </div>
 
     <details>
