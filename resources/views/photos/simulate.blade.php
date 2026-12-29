@@ -248,6 +248,7 @@
     <script src="{{ asset('js/simulate.js') }}?v={{ filemtime(public_path('js/simulate.js')) }}" defer></script>
     @unless ($photo)
         <script src="{{ asset('js/house3d-core.js') }}?v={{ filemtime(public_path('js/house3d-core.js')) }}" defer></script>
+        <script src="{{ asset('js/house3d-mesh.js') }}?v={{ filemtime(public_path('js/house3d-mesh.js')) }}" defer></script>
         <script src="{{ asset('js/house3d.js') }}?v={{ filemtime(public_path('js/house3d.js')) }}" defer></script>
         <script src="{{ asset('js/house3d-sim.js') }}?v={{ filemtime(public_path('js/house3d-sim.js')) }}" defer></script>
     @endunless

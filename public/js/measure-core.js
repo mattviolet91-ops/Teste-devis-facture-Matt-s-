@@ -82,9 +82,10 @@
     return (value < 0 ? '−' : '') + int + (dec ? ',' + dec : '');
   }
 
-  /** Valeur à mettre dans un champ : « 3,65 » (pas d'espace, deux décimales au plus). */
-  function input(value) {
-    return format(round(value), 2).replace(/ /g, '');
+  /** Valeur à mettre dans un champ : « 3,65 » (pas d'espace, deux décimales au plus, sauf demande). */
+  function input(value, decimals) {
+    decimals = decimals === undefined ? 2 : decimals;
+    return format(round(value, decimals), decimals).replace(/ /g, '');
   }
 
   function trunc(n) { return n < 0 ? Math.ceil(n) : Math.floor(n); }
@@ -184,16 +185,35 @@
     return [length, lines];
   }
 
+  // Plaques d'un pan, posées depuis son milieu : [[nombre, longueur], …]. Rectangle : toutes à la longueur du rampant.
+  // Trapèze ou triangle (croupe, long pan d'un toit à 4 pans) : chaque plaque à la longueur du pan à son endroit le plus
+  // haut, puis coupée en biais sur place. first : 0 (un joint au milieu) ou 0,5 (une plaque à cheval sur le milieu).
+  function sheetLayout(s, width, first) {
+    // Cône d'une tour : chaque plaque, taillée en pointe, monte jusqu'au sommet.
+    var half = Math.max(s.a, s.top) / 2, flat = /\(cône\)/.test(s.label) ? half : Math.min(s.a, s.top) / 2;
+    var list = first > 0 ? [[1, s.run]] : [];
+    var side = Math.max(0, Math.ceil(round(half / width - first, 6)));
+    for (var k = 0; k < side; k++) {
+      var inner = (k + first) * width;
+      list.push([2, inner <= flat ? s.run : s.run * (half - inner) / (half - flat)]);
+    }
+    // Au centimètre supérieur ; moins de 10 cm : prise dans une chute.
+    return list.map(function (x) { return [x[0], Math.ceil(round(x[1] * 100, 6)) / 100]; }).filter(function (x) { return x[1] >= 0.1; });
+  }
+
+  // Par pan, la pose qui demande le moins de métal : un joint au milieu, ou une plaque à cheval.
   function sheetsFor(surfaces, applies, width) {
     var byLength = {}, order = [], area = 0;
+    var metres = function (list) { return round(list.reduce(function (sum, x) { return sum + x[0] * x[1]; }, 0), 6); };
     surfaces.forEach(function (s) {
       if (applies.indexOf(s.type) === -1 || s.gross <= 0 || s.run <= 0) { return; }
-      var length = Math.ceil(round(s.run * 100, 6)) / 100;
-      var count = Math.ceil(round(Math.max(s.a, s.top) / width, 6)) * s.count;
-      var key = length.toFixed(2);
-      if (!has(byLength, key)) { byLength[key] = 0; order.push(key); }
-      byLength[key] += count;
-      area += count * width * length;
+      var joint = sheetLayout(s, width, 0), astride = sheetLayout(s, width, 0.5);
+      (metres(astride) < metres(joint) ? astride : joint).forEach(function (x) {
+        var key = x[1].toFixed(2);
+        if (!has(byLength, key)) { byLength[key] = 0; order.push(key); }
+        byLength[key] += x[0] * s.count;
+        area += x[0] * s.count * width * x[1];
+      });
     });
     var list = order.map(function (key) { return { length: parseFloat(key), count: byLength[key] }; });
     list.sort(function (x, y) { return y.length - x.length; });
@@ -654,7 +674,7 @@
    * kind : 'gable2' (2 pans), 'hip3' (3 pans : une croupe, un pignon), 'hip4' (4 pans), 'shed' (appentis ou auvent), 'lshape' (toit en L),
    * 'mansard' (toit à la Mansart), 'dormer' (lucarne ou chien-assis, ajoutée aux surfaces existantes), 'tower' (tour
    * ronde : toit en cône, L = diamètre au nu du mur ; towerPart : 1 entière, 0.75 ou 0.5 engagée dans la maison).
-   * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres).
+   * slopeUnit : 'deg', 'pct' ou 'rise' (hauteur du faîtage au-dessus des murs, en mètres ; mansarde : brisis compris).
    * dormerType (lucarne) : 'gable' (2 pans, jacobine), 'hip' (à croupe, capucine), 'shed' (rampante, 1 pan)
    * ou 'reverse' (chien-assis, 1 pan en pente inversée).
    * faces (mesure automatique, 2, 3 ou 4 pans) : pans choisis [{ key, name, on }] ; 2 pans : a et b ; 3 pans : a et b
@@ -675,13 +695,24 @@
     // « Hauteur » : du faîtage au-dessus des égouts (lucarne à 2 pans ou à croupe : sur sa demi-largeur),
     // ou du haut au bas du pan (lucarne à 1 pan : sur sa profondeur).
     var run = kind === 'shed' ? W : (kind === 'dormer' ? (onePan ? W : L / 2) : (kind === 'tower' ? L / 2 : W / 2));
-    var angle = slopeAngle(slope, unit, run);
+    var rise = slope;
+    var brisisAngle = number(p.brisisSlope) / 180 * Math.PI, brisisHeight = number(p.brisisHeight);
+    var brisisRun = brisisAngle > 0 ? brisisHeight / Math.tan(brisisAngle) : 0;
+    // Mansarde : la « hauteur du faîtage » comprend le brisis ; le reste est la montée du terrasson.
+    if (kind === 'mansard' && unit === 'rise') {
+      run = W / 2 + d - brisisRun;
+      rise = Math.max(0, slope - brisisHeight);
+      if (slope > 0 && brisisHeight > 0 && rise <= 0) { problems.push('La hauteur du faîtage doit dépasser celle du brisis.'); }
+    }
+    var angle = slopeAngle(rise, unit, run);
     if (!(slope > 0) || angle >= 85 / 180 * Math.PI) { problems.push('Indiquez la pente (en degrés, en % ou par la hauteur du faîtage).'); }
 
     var L2w = number(p.wingLength), W2w = number(p.wingWidth);
-    if (kind === 'lshape' && (L2w <= 0 || W2w <= 0)) { problems.push('Indiquez la longueur et la largeur de l\'aile.'); }
-    var brisisAngle = number(p.brisisSlope) / 180 * Math.PI, brisisHeight = number(p.brisisHeight);
-    var brisisRun = brisisAngle > 0 ? brisisHeight / Math.tan(brisisAngle) : 0;
+    if (kind === 'lshape') {
+      if (L2w <= 0 || W2w <= 0) { problems.push('Indiquez la longueur et la largeur de l\'aile.'); }
+      else if (W > 0 && W2w > W + 0.005) { problems.push('L\'aile est plus large que le corps principal : inversez les deux (le corps principal est la partie la plus large).'); }
+      else if (L > 0 && W2w > L + 0.005) { problems.push('L\'aile est plus large que la longueur du corps principal : vérifiez les cotes.'); }
+    }
     if (kind === 'mansard') {
       if (!(brisisAngle > 0) || brisisAngle >= 85 / 180 * Math.PI || brisisHeight <= 0) { problems.push('Indiquez la pente (de 45 à 84°) et la hauteur du brisis.'); }
       else if (brisisRun >= (W + 2 * d) / 2) { problems.push('Le brisis est trop large pour cette maison : vérifiez sa pente et sa hauteur.'); }
@@ -788,21 +819,24 @@
       // Gouttière tout autour : les descentes sur les long pans.
       downpipes(2 * perEave(L2));
     } else if (kind === 'shed') {
-      surfaces.push(pan('rect', 'Pan de toiture', L2, null, W2, 1));
+      // Contre un mur : débord en bas et sur les côtés, pas en haut.
+      surfaces.push(pan('rect', 'Pan de toiture', L2, null, W + d, 1));
       if (hw > 0) {
         surfaces.push(wall('rect', 'wall', 'Façade basse', L, null, hw, null, 1));
         surfaces.push(wall('trapeze', 'wall', 'Murs de côté', hw + W * tan, hw, W, null, 2));
       }
       lengths.push(length('eaves', 'Égout', L2, 1));
       lengths.push(length('flashing', 'Haut de pente (contre le mur)', L2, 1));
-      lengths.push(length('verge', 'Rives', W2 / cos, 2));
+      lengths.push(length('verge', 'Rives', (W + d) / cos, 2));
       downpipes(perEave(L2));
     } else if (kind === 'lshape') {
       var wingW = W2w + 2 * d;
       surfaces.push(pan('rect', 'Pans du corps principal', L2, null, W2 / 2, 2));
       surfaces.push(pan('rect', 'Pans de l\'aile', L2w, null, wingW / 2, 2));
       if (hw > 0) {
-        surfaces.push(wall('rect', 'wall', 'Façades du corps principal', L, null, hw, null, 2));
+        // Du côté de l'aile, la façade s'arrête contre elle : ce mur caché n'est pas compté.
+        surfaces.push(wall('rect', 'wall', 'Façade du corps principal', L, null, hw, null, 1));
+        if (L - W2w > 0.005) { surfaces.push(wall('rect', 'wall', 'Façade du corps principal, côté aile', L - W2w, null, hw, null, 1)); }
         surfaces.push(wall('gable', 'gable', 'Pignons du corps principal', W, null, hw, hw + W / 2 * tan, 2));
         surfaces.push(wall('rect', 'wall', 'Façades de l\'aile', L2w, null, hw, null, 2));
         surfaces.push(wall('gable', 'gable', 'Pignon de l\'aile', W2w, null, hw, hw + W2w / 2 * tan, 1));
@@ -819,15 +853,29 @@
       // Façade avant, et de chaque côté de l'aile : égout du corps principal puis de l'aile.
       downpipes(perEave(L2) + 2 * perEave(L2w + (L2 - wingW) / 2));
     } else if (kind === 'mansard') {
+      // Le brisis part du bord du débord (corniche), à la hauteur des murs ; vu du dessus il est étroit : au millimètre.
       var brisisSlope = input(number(p.brisisSlope));
       var terrassonRun = W2 / 2 - brisisRun;
-      surfaces.push(pan('rect', 'Brisis (partie raide)', L2, null, brisisRun, 2, brisisSlope, 'deg'));
+      var brisis = pan('rect', 'Brisis (partie raide)', L2, null, brisisRun, 2, brisisSlope, 'deg');
+      brisis.h = input(brisisRun, 3);
+      surfaces.push(brisis);
       surfaces.push(pan('rect', 'Terrassons (partie haute)', L2, null, terrassonRun, 2));
       lengths.push(length('ridge', 'Faîtage', L2, 1));
       lengths.push(length('eaves', 'Égouts', L2, 2));
       lengths.push(length('other', 'Lignes de bris', L2, 2));
       lengths.push(length('verge', 'Rives', brisisHeight / Math.sin(brisisAngle) + terrassonRun / cos, 4));
-      if (hw > 0) { surfaces.push(wall('rect', 'wall', 'Façades', L, null, hw, null, 2)); }
+      if (hw > 0) {
+        surfaces.push(wall('rect', 'wall', 'Façades', L, null, hw, null, 2));
+        // Pignons : ils suivent le toit, droits jusqu'au brisis, puis entre les deux brisis, puis la pointe sous les terrassons.
+        var rising = d * Math.tan(brisisAngle);
+        if (rising < brisisHeight) {
+          surfaces.push(wall('rect', 'gable', 'Pignons, partie droite', W, null, hw + rising, null, 2));
+          surfaces.push(wall('trapeze', 'gable', 'Pignons, entre les brisis', W, 2 * terrassonRun, brisisHeight - rising, null, 2));
+          surfaces.push(wall('triangle', 'gable', 'Pignons, pointe', 2 * terrassonRun, null, terrassonRun * tan, null, 2));
+        } else {
+          surfaces.push(wall('gable', 'gable', 'Pignons', W, null, hw + brisisHeight + (d - brisisRun) * tan, hw + brisisHeight + terrassonRun * tan, 2));
+        }
+      }
       downpipes(2 * perEave(L2));
     } else if (kind === 'dormer') {
       // Lucarne : L = largeur de la façade, W = profondeur dans le toit (au sol), hf = hauteur de la façade (du toit

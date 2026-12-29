@@ -44,10 +44,11 @@ class MeasurementHouseTest extends TestCase
         $this->get(route('measurements.show', $m))->assertOk()
             ->assertSee('Voir en 3D')
             ->assertSee('data-house="', false)
-            ->assertSee('js/house3d-core.js')->assertSee('js/house3d.js')->assertSee('js/house3d-ui.js')
+            ->assertSeeInOrder(['js/house3d-core.js', 'js/house3d-mesh.js', 'js/house3d.js', 'js/house3d-ui.js'])
             ->assertSee(route('photos.simulator', ['client' => $client->id, 'metre' => $m->id]))
             ->assertSee(route('measurements.house', $m), false);
-        $this->get(route('measurements.edit', $m))->assertOk()->assertSee('data-measure-house', false)->assertSee('Voir en 3D');
+        $this->get(route('measurements.edit', $m))->assertOk()->assertSee('data-measure-house', false)->assertSee('Voir en 3D')
+            ->assertSeeInOrder(['js/house3d-core.js', 'js/house3d-mesh.js', 'js/house3d.js', 'js/house3d-ui.js']);
 
         // Un formulaire sans le champ (ancienne page hors ligne) ne l'efface pas ; un champ vide, si.
         $this->put(route('measurements.update', $m), $this->form())->assertSessionHasNoErrors();

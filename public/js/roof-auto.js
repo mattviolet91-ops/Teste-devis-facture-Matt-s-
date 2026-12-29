@@ -14,6 +14,9 @@
   var MARGIN = 3;        // marge autour du bâtiment (m)
   var MAX_PIXELS = 360;  // côté maximum de la grille demandée
   var ROOF_ABOVE = 1.2;  // un point de toit est au moins à 1,2 m au-dessus du sol
+  // Le relevé voit le bord des toits environ 40 cm trop loin (largeur du faisceau laser, point le plus haut de chaque case,
+  // sol absent contre les murs) : écart étalonné sur les points laser bruts de vraies maisons et de toits plats sans débord.
+  var EDGE_SPREAD = 0.4;
   var LAYERS = {
     surface: 'IGNF_LIDAR-HD_MNS_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93',
     ground: 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
@@ -856,7 +859,8 @@
 
     // Le long de chaque mur libre (tous les 50 cm) : hauteur du toit à 60 cm à l'intérieur (le contour
     // peut être décalé de quelques dizaines de centimètres), débord (là où le toit retombe à mi-hauteur
-    // vers l'extérieur, hauteurs lissées entre les points du relevé) et ce qui reste haut contre le mur.
+    // vers l'extérieur, hauteurs lissées entre les points du relevé, moins l'écart du relevé) et ce qui reste
+    // haut contre le mur.
     var bilinear = function (g, x, y) {
       var fx = (x - fr.xmin) / px - 0.5, fy = (fr.ymax - y) / py - 0.5, c0 = Math.floor(fx), r0 = Math.floor(fy);
       if (c0 < 0 || r0 < 0 || c0 + 1 >= w || r0 + 1 >= h) { return NaN; }
@@ -904,7 +908,7 @@
         if (isNaN(hit)) { tall++; } else { found.push(hit); }
       }
       delete e.a;
-      e.overhang = found.length >= 2 ? round(quantile(found, 0.5), 2) : null;
+      e.overhang = found.length >= 2 ? round(Math.max(0, quantile(found, 0.5) - EDGE_SPREAD), 2) : null;
       // Toit ou objet haut qui continue au-delà du mur : bâtiment collé (absent du cadastre) ou arbre.
       e.attached = tried >= 3 && tall >= tried * 0.6;
       if (!e.attached && inner.length >= 2) { e.eave = quantile(inner, 0.5); }
@@ -925,7 +929,7 @@
         }
       }
       // (un arbre contre la tour allonge quelques rayons : on prend le bas de la fourchette)
-      var towerOver = reach.length >= 3 ? quantile(reach, 0.3) : null;
+      var towerOver = reach.length >= 3 ? Math.max(0, quantile(reach, 0.3) - EDGE_SPREAD) : null;
       edges.forEach(function (e) {
         e.attached = false;
         e.eave = tower.eave;
@@ -1787,6 +1791,8 @@
         var d = Core.number(choice.overhang) > 0 ? Core.number(choice.overhang) : 0;
         var open = (kind === 'hip4' ? res.openRect : res.open) || { along: 1, across: 1 };
         var tL = Math.max(0.1, dims.L - 2 * d * (1 - open.along)), tW = Math.max(0.1, dims.W - 2 * d * (1 - open.across));
+        // Appentis : le modèle ne met le débord qu'en bas (le haut est contre un mur).
+        if (kind === 'shed') { tW = Math.max(0.1, tW + d); }
         var t = Core.roofTemplate({
           kind: kind, length: Core.input(tL), width: Core.input(tW), slope: choice.slope, slopeUnit: 'deg',
           overhang: choice.overhang, wallHeight: '',
@@ -1796,6 +1802,14 @@
         out.surfaces = t.surfaces;
         out.lengths = t.lengths;
         out.counts = t.counts;
+        // Un seul pan, mais libre en haut (pas contre un mur) : un faîtage, pas un solin.
+        if (kind === 'shed') {
+          var high = [0, 0];
+          res.edges.forEach(function (e) { if (e.out[0] * axis[0] + e.out[1] * axis[1] < -0.7) { high[0] += e.counted; high[1] += e.len; } });
+          if (high[1] > 0 && high[0] > high[1] / 2) {
+            out.lengths.forEach(function (row) { if (row.type === 'flashing') { row.type = 'ridge'; row.label = 'Haut de pente (sans mur au-dessus)'; } });
+          }
+        }
         // Lignes des pans : le modèle entier (pans de toiture ; 3 ou 4 pans : long pans puis croupe(s)), ou un pan
         // par ligne.
         if (everything) {

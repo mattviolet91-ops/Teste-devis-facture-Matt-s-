@@ -55,6 +55,10 @@ class House3DTest extends TestCase
             ['kind' => 'mansard', 'length' => 12, 'width' => 9, 'slope' => 20, 'slopeUnit' => 'deg', 'overhang' => 0, 'wallHeight' => 3, 'brisisSlope' => 70, 'brisisHeight' => 2.4],
             ['kind' => 'hip3', 'length' => 12, 'width' => 8, 'slope' => 35, 'slopeUnit' => 'deg', 'overhang' => 0.4, 'wallHeight' => 3],
             ['kind' => 'hip3', 'length' => 7, 'width' => 11, 'slope' => 2.5, 'slopeUnit' => 'rise', 'overhang' => 0.3, 'wallHeight' => 2.8],
+            // Mansarde avec un débord (le brisis part de la corniche), et pente donnée par la hauteur du faîtage ; auvent avec un débord.
+            ['kind' => 'mansard', 'length' => 12, 'width' => 9, 'slope' => 25, 'slopeUnit' => 'deg', 'overhang' => 0.3, 'wallHeight' => 5.6, 'brisisSlope' => 70, 'brisisHeight' => 2.5],
+            ['kind' => 'mansard', 'length' => 11, 'width' => 8.5, 'slope' => 4.1, 'slopeUnit' => 'rise', 'overhang' => 0.3, 'wallHeight' => 3, 'brisisSlope' => 72, 'brisisHeight' => 2.4],
+            ['kind' => 'shed', 'length' => 7, 'width' => 4, 'slope' => 15, 'slopeUnit' => 'deg', 'overhang' => 0.5, 'wallHeight' => 2.4],
         ];
         $houses = $this->run3d($models)['houses'];
 
@@ -80,6 +84,47 @@ class House3DTest extends TestCase
         $this->assertContains('Brisis 2,40 m', $houses[6]['cotes']);
         // L'appentis s'appuie sur un mur existant, dessiné à part.
         $this->assertGreaterThan(0, $houses[4]['parts']['existant'] ?? 0);
+    }
+
+    public function test_the_detailed_drawing_covers_the_same_roof_with_every_covering(): void
+    {
+        $base = ['length' => 12, 'width' => 9, 'slope' => 40, 'slopeUnit' => 'deg', 'overhang' => 0.4, 'wallHeight' => 3];
+        $houses = [
+            ['kind' => 'gable2', 'covering' => 'mecanique'] + $base,
+            ['kind' => 'gable2', 'covering' => 'canal', 'overhang' => 0] + $base,
+            ['kind' => 'hip3', 'covering' => 'plate'] + $base,
+            ['kind' => 'hip4', 'covering' => 'ardoise'] + $base,
+            ['kind' => 'shed', 'covering' => 'bac_acier', 'slope' => 8, 'width' => 5] + $base,
+            ['kind' => 'mansard', 'covering' => 'zinc', 'slope' => 20, 'brisisSlope' => 70, 'brisisHeight' => 2.5] + $base,
+            ['kind' => 'hip4', 'covering' => 'shingle', 'length' => 9] + $base,
+            ['kind' => 'lshape', 'covering' => 'canal', 'length' => 14, 'wingLength' => 6, 'wingWidth' => 6] + $base,
+            // Tout à la fois : lucarnes, cheminées, sorties et fenêtres de toit ; puis un toit plat et une couverture inconnue.
+            ['kind' => 'gable2', 'covering' => 'mecanique', 'chimneys' => 2, 'vents' => 3, 'roofWindows' => [['w' => 0.78, 'h' => 1.18, 'count' => 3]],
+                'dormers' => [['type' => 'gable', 'count' => 2, 'width' => 1.3, 'frontHeight' => 1.2, 'slope' => 40], ['type' => 'reverse', 'side' => 'back', 'count' => 2, 'width' => 1.4, 'frontHeight' => 1.2, 'slope' => 10]]] + $base,
+            ['kind' => 'flat', 'covering' => 'zinc'] + $base,
+            ['kind' => 'gable2', 'covering' => 'chaume'] + $base,
+        ];
+        $out = $this->run3d($houses)['houses'];
+
+        foreach ($out as $i => $house) {
+            $name = "Maison $i ({$house['kind']})";
+            $this->assertSame([], $house['problems'], $name);
+            $this->assertSame([0, 0], [$house['detail']['bad'], $house['detail']['away']], $name.' : points invalides ou loin de la maison');
+            // Assez léger pour un téléphone.
+            $this->assertLessThan(15000, $house['detail']['triangles'], $name);
+            foreach (['toiture', 'facade', 'soubassement', 'menuiseries', 'vitre', 'zinguerie', 'sol'] as $part) {
+                $this->assertContains($part, $house['detail']['parts'], $name.' : pas de '.$part);
+            }
+        }
+        // Le dessus du toit dessiné est celui du métré.
+        foreach ([0, 1, 2, 3, 4, 5, 6] as $i) {
+            $this->assertEqualsWithDelta($out[$i]['roofArea'], $out[$i]['detail']['top'], 0.02, "Maison $i : surface dessinée");
+        }
+        // Toit en L : les tuiles s'arrêtent à 9 cm du fond des deux noues, où le zinc se voit.
+        $gap = $out[7]['roofArea'] - $out[7]['detail']['top'];
+        $this->assertGreaterThan(0.5, $gap);
+        $this->assertLessThan(3, $gap);
+        $this->assertSame('mecanique', $out[10]['detail']['covering']);
     }
 
     public function test_missing_dimensions_are_asked_and_a_missing_wall_height_is_assumed(): void

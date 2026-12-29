@@ -71,6 +71,14 @@ function heightAt(s, X, Y) {
   return best;
 }
 
+// Hauteur du toit le plus haut à moins de 40 cm de (x, y), ou null.
+const RING = Array.from({ length: 48 }, (_, k) => { const r = 0.4 * (1 - (k % 4) / 4), a = Math.floor(k / 4) * 30 * DEG; return [r * Math.cos(a), r * Math.sin(a)]; });
+function around(s, X, Y) {
+  let best = null;
+  RING.forEach(([dx, dy]) => { const z = heightAt(s, X + dx, Y + dy); if (z !== null && (best === null || z > best)) { best = z; } });
+  return best;
+}
+
 let seed = 12345;
 const noise = (amp) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648 - 0.5) * 2 * amp; };
 
@@ -93,6 +101,8 @@ function run(s, config) {
         // le plus haut de 3 × 3 points dans la case (comme un vrai relevé, les bords verticaux y sont adoucis).
         const g = ground(X, Y);
         let z = heightAt(s, X, Y);
+        // Le vrai relevé voit le bord du toit environ 40 cm trop loin (étalonné sur les points laser bruts de l'IGN).
+        if (z === null) { z = around(s, X, Y); }
         if (s.sampling === 'max') {
           for (let k = 0; k < 9; k++) {
             const [Xk, Yk] = toXY(fr.lat0 + (y + ((k % 3) - 1) * fr.py / 3) / fr.kLat, fr.lon0 + (x + (Math.floor(k / 3) - 1) * fr.px / 3) / fr.kLon);

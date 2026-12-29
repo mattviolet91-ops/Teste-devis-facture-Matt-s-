@@ -258,6 +258,7 @@
         'colorsUrl' => $measurement->client_id ? route('photos.simulator', ['client' => $measurement->client_id, 'metre' => $measurement->id]) : null,
     ])
     <script src="{{ asset('js/house3d-core.js') }}?v={{ filemtime(public_path('js/house3d-core.js')) }}" defer></script>
+    <script src="{{ asset('js/house3d-mesh.js') }}?v={{ filemtime(public_path('js/house3d-mesh.js')) }}" defer></script>
     <script src="{{ asset('js/house3d.js') }}?v={{ filemtime(public_path('js/house3d.js')) }}" defer></script>
     <script src="{{ asset('js/house3d-ui.js') }}?v={{ filemtime(public_path('js/house3d-ui.js')) }}" defer></script>
 

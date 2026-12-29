@@ -856,7 +856,32 @@ class MeasurementCalculator
     }
 
     /**
-     * Plaques sur mesure : par pan, autant de plaques que la largeur l'exige, à la longueur du rampant (au cm supérieur).
+     * Plaques d'un pan, posées depuis son milieu : [[nombre, longueur], …]. Rectangle : toutes à la longueur du rampant.
+     * Trapèze ou triangle (croupe, long pan d'un toit à 4 pans) : chaque plaque à la longueur du pan à son endroit le plus
+     * haut, puis coupée en biais sur place. $first : 0 (un joint au milieu) ou 0,5 (une plaque à cheval sur le milieu).
+     *
+     * @param  array<string, mixed>  $s
+     * @return list<array{0: int, 1: float}>
+     */
+    private function sheetLayout(array $s, float $width, float $first): array
+    {
+        $half = max($s['a'], $s['top']) / 2;
+        // Cône d'une tour : chaque plaque, taillée en pointe, monte jusqu'au sommet.
+        $flat = str_contains($s['label'], '(cône)') ? $half : min($s['a'], $s['top']) / 2;
+        $list = $first > 0 ? [[1, $s['run']]] : [];
+        $side = max(0, (int) ceil(self::round($half / $width - $first, 6)));
+        for ($k = 0; $k < $side; $k++) {
+            $inner = ($k + $first) * $width;
+            $list[] = [2, $inner <= $flat ? $s['run'] : $s['run'] * ($half - $inner) / ($half - $flat)];
+        }
+        // Au centimètre supérieur ; moins de 10 cm : prise dans une chute.
+        $list = array_map(fn ($x) => [$x[0], ceil(self::round($x[1] * 100, 6)) / 100], $list);
+
+        return array_values(array_filter($list, fn ($x) => $x[1] >= 0.1));
+    }
+
+    /**
+     * Plaques sur mesure : par pan, la pose qui demande le moins de métal (un joint au milieu, ou une plaque à cheval).
      *
      * @param  list<array<string, mixed>>  $surfaces
      * @param  list<string>  $applies
@@ -866,15 +891,18 @@ class MeasurementCalculator
     {
         $byLength = [];
         $area = 0.0;
+        $metres = fn (array $list) => self::round(array_sum(array_map(fn ($x) => $x[0] * $x[1], $list)), 6);
         foreach ($surfaces as $s) {
             if (! in_array($s['type'], $applies, true) || $s['gross'] <= 0 || $s['run'] <= 0) {
                 continue;
             }
-            $length = ceil(self::round($s['run'] * 100, 6)) / 100;
-            $count = (int) ceil(self::round(max($s['a'], $s['top']) / $width, 6)) * $s['count'];
-            $key = number_format($length, 2, '.', '');
-            $byLength[$key] = ($byLength[$key] ?? 0) + $count;
-            $area += $count * $width * $length;
+            $joint = $this->sheetLayout($s, $width, 0);
+            $astride = $this->sheetLayout($s, $width, 0.5);
+            foreach ($metres($astride) < $metres($joint) ? $astride : $joint as [$count, $length]) {
+                $key = number_format($length, 2, '.', '');
+                $byLength[$key] = ($byLength[$key] ?? 0) + $count * $s['count'];
+                $area += $count * $s['count'] * $width * $length;
+            }
         }
         $list = [];
         foreach ($byLength as $length => $count) {

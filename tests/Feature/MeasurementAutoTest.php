@@ -89,6 +89,8 @@ class MeasurementAutoTest extends TestCase
                 ['kind' => 'gable2', 'L' => 10, 'W' => 8, 'slope' => 40, 'overhang' => 0.3, 'wall' => 3.2, 'cy' => -5.5],
             ]],
             // Maison de ville entre deux voisines : pignons mitoyens.
+            // Garage à un seul pan, libre des quatre côtés.
+            ['name' => 'shed-free', 'polygon' => self::rect(9, 5, 15), 'roofs' => [['kind' => 'shed', 'L' => 9, 'W' => 5, 'slope' => 14, 'overhang' => 0.3, 'wall' => 2.5, 'angle' => 15]]],
             ['name' => 'terrace', 'polygon' => self::rect(6, 9), 'neighbours' => [self::rect(6, 9, 0, -6, 0), self::rect(6, 9, 0, 6, 0)], 'roofs' => [['kind' => 'gable2', 'L' => 18, 'W' => 9, 'slope' => 40, 'overhang' => 0.35, 'wall' => 5.5]]],
             // Maison en L : aile de 6 m de large sur le long pan sud (2 faîtages, 2 noues).
             ['name' => 'lshape', 'polygon' => self::turn([[-6, 3.5], [-6, -3.5], [-1, -3.5], [-1, -9.5], [5, -9.5], [5, -3.5], [6, -3.5], [6, 3.5]], 20), 'roofs' => [
@@ -277,6 +279,16 @@ class MeasurementAutoTest extends TestCase
         $this->assertSame(['Pan de toiture', 'Pignon est', 'Façade nord', 'Pignon ouest'], array_keys($walls));
         $this->assertEqualsWithDelta(2.4, self::n($walls['Façade nord']['h']), 0.1);
         $this->assertEqualsWithDelta(3.2, self::n($walls['Pignon est']['h2']), 0.1);
+        $this->assertEqualsWithDelta(6.6 * 3.3 / cos(deg2rad(15)), $shed['calc']['by_surface']['roof'], 1.6);   // débord à 10 cm près
+        $this->assertEqualsWithDelta(6, $shed['calc']['by_length']['flashing'], 0.8);
+
+        // Un pan libre de tous les côtés : pas de mur en haut de pente, donc un faîtage et pas de solin.
+        $free = $this->roof('shed-free');
+        $this->assertSame('shed', $free['kind']);
+        $this->assertEqualsWithDelta(9.6 * 5.6 / cos(deg2rad(14)), $free['calc']['by_surface']['roof'], 2.5);
+        $this->assertEqualsWithDelta(0, $free['calc']['by_length']['flashing'], 0.01);
+        $this->assertEqualsWithDelta(9.6, $free['calc']['by_length']['ridge'], 0.3);
+        $this->assertContains('Haut de pente (sans mur au-dessus)', array_column($free['rows']['lengths'], 'label'));
     }
 
     public function test_party_walls_of_a_terraced_house_are_not_counted(): void

@@ -16,6 +16,8 @@
   var SIZES = { window: [1.0, 1.25], french: [1.2, 2.15], door: [0.95, 2.15], garage: [2.4, 2.0] };
   var GUTTER = 0.12;   // section des gouttières (m)
   var PIPE = 0.08;     // section des descentes (m)
+  var STEP = 0.15;     // marche devant les portes (m)
+  var PARAPET = 0.22;  // épaisseur de l'acrotère d'un toit plat (m)
 
   // ---------- Petits calculs ----------
 
@@ -104,6 +106,11 @@
   function Builder() {
     this.faces = [];
     this.cotes = [];
+    this.pans = [];      // pans du toit principal : contour, égout (a, b), axes (u le long de l'égout, v vers le bas), normale
+    this.dormers = [];   // lucarnes, fenêtres de toit, cheminées et sorties de toit dessinées
+    this.windows = [];
+    this.stacks = [];
+    this.vents = [];
     this.roofArea = 0;
   }
   // part : toiture, facade, soubassement, menuiseries, zinguerie, vitre, existant, sol.
@@ -132,6 +139,7 @@
     var v = unit(cross(n, u));
     // v vers le bas de la pente.
     if (v[2] > 0) { v = scale(v, -1); }
+    if (this.counting !== false) { this.pans.push({ pts: clean(pts), a: eaveA, b: eaveB, u: u, v: v, n: n }); }
     return this.face('toiture', pts, [0, 0, 1], 'tiles', { o: eaveA, u: u, v: v });
   };
   // Pavé (gouttière, descente, cheminée…) : 6 faces.
@@ -170,10 +178,11 @@
     B.box('zinguerie', [c[0] - h, c[1] - h, 0.15], [c[0] + h, c[1] + h, top]);
   }
 
-  // Ouvertures d'un mur : porte au milieu, fenêtres réparties, à l'étage au-dessus des fenêtres du bas.
-  function openings(B, wall, list, hw) {
-    var o = wall.o, u = wall.u, n = wall.n, Lw = wall.length;
-    if (Lw < 1.2 || !list.length) { return; }
+  // Place des ouvertures d'un mur : porte au milieu, fenêtres réparties, à l'étage au-dessus des fenêtres du bas.
+  // Rend [{type, a (depuis le début du mur), z (bas), w, h, shutters}].
+  function placeOpenings(wall, list, hw) {
+    var Lw = wall.length, placed = [];
+    if (Lw < 1.2 || !list.length) { return placed; }
     var floors = hw >= 4.8 ? 2 : 1, floorH = hw / floors;
     var ground = [], upper = [];
     list.forEach(function (it) {
@@ -190,30 +199,37 @@
       if (door) { order.splice(Math.floor(order.length / 2), 0, door); }
       var step = Lw / order.length;
       order.forEach(function (it, i) {
-        var w = Math.min(it.w, step * 0.62), h = Math.min(it.h, floorH - 0.35), mid = step * (i + 0.5);
-        var sill = it.type === 'window' ? Math.min(base + 0.95, base + floorH - h - 0.25) : base;
-        var a = mid - w / 2;
-        if (it.type === 'garage') {
-          B.onWall('menuiseries', o, u, n, a, sill, w, h, 0.03, 'garage');
-          return;
-        }
-        // Encadrement, vitre, petits bois ; volets battants de chaque côté des fenêtres.
-        B.onWall('menuiseries', o, u, n, a, sill, w, h, 0.03);
-        if (it.type === 'door') {
-          B.onWall('menuiseries', o, u, n, a + 0.08, sill, w - 0.16, h - 0.08, 0.045, 'door');
-          B.onWall('vitre', o, u, n, a + w * 0.3, sill + h * 0.62, w * 0.4, h * 0.26, 0.05);
-          return;
-        }
-        B.onWall('vitre', o, u, n, a + 0.07, sill + 0.07, w - 0.14, h - 0.14, 0.045);
-        B.onWall('menuiseries', o, u, n, a + w / 2 - 0.03, sill + 0.07, 0.06, h - 0.14, 0.055);
-        if ((it.type === 'window' || it.type === 'french') && step > w * 1.9) {
-          B.onWall('menuiseries', o, u, n, a - w / 2 - 0.02, sill, w / 2, h, 0.06, 'slats');
-          B.onWall('menuiseries', o, u, n, a + w + 0.02, sill, w / 2, h, 0.06, 'slats');
-        }
+        var w = Math.min(it.w, step * 0.62), h = Math.min(it.h, floorH - 0.35), mid = step * (i + 0.5), z = base;
+        if (it.type === 'window') { z = Math.min(base + 0.95, base + floorH - h - 0.25); }
+        // Porte et porte-fenêtre : une marche au-dessus du sol, s'il y a la place.
+        if ((it.type === 'door' || it.type === 'french') && !base) { z = Math.max(0, Math.min(STEP, floorH - h - 0.2)); }
+        placed.push({ type: it.type, a: mid - w / 2, z: z, w: w, h: h, shutters: (it.type === 'window' || it.type === 'french') && step > w * 2 + 0.3 });
       });
     };
     place(ground, 0);
     if (floors === 2) { place(upper, floorH); }
+    return placed;
+  }
+
+  // Dessin simple des ouvertures (le dessin détaillé est dans house3d-mesh.js).
+  function drawOpenings(B, wall, placed) {
+    var o = wall.o, u = wall.u, n = wall.n;
+    placed.forEach(function (it) {
+      var a = it.a, z = it.z, w = it.w, h = it.h;
+      if (it.type === 'garage') { B.onWall('menuiseries', o, u, n, a, z, w, h, 0.03, 'garage'); return; }
+      // Encadrement, vitre ; volets battants de chaque côté des fenêtres.
+      B.onWall('menuiseries', o, u, n, a, z, w, h, 0.03);
+      if (it.type === 'door') {
+        B.onWall('menuiseries', o, u, n, a + 0.08, z, w - 0.16, h - 0.08, 0.045, 'door');
+        B.onWall('vitre', o, u, n, a + w * 0.3, z + h * 0.62, w * 0.4, h * 0.26, 0.05);
+        return;
+      }
+      B.onWall('vitre', o, u, n, a + 0.07, z + 0.07, w - 0.14, h - 0.14, 0.045);
+      if (it.shutters) {
+        B.onWall('menuiseries', o, u, n, a - w / 2 - 0.02, z, w / 2, h, 0.06, 'slats');
+        B.onWall('menuiseries', o, u, n, a + w + 0.02, z, w / 2, h, 0.06, 'slats');
+      }
+    });
   }
 
   // Ouvertures par défaut quand le métré n'en dit rien : une porte et des fenêtres types.
@@ -225,7 +241,9 @@
     return {
       front: front,
       back: kind === 'shed' ? [] : [{ type: 'window', w: 1.0, h: 1.25, count: floors === 2 ? 4 : 2 }],
-      left: [win], right: [win]
+      left: [win], right: [win],
+      // Aile d'un toit en L.
+      'wing-left': [win], 'wing-end': [win]
     };
   }
 
@@ -301,15 +319,16 @@
       at: function (u, v, z) { return back ? [c.L - u, c.W - v, z] : [u, v, z]; },
       dir: back ? [-1, 0, 0] : [1, 0, 0], out: back ? [0, 1, 0] : [0, -1, 0],
       top: c.kind === 'shed' ? c.W : c.W / 2,
-      front: c.kind === 'mansard' ? 0.1 : Math.min(0.7, c.W / 6),   // façade de la lucarne en retrait du mur
+      front: c.kind === 'mansard' ? 0.1 - Math.min(c.d, 0.2) : Math.min(0.7, c.W / 6),   // façade de la lucarne en retrait du mur
       from: 0.3, to: c.L - 0.3, breaks: [], back: back
     };
     if (c.kind === 'mansard') {
-      // Brisis raide (jusqu'à rb), puis terrasson : les lucarnes du brisis peuvent monter dans le terrasson.
-      var tb = c.hb / c.rb, zb = c.hw + c.hb;
-      s.z = function (v) { return v <= c.rb ? c.hw + v * tb : zb + (v - c.rb) * c.tan; };
-      s.v = function (z) { return z <= zb ? (z - c.hw) / tb : c.rb + (z - zb) / c.tan; };
-      s.breaks = [c.rb];
+      // Brisis raide, du bord de la corniche (v = -d) à la ligne de bris (vk), puis terrasson : les lucarnes du brisis
+      // peuvent monter dans le terrasson.
+      var tb = c.hb / c.rb, zb = c.hw + c.hb, vk = c.rb - c.d;
+      s.z = function (v) { return v <= vk ? c.hw + (v + c.d) * tb : zb + (v - vk) * c.tan; };
+      s.v = function (z) { return z <= zb ? (z - c.hw) / tb - c.d : vk + (z - zb) / c.tan; };
+      s.breaks = vk > 0.05 ? [vk] : [];
     } else {
       s.z = function (v) { return c.hw + v * c.tan; };
       s.v = function (z) { return (z - c.hw) / c.tan; };
@@ -381,6 +400,7 @@
 
   // Faces d'une lucarne centrée en cu, de largeur wd : façade (avec sa fenêtre), jouées, toit.
   function drawDormer(B, s, sh, cu, wd) {
+    B.dormers.push({ side: s, shape: sh, at: cu, width: wd });
     var P = s.at, o = 0.1, of = 0.15, u0 = cu - wd / 2, u1 = cu + wd / 2;
     var vf = sh.vf, zf = sh.zf, zde = sh.zde, tb = sh.tb, twoPans = sh.type === 'gable' || sh.type === 'hip';
     var between = function (a, b) { return s.breaks.filter(function (v) { return v > a + 1e-6 && v < b - 1e-6; }); };
@@ -565,6 +585,7 @@
       onPan(B, s, 'zinguerie', spot.t, u0 - 0.06, u1 + 0.06, spot.v0 - 0.06, spot.v1 + 0.06, 0.02);
       onPan(B, s, 'menuiseries', spot.t, u0, u1, spot.v0, spot.v1, 0.05);
       onPan(B, s, 'vitre', spot.t, u0 + 0.06, u1 - 0.06, spot.v0 + 0.06, spot.v1 - 0.06, 0.07);
+      B.windows.push({ side: s, t: spot.t, u0: u0, u1: u1, v0: spot.v0, v1: spot.v1 });
       taken[side].push(spot.box);
       drawn++;
     });
@@ -581,6 +602,7 @@
       var top = Math.max(ridge, at) + 0.7;
       B.box('facade', [m[0] - 0.3, m[1] - 0.25, at - 0.3], [m[0] + 0.3, m[1] + 0.25, top]);
       B.box('zinguerie', [m[0] - 0.34, m[1] - 0.29, top], [m[0] + 0.34, m[1] + 0.29, top + 0.08]);
+      B.stacks.push({ side: s, u: u, v: v, top: top });
       taken[side].push([u - 0.5, u + 0.5, v - 0.45, v + 0.45]);
     }
     return n;
@@ -596,6 +618,7 @@
       var u = spot.u0 + 0.08, v = (spot.v0 + spot.v1) / 2, at = s.z(v), m = s.at(u, v, 0);
       B.box('zinguerie', [m[0] - 0.07, m[1] - 0.07, at - 0.1], [m[0] + 0.07, m[1] + 0.07, at + 0.45]);
       B.box('zinguerie', [m[0] - 0.1, m[1] - 0.1, at + 0.45], [m[0] + 0.1, m[1] + 0.1, at + 0.5]);
+      B.vents.push({ side: s, u: u, v: v });
       taken[side].push(spot.box);
       drawn++;
     }
@@ -617,18 +640,25 @@
     if (!(L > 0) || !(W > 0)) { problems.push('Indiquez la longueur et la largeur de la maison.'); }
     if (!(hw > 0)) { hw = 3; notes.push('Hauteur des murs supposée : 3 m (non indiquée dans le métré).'); }
     var slope = num(h.slope), unitName = h.slopeUnit || 'deg';
-    var run = kind === 'shed' ? W : W / 2;
-    var a = unitName === 'rise' ? (run > 0 ? Math.atan(slope / run) : 0) : (unitName === 'pct' ? Math.atan(slope / 100) : slope * DEG);
+    var run = kind === 'shed' ? W : W / 2, rise = slope;
+    var bAngle = num(h.brisisSlope) * DEG, hb = num(h.brisisHeight), rb = bAngle > 0 && hb > 0 ? hb / Math.tan(bAngle) : 0;
+    if (kind === 'mansard') {
+      // Le brisis part du bord du débord (corniche), à la hauteur des murs, comme au métré.
+      if (rb >= W / 2 + d && W > 0) { rb = (W / 2 + d) * 0.8; notes.push('Brisis trop large pour la maison : dessiné moins profond.'); }
+      // Hauteur du faîtage au-dessus des murs, brisis compris.
+      run = W / 2 + d - rb;
+      rise = slope - hb;
+    }
+    var a = unitName === 'rise' ? (run > 0 ? Math.atan(rise / run) : 0) : (unitName === 'pct' ? Math.atan(slope / 100) : slope * DEG);
     if (kind !== 'flat' && (!(a > 0) || a >= 85 * DEG)) { problems.push('Indiquez la pente du toit.'); }
     var L2w = num(h.wingLength), W2w = num(h.wingWidth);
     if (kind === 'lshape' && (!(L2w > 0) || !(W2w > 0))) { problems.push('Indiquez la longueur et la largeur de l\'aile.'); }
-    var bAngle = num(h.brisisSlope) * DEG, hb = num(h.brisisHeight);
     if (kind === 'mansard' && (!(bAngle > 0) || bAngle >= 85 * DEG || !(hb > 0))) { problems.push('Indiquez la pente et la hauteur du brisis.'); }
     if (problems.length) { return { faces: [], cotes: [], problems: problems, notes: notes, roofArea: 0, kind: kind }; }
 
     var B = new Builder(), tan = Math.tan(a);
     var ze = hw - d * tan, zr = hw + W / 2 * tan;
-    var walls = [], eaves = [], ridge = zr;
+    var walls = [], eaves = [], ridge = zr, top = null, existing = null, xw = 0;
     var front = { o: [0, 0, 0], u: [1, 0, 0], n: [0, -1, 0], length: L, name: 'front' };
     var back = { o: [L, W, 0], u: [-1, 0, 0], n: [0, 1, 0], length: L, name: 'back' };
     var left = { o: [0, W, 0], u: [0, -1, 0], n: [-1, 0, 0], length: W, name: 'left' };
@@ -636,7 +666,8 @@
 
     if (kind === 'gable2' || kind === 'lshape') {
       if (kind === 'lshape' && W2w > W) { W2w = W; notes.push('Aile plus large que le corps principal : dessinée de la même largeur.'); }
-      var wingW = kind === 'lshape' ? W2w : 0, xw = L - wingW, xc = L - wingW / 2;
+      var wingW = kind === 'lshape' ? W2w : 0, xc = L - wingW / 2;
+      xw = L - wingW;
       // Pan avant (plein), pan arrière (creusé par l'aile en L).
       B.pan([[-d, -d, ze], [L + d, -d, ze], [L + d, W / 2, zr], [-d, W / 2, zr]], [-d, -d, ze], [L + d, -d, ze]);
       var backPan = [[L + d, W + d, ze], [-d, W + d, ze], [-d, W / 2, zr], [L + d, W / 2, zr]];
@@ -652,6 +683,7 @@
         B.face('facade', [[g[0], 0, 0], [g[0], W, 0], [g[0], W, hw], [g[0], W / 2, zr], [g[0], 0, hw]], [g[1], 0, 0]);
       });
       eaves.push({ a: [-d, -d, ze], b: [L + d, -d, ze], n: [0, -1, 0], off: d, pipes: 2 });
+      left.gable = right.gable = [[0, hw], [W / 2, zr], [W, hw]];
       walls.push(front, left, right);
       if (kind === 'lshape') {
         var zrw = hw + wingW / 2 * tan, yE = W + L2w + d;
@@ -666,12 +698,12 @@
         walls.push(backMain,
           { o: [xw, W + L2w, 0], u: [0, -1, 0], n: [-1, 0, 0], length: L2w, name: 'wing-left' },
           { o: [L, W, 0], u: [0, 1, 0], n: [1, 0, 0], length: L2w, name: 'wing-right' },
-          { o: [L, W + L2w, 0], u: [-1, 0, 0], n: [0, 1, 0], length: wingW, name: 'wing-end' });
+          { o: [L, W + L2w, 0], u: [-1, 0, 0], n: [0, 1, 0], length: wingW, name: 'wing-end', gable: [[0, hw], [wingW / 2, zrw], [wingW, hw]] });
         eaves.push({ a: [xw - d, W + d, ze], b: [-d, W + d, ze], n: [0, 1, 0], off: d, pipes: 1 },
           { a: [xw - d, W + d, ze], b: [xw - d, yE, ze], n: [-1, 0, 0], off: d, pipes: 1 },
           { a: [L + d, W + d, ze], b: [L + d, yE, ze], n: [1, 0, 0], off: d, pipes: 1 });
         B.cote([xw, W + L2w + 0.8, 0.02], [L, W + L2w + 0.8, 0.02], 'Aile ' + metres(wingW), 'length');
-        B.cote([L + 0.8, W, 0.02], [L + 0.8, W + L2w, 0.02], metres(L2w), 'length');
+        B.cote([xw - 0.9, W, 0.02], [xw - 0.9, W + L2w, 0.02], metres(L2w), 'length', 0.6);
       } else {
         walls.push(back);
         eaves.push({ a: [L + d, W + d, ze], b: [-d, W + d, ze], n: [0, 1, 0], off: d, pipes: 2 });
@@ -687,6 +719,7 @@
       wallFace(B, [L, W, 0], [-1, 0, 0], [0, 1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
       B.face('facade', [[0, 0, 0], [0, W, 0], [0, W, hw], [0, W / 2, zr], [0, 0, hw]], [-1, 0, 0]);
       B.face('facade', [[L, 0, 0], [L, W, 0], [L, W, hw], [L, 0, hw]], [1, 0, 0]);
+      left.gable = [[0, hw], [W / 2, zr], [W, hw]];
       walls.push(front, back, left, right);
       // Gouttière des long pans et de la croupe ; les descentes sur les long pans (comme le métré).
       eaves.push({ a: [-d, -d, ze], b: [L + d, -d, ze], n: [0, -1, 0], off: d, pipes: 2 }, { a: [L + d, W + d, ze], b: [-d, W + d, ze], n: [0, 1, 0], off: d, pipes: 2 },
@@ -716,39 +749,48 @@
       B.face('facade', [[0, 0, 0], [0, W, 0], [0, W, zh], [0, 0, hw]], [-1, 0, 0]);
       B.face('facade', [[L, 0, 0], [L, W, 0], [L, W, zh], [L, 0, hw]], [1, 0, 0]);
       // Le mur existant, derrière (teinte neutre).
-      B.box('existant', [-d - 0.6, W, 0], [L + d + 0.6, W + 0.3, zh + 1.2]);
+      existing = { min: [-d - 0.6, W, 0], max: [L + d + 0.6, W + 0.3, zh + 1.2] };
+      B.box('existant', existing.min, existing.max);
+      left.gable = [[0, hw], [0, zh], [W, hw]];
+      right.gable = [[0, hw], [W, zh], [W, hw]];
       walls.push(front, left, right);
       eaves.push({ a: [-d, -d, ze], b: [L + d, -d, ze], n: [0, -1, 0], off: d, pipes: 2 });
       B.cote([-d - 0.5, W, 0], [-d - 0.5, W, zh], 'Haut de pente ' + metres(zh), 'height', 0.82);
     } else if (kind === 'mansard') {
-      // Brisis raide au pied, terrasson en haut ; débord seulement en rive (le brisis part du haut des murs).
-      var rb = hb / Math.tan(bAngle);
-      if (rb >= W / 2) { rb = W / 2 * 0.8; notes.push('Brisis trop large pour la maison : dessiné moins profond.'); }
-      var zb = hw + hb, zt = zb + (W / 2 - rb) * tan;
+      // Brisis raide, du bord de la corniche à la ligne de bris ; terrasson au-dessus.
+      var tb = hb / rb, yb = rb - d, zb = hw + hb, zt = zb + (W / 2 - yb) * tan;
       ridge = zt;
-      B.pan([[-d, 0, hw], [L + d, 0, hw], [L + d, rb, zb], [-d, rb, zb]], [-d, 0, hw], [L + d, 0, hw]);
-      B.pan([[-d, rb, zb], [L + d, rb, zb], [L + d, W / 2, zt], [-d, W / 2, zt]], [-d, rb, zb], [L + d, rb, zb]);
-      B.pan([[L + d, W, hw], [-d, W, hw], [-d, W - rb, zb], [L + d, W - rb, zb]], [L + d, W, hw], [-d, W, hw]);
-      B.pan([[L + d, W - rb, zb], [-d, W - rb, zb], [-d, W / 2, zt], [L + d, W / 2, zt]], [L + d, W - rb, zb], [-d, W - rb, zb]);
+      B.pan([[-d, -d, hw], [L + d, -d, hw], [L + d, yb, zb], [-d, yb, zb]], [-d, -d, hw], [L + d, -d, hw]);
+      B.pan([[-d, yb, zb], [L + d, yb, zb], [L + d, W / 2, zt], [-d, W / 2, zt]], [-d, yb, zb], [L + d, yb, zb]);
+      B.pan([[L + d, W + d, hw], [-d, W + d, hw], [-d, W - yb, zb], [L + d, W - yb, zb]], [L + d, W + d, hw], [-d, W + d, hw]);
+      B.pan([[L + d, W - yb, zb], [-d, W - yb, zb], [-d, W / 2, zt], [L + d, W / 2, zt]], [L + d, W - yb, zb], [-d, W - yb, zb]);
       wallFace(B, [0, 0, 0], [1, 0, 0], [0, -1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
       wallFace(B, [L, W, 0], [-1, 0, 0], [0, 1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
+      if (d > 0.005) {
+        // Dessous de la corniche.
+        B.face('facade', [[-d, -d, hw], [L + d, -d, hw], [L + d, 0, hw], [-d, 0, hw]], [0, 0, -1]);
+        B.face('facade', [[-d, W, hw], [L + d, W, hw], [L + d, W + d, hw], [-d, W + d, hw]], [0, 0, -1]);
+      }
+      // Pignons : ils suivent le toit.
+      top = yb > 0.005 ? [[0, hw + d * tb], [yb, zb], [W / 2, zt], [W - yb, zb], [W, hw + d * tb]] : [[0, zb - yb * tan], [W / 2, zt], [W, zb - yb * tan]];
       [[0, -1], [L, 1]].forEach(function (g) {
-        B.face('facade', [[g[0], 0, 0], [g[0], W, 0], [g[0], W, hw], [g[0], W - rb, zb], [g[0], W / 2, zt], [g[0], rb, zb], [g[0], 0, hw]], [g[1], 0, 0]);
+        B.face('facade', [[g[0], 0, 0], [g[0], W, 0]].concat(top.slice().reverse().map(function (p) { return [g[0], p[0], p[1]]; })), [g[1], 0, 0]);
       });
+      left.gable = right.gable = top;
       walls.push(front, back, left, right);
-      eaves.push({ a: [-d, -0.02, hw], b: [L + d, -0.02, hw], n: [0, -1, 0], off: 0.02, pipes: 2 }, { a: [L + d, W + 0.02, hw], b: [-d, W + 0.02, hw], n: [0, 1, 0], off: 0.02, pipes: 2 });
-      B.cote([-d - 0.5, rb, hw], [-d - 0.5, rb, zb], 'Brisis ' + metres(hb), 'height', 0.45);
+      eaves.push({ a: [-d, -d, hw], b: [L + d, -d, hw], n: [0, -1, 0], off: d, pipes: 2 }, { a: [L + d, W + d, hw], b: [-d, W + d, hw], n: [0, 1, 0], off: d, pipes: 2 });
+      B.cote([-d - 0.5, yb, hw], [-d - 0.5, yb, zb], 'Brisis ' + metres(hb), 'height', 0.45);
       B.cote([-d - 0.5, W / 2, 0], [-d - 0.5, W / 2, zt], 'Faîtage ' + metres(zt), 'height', 0.9);
     } else {
       // Toit plat : dalle et acrotère.
       ridge = hw + 0.4;
       B.face('toiture', [[0, 0, hw], [L, 0, hw], [L, W, hw], [0, W, hw]], [0, 0, 1], 'flat', { o: [0, 0, hw], u: [1, 0, 0], v: [0, -1, 0] });
       B.roofArea = L * W;
-      var t = 0.25, z1 = hw + 0.4;
-      B.box('facade', [-t, -t, hw], [L + t, 0, z1]);
-      B.box('facade', [-t, W, hw], [L + t, W + t, z1]);
-      B.box('facade', [-t, 0, hw], [0, W, z1]);
-      B.box('facade', [L, 0, hw], [L + t, W, z1]);
+      var t = PARAPET, z1 = hw + 0.4;
+      B.box('facade', [0, 0, hw], [L, t, z1]);
+      B.box('facade', [0, W - t, hw], [L, W, z1]);
+      B.box('facade', [0, t, hw], [t, W - t, z1]);
+      B.box('facade', [L - t, t, hw], [L, W - t, z1]);
       wallFace(B, [0, 0, 0], [1, 0, 0], [0, -1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
       wallFace(B, [L, W, 0], [-1, 0, 0], [0, 1, 0], [[0, 0], [L, 0], [L, hw], [0, hw]]);
       B.face('facade', [[0, 0, 0], [0, W, 0], [0, W, hw], [0, 0, hw]], [-1, 0, 0]);
@@ -778,7 +820,8 @@
         var type = it.type || 'window', size = SIZES[type] || SIZES.window;
         return { type: type, w: num(it.w) || size[0], h: num(it.h) || size[1], count: num(it.count) || 1 };
       });
-      openings(B, w, list, hw);
+      w.openings = placeOpenings(w, list, hw);
+      drawOpenings(B, w, w.openings);
     });
     eaves.forEach(function (e) {
       gutter(B, e.a, e.b, e.n);
@@ -797,15 +840,17 @@
       });
     });
 
-    // Cotes : longueur, largeur, hauteur des murs, pente.
+    // Cotes : longueur, largeur, hauteur des murs, pente (toit en L : du côté de l'aile, comme il est montré au départ).
     B.cote([0, -1.1, 0.02], [L, -1.1, 0.02], metres(L), 'length');
     B.cote([-1.1, 0, 0.02], [-1.1, W, 0.02], metres(W), 'length');
-    B.cote([L + 0.6, -0.6, 0], [L + 0.6, -0.6, hw], 'Murs ' + metres(hw), 'height');
+    var ym = kind === 'lshape' ? W + L2w + 0.6 : -0.6;
+    B.cote([L + 0.6, ym, 0], [L + 0.6, ym, hw], 'Murs ' + metres(hw), 'height');
     if (kind !== 'flat') {
       var deg = Math.round(a / DEG);
-      var py = kind === 'mansard' ? (rb + W / 2) / 2 : W / 4;
-      var pz = kind === 'shed' ? hw + py * tan : (kind === 'mansard' ? ridge - (W / 2 - py) * tan : hw + py * tan);
-      var px = kind === 'hip4' ? L / 2 : (kind === 'hip3' ? L * 0.38 : (kind === 'lshape' ? (L - W2w) * 0.45 : L * 0.42));
+      var py = kind === 'mansard' ? (rb - d + W / 2) / 2 : W / 4;
+      var pz = kind === 'mansard' ? ridge - (W / 2 - py) * tan : hw + py * tan;
+      var px = kind === 'hip4' ? L / 2 : (kind === 'hip3' ? L * 0.38 : (kind === 'lshape' ? (L - W2w) * 0.45 : L * (nWindows ? 0.2 : 0.42)));
+      if (kind === 'lshape') { py = W * 0.75; }
       B.cote([px, py, pz], [px, py, pz], 'Pente ' + deg + '°', 'label');
     }
 
@@ -823,7 +868,13 @@
     return {
       kind: kind, label: KINDS[kind], faces: B.faces, cotes: B.cotes, bounds: bounds, footprint: footprint,
       roofArea: round(B.roofArea, 2), ridge: round(ridge, 2), wallHeight: hw, dormers: nDormers, roofWindows: nWindows, vents: nVents,
-      chimneys: nChimneys, problems: [], notes: notes
+      chimneys: nChimneys, problems: [], notes: notes,
+      // Pour le dessin détaillé (house3d-mesh.js).
+      model: {
+        kind: kind, L: L, W: W, d: d, hw: hw, angle: a, tan: tan, ridge: ridge, base: BASE, step: STEP, parapet: PARAPET,
+        brisis: kind === 'mansard' ? { run: rb, height: hb } : null, wing: kind === 'lshape' ? { x: xw, length: L2w, width: W2w } : null,
+        pans: B.pans, walls: walls, eaves: eaves, existing: existing, dormers: B.dormers, windows: B.windows, stacks: B.stacks, vents: B.vents
+      }
     };
   }
 
@@ -868,6 +919,7 @@
 
   return {
     build: build, openingsFrom: openingsFrom, dormerGroups: dormerGroups, dormersFrom: dormersFrom, dormerTypes: DORMERS,
-    kinds: KINDS, area: area, triangulate: triangulate, metres: metres
+    kinds: KINDS, area: area, triangulate: triangulate, metres: metres,
+    math: { sub: sub, add: add, scale: scale, dot: dot, cross: cross, len: len, unit: unit, newell: newell, clean: clean }
   };
 }));

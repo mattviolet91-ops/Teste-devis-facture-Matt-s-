@@ -57,7 +57,7 @@ class HouseColorSimulationTest extends TestCase
             ->assertSee('&quot;label&quot;:&quot;Porte&quot;', false)
             ->assertSee('&quot;covering&quot;:&quot;ardoise&quot;', false)
             ->assertSee('data-h3d-covering', false)
-            ->assertSee(['js/house3d-core.js', 'js/house3d.js', 'js/house3d-sim.js']);
+            ->assertSeeInOrder(['js/house3d-core.js', 'js/house3d-mesh.js', 'js/house3d.js', 'js/house3d-sim.js']);
         // La page du métré : la couverture cochée (ardoises) pour la 3D, et les matériaux de couverture connus.
         $this->get(route('measurements.show', $m))->assertOk()
             ->assertSee('data-covering="ardoise"', false)
