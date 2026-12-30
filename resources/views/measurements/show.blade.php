@@ -84,6 +84,8 @@
         </form>
     </div>
 
+    @include('measurements._roof-fix')
+
     <div class="card measure-result-card">
         <div class="card-head"><h2>Résultat</h2></div>
         @include('measurements._result', ['result' => $result, 'catalog' => $catalog, 'showCosts' => $isAdmin])

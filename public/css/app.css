@@ -907,7 +907,7 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .nav-apps .btn { justify-content: flex-start; width: 100%; }
 .nav-pref { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; font-weight: 600; }
 .nav-pref select { margin-left: auto; width: auto; max-width: 60%; }
-#frais, #ajouter { scroll-margin-top: 4.5rem; }
+#frais, #ajouter, #correction { scroll-margin-top: 4.5rem; }
 /* Pages publiques de l'adresse client */
 .portal-links { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: .75rem; }
 .portal-links a { color: inherit; }
@@ -1530,3 +1530,11 @@ input[type="number"]:focus, input[type="date"]:focus, input[type="month"]:focus,
 .post-details > summary { cursor: pointer; font-weight: 600; }
 .wp-link { margin: 0 0 1rem; padding: .875rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-soft); }
 .wp-link .icon { vertical-align: -3px; }
+
+/* ---------- Métrés faits avec un ancien modèle de toiture : à corriger ---------- */
+.roof-fixes p, .roof-fixes ul { margin: .375rem 0 0; }
+.roof-fixes p { font-weight: 400; }
+.roof-fixes ul { padding-left: 1.1rem; }
+.roof-fixes a { display: inline-block; padding: .25rem 0; color: inherit; font-weight: 600; }
+.roof-fix-reasons { margin: 0 0 .75rem; padding-left: 1.1rem; }
+.roof-fix-actions { margin: 1rem 0 0; }

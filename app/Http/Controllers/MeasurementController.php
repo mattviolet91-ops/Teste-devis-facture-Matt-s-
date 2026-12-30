@@ -17,6 +17,7 @@ use App\Services\Settings;
 use App\Support\MaterialLibrary;
 use App\Support\MeasurementQuote;
 use App\Support\Money;
+use App\Support\RoofModelFix;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,6 +46,8 @@ class MeasurementController extends Controller
     {
         return view('measurements.index', [
             'measurements' => Measurement::query()->visibleTo($request->user())->with('client')->latest('id')->paginate(30),
+            // Faits avec un ancien modèle d'appentis, de toit en L ou de mansarde qui comptait faux.
+            'fixes' => RoofModelFix::pending($request->user()),
         ]);
     }
 
@@ -72,11 +75,17 @@ class MeasurementController extends Controller
         return redirect()->route('measurements.show', $measurement)->with('status', 'Métré enregistré.'.$this->keptMessage().$this->saveAerialImages($measurement, $request));
     }
 
-    public function show(Measurement $measurement): View
+    public function show(Request $request, Measurement $measurement): View
     {
         $measurement->load('client', 'worksite', 'photos');
         $result = $this->calculator->calculate($measurement->data);
         $catalog = $this->catalog()->keyBy('id');
+        // Ancien modèle de toiture : correction proposée (le débord de toit est demandé si le métré ne le garde pas).
+        $fix = RoofModelFix::for($measurement);
+        $overhang = $fix && $fix['ask'] ? RoofModelFix::overhang($request->query('debord')) : null;
+        if ($overhang !== null) {
+            $fix = RoofModelFix::for($measurement, $overhang) ?? $fix;
+        }
 
         return view('measurements.show', [
             'measurement' => $measurement,
@@ -84,7 +93,28 @@ class MeasurementController extends Controller
             'catalog' => $catalog,
             'library' => $this->library->all(),
             'quotes' => $measurement->quotes()->visibleTo(auth()->user())->latest('id')->get(),
+            'fix' => $fix,
+            'overhang' => $overhang,
+            'changes' => $fix && ! $fix['ask'] ? RoofModelFix::changes($result, $this->calculator->calculate($fix['data']), $catalog) : null,
         ]);
+    }
+
+    /** Ancien modèle de toiture : corriger le métré, le laisser tel quel, ou revenir à ses anciennes surfaces. */
+    public function fix(Request $request, Measurement $measurement): RedirectResponse
+    {
+        $choice = $request->input('choix');
+        [$done, $status, $warning] = match ($choice) {
+            'laisser' => [RoofModelFix::keep($measurement), 'Métré laissé tel quel.', 'Rien à corriger dans ce métré.'],
+            'annuler' => [RoofModelFix::undo($measurement), 'Anciennes surfaces remises.', 'Ce métré a été modifié depuis : ses anciennes surfaces ne peuvent plus être remises.'],
+            default => [RoofModelFix::apply($measurement, RoofModelFix::overhang($request->input('debord'))), 'Métré corrigé.', 'Rien à corriger dans ce métré.'],
+        };
+        $page = redirect()->route('measurements.show', $measurement);
+        if (! $done) {
+            return $page->with('warning', $warning);
+        }
+        ActivityLogger::log('measurement.updated', rtrim($status, '.').' : '.$measurement->title, $measurement);
+
+        return $page->with('status', $status)->with('roof_fixed', $choice === null);
     }
 
     public function edit(Measurement $measurement): Response
@@ -167,6 +197,13 @@ class MeasurementController extends Controller
         $copy->title = Str::limit($measurement->title.' (copie)', 255, '');
         $data = $copy->data;
         unset($data['actuals']);
+        // Ancien modèle de toiture : la copie d'un métré juste (ou corrigé) est juste, celle d'un métré à corriger est
+        // à corriger ; les anciennes surfaces gardées avec l'original ne suivent pas. Sans modèle, rien à marquer.
+        $fix = RoofModelFix::for($measurement);
+        unset($data['roof_fix']);
+        if ($fix ? $fix['kept'] : (! empty($data['house']) || RoofModelFix::find($data))) {
+            $data['roof_fix'] = ['state' => $fix ? 'kept' : 'done'];
+        }
         // Variante : la copie garde le lien vers l'original, pour les comparer.
         $data['copied_from'] = $measurement->id;
         $copy->data = $data;
@@ -683,8 +720,8 @@ class MeasurementController extends Controller
         if (! $request->has('house') && ! empty($measurement->data['house'])) {
             $data['house'] = $measurement->data['house'];
         }
-        // Quantités réelles (page du métré) et images de la vue aérienne : gardées.
-        foreach (['actuals', 'aerial_photos', 'copied_from'] as $kept) {
+        // Quantités réelles (page du métré), images de la vue aérienne, correction d'un ancien modèle : gardées.
+        foreach (['actuals', 'aerial_photos', 'copied_from', 'roof_fix'] as $kept) {
             if (! empty($measurement->data[$kept])) {
                 $data[$kept] = $measurement->data[$kept];
             }

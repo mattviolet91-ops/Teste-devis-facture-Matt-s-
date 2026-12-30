@@ -320,6 +320,7 @@ final class Guide
                     'Chantier difficile : cochez « Pente forte », « R+2 et plus » ou « Accès difficile ». Le temps est majoré (pourcentages dans Réglages → Matériaux), et « Créer un devis » propose la ligne de plus-value.',
                     '« Créer un devis » : prestations et fournitures (options comprises), durée des travaux, déchets et surfaces en annexe du PDF. « Liste de commande » : à copier ou à envoyer au fournisseur.',
                     'Après le chantier : « Prévu et réel » sur la page du métré, puis « Ajuster » pour que les prochains métrés tombent juste.',
+                    'Repère « À corriger » dans la liste : un appentis, un toit en L ou une mansarde fait avec « Modèle de toiture » avant le 30 décembre 2026, quand ces modèles comptaient faux. Ouvrez-le : les surfaces avant et après, les devis pas encore signés à vérifier, puis « Corriger ce métré ». Rien ne change sans vous, et vous pouvez revenir aux anciennes surfaces.',
                     'Deux solutions (tuiles ou bac acier…) : « Dupliquer » le métré, modifiez la copie, puis « Comparer » : prix, matériaux et temps côte à côte, puis un devis avec l\'une ou l\'autre, ou « Faire les propositions au client » : deux devis complets envoyés ensemble, le client choisit.',
                 ],
                 'tips' => [
