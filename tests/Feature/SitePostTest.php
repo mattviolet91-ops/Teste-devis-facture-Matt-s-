@@ -435,6 +435,44 @@ class SitePostTest extends TestCase
         $this->assertNull($post->refresh()->wp_post_id);
     }
 
+    public function test_saving_alone_says_that_the_site_page_has_not_changed(): void
+    {
+        $this->connect();
+        $this->actingAs($this->admin());
+        $calls = [];
+        $this->wordpress($calls);
+        $post = SitePost::query()->create([
+            'worksite_id' => $this->worksite->id, 'work_type' => 'Démoussage de toiture', 'city' => 'Massy', 'postal_code' => '91300',
+            'title' => 'Démoussage à Massy', 'sections' => [['heading' => 'Le chantier', 'text' => 'Texte.']],
+            'images' => [SitePostPublisher::fromPhoto($this->photo('apres'))],
+        ]);
+        $form = ['title' => 'Démoussage à Massy', 'work_type' => 'Démoussage de toiture', 'city' => 'Massy', 'postal_code' => '91300',
+            'sections' => [['heading' => 'Le chantier', 'text' => 'Texte corrigé.']], 'excerpt' => 'x', 'keep' => [0]];
+
+        // Jamais envoyé : simplement enregistré.
+        $this->put(route('site-posts.update', $post), $form)
+            ->assertSessionHas('status', 'Modifications enregistrées.')->assertSessionMissing('warning');
+
+        // Déjà sur le site (en ligne ou en brouillon) : la correction est gardée ici, la page du site n'a pas bougé.
+        foreach (['publish', 'draft'] as $status) {
+            $post->forceFill(['wp_post_id' => 99, 'wp_status' => $status, 'wp_link' => self::SITE.'/conseils/demoussage-massy/'])->save();
+            $page = $this->followingRedirects()->put(route('site-posts.update', $post), $form)
+                ->assertOk()
+                ->assertSee('<div class="alert alert-warning" role="status">Enregistré dans l&#039;application, mais la page du site n&#039;a pas encore changé. Pour la mettre à jour, touchez « Envoyer les modifications », plus bas.</div>', false)
+                ->assertDontSee('alert-success', false)
+                ->getContent();
+            $this->assertMatchesRegularExpression('#</svg>\s*Envoyer les modifications\s*</button>#', $page, 'le bouton cité est bien à l\'écran');
+        }
+        $this->assertSame('Texte corrigé.', $post->refresh()->sections[0]['text']);
+        $this->assertSame([], $calls, 'aucune demande au site');
+
+        // Site plus relié : ce bouton n'existe pas, le message dit quoi faire.
+        app(Settings::class)->set(['publishing.wp_username' => '']);
+        $page = $this->followingRedirects()->put(route('site-posts.update', $post), $form)
+            ->assertOk()->assertSee('Pour la mettre à jour, reliez d&#039;abord votre site : Réglages → Publication sur le site.</div>', false)->getContent();
+        $this->assertDoesNotMatchRegularExpression('#Envoyer les modifications\s*</button>#', $page);
+    }
+
     public function test_claude_refusals_and_bad_formats_are_handled(): void
     {
         $this->connect();

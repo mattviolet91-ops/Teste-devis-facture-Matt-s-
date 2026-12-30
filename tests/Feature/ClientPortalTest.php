@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\RestoreExpiredForm;
 use App\Mail\ClientMessage;
 use App\Models\Client;
 use App\Models\Invoice;
@@ -131,6 +132,11 @@ class ClientPortalTest extends TestCase
         $this->get(route('quotes.show', $quote))->assertSee('Faire signer sur place');
         $this->get(route('quotes.on-site', $quote))->assertOk()
             ->assertSee('J\'accepte le devis', false)->assertDontSee('Se déconnecter');
+
+        // Écran resté ouvert trop longtemps avant la signature : dit en orange, sur ce gabarit aussi.
+        $this->withSession([RestoreExpiredForm::KEY => ['url' => route('quotes.on-site', $quote), 'input' => ['name' => 'Hélène D.'], 'at' => now()->timestamp]])
+            ->get(route('quotes.on-site', $quote))->assertOk()->assertSee('value="Hélène D."', false)
+            ->assertSee('<div class="alert alert-warning" role="status">La page était restée ouverte trop longtemps', false);
 
         $this->post(route('quotes.on-site.sign', $quote), ['name' => 'Hélène Dupont', 'signature' => $this->signature(), 'agree' => '1'])
             ->assertSessionHasNoErrors()->assertRedirect(route('quotes.show', $quote));

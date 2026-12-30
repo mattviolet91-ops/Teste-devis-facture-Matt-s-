@@ -23,7 +23,8 @@ class RestoreExpiredForm
             } elseif ($request->user() && ($saved['url'] ?? null) === $request->fullUrl()) {
                 $request->session()->forget(self::KEY);
                 $request->session()->now('_old_input', $saved['input'] ?? []);
-                $request->session()->now('status', 'La page était restée ouverte trop longtemps : rien n\'est perdu. Vérifiez vos informations puis enregistrez de nouveau.');
+                // En orange : rien n'est encore fait, il faut toucher le bouton une seconde fois.
+                $request->session()->now('warning', 'La page était restée ouverte trop longtemps. Votre saisie est gardée, mais rien n\'est encore enregistré ni envoyé. Vérifiez-la, puis touchez de nouveau le bouton.');
             } elseif (! $request->user() && $request->routeIs('login')) {
                 $request->session()->now('status', 'Votre session a expiré : reconnectez-vous. Ce que vous aviez saisi est gardé et vous sera ré-affiché.');
             }

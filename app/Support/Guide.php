@@ -288,7 +288,7 @@ final class Guide
                     '« + Nouveau » → Chantier pour le site, ou « Publier sur le site » sur un chantier (fiche client ou photos du chantier).',
                     '1. Photos : touchez celles du chantier, ou ajoutez-en depuis la galerie ou l\'appareil photo (12 au plus). 2. Travaux : choisissez dans la liste ou tapez. 3. Ce que vous avez fait : écrivez, ou touchez « Dicter ». 4. Ville : celle du chantier, « Ma position », ou tapez-la ; et le mois des travaux.',
                     '« Préparer le texte » : l\'IA écrit trois parties avec intertitres et une description pour Google, d\'après vos notes seulement (environ 3 à 5 centimes, affichés sur la page). Relisez et corrigez tout : titre, intertitres, paragraphes, photos (« Garder », « Photo principale », « Ajouter des photos »). « Rédiger à nouveau » refait le texte.',
-                    '« Envoyer en brouillon sur le site » : les photos et la page arrivent dans WordPress en brouillon, invisibles des visiteurs. « Voir le brouillon dans WordPress » pour vérifier, puis « Mettre en ligne ». Après une correction, « Envoyer les modifications » met à jour la même page.',
+                    '« Envoyer en brouillon sur le site » : les photos et la page arrivent dans WordPress en brouillon, invisibles des visiteurs. « Voir le brouillon dans WordPress » pour vérifier, puis « Mettre en ligne ». Après une correction, « Envoyer les modifications » met à jour la même page (« Enregistrer » garde la correction dans l\'application, sans toucher au site).',
                     '« Retirer du site » remet la page en brouillon : rien n\'est supprimé. « Chantiers sur le site » (Menu → Autres) liste vos pages et leur état.',
                 ],
                 'tips' => [

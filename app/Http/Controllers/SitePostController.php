@@ -123,7 +123,7 @@ class SitePostController extends Controller
     }
 
     /** Enregistre la relecture ; puis, selon le bouton : rédiger à nouveau ou envoyer sur le site. */
-    public function update(Request $request, SitePost $sitePost, PhotoService $photos, SitePostWriter $writer, SitePostPublisher $publisher): RedirectResponse
+    public function update(Request $request, SitePost $sitePost, PhotoService $photos, SitePostWriter $writer, SitePostPublisher $publisher, PublishingSettings $config): RedirectResponse
     {
         $data = $request->validate($this->rules() + [
             'title' => ['nullable', 'string', 'max:200'],
@@ -171,6 +171,13 @@ class SitePostController extends Controller
         }
         if ($then === 'send') {
             return $this->sendToSite($sitePost, $publisher);
+        }
+
+        // Déjà sur le site : « Enregistrer » ne met pas la page à jour, on le dit (en orange, pas en vert).
+        if ($sitePost->isOnSite()) {
+            return redirect()->route('site-posts.edit', $sitePost)->with('warning', 'Enregistré dans l\'application, mais la page du site n\'a pas encore changé. '.($config->wordpressReady()
+                ? 'Pour la mettre à jour, touchez « Envoyer les modifications », plus bas.'
+                : 'Pour la mettre à jour, reliez d\'abord votre site : Réglages → Publication sur le site.'));
         }
 
         return redirect()->route('site-posts.edit', $sitePost)->with('status', 'Modifications enregistrées.');

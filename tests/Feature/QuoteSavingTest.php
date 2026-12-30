@@ -96,7 +96,10 @@ class QuoteSavingTest extends TestCase
 
         // De retour sur la page (après reconnexion si besoin) : le formulaire est rempli.
         $this->withSession([RestoreExpiredForm::KEY => $saved])->get(route('quotes.create'))
-            ->assertOk()->assertSee('rien n&#039;est perdu', false)->assertSee('value="Gardé"', false)->assertSee('value="Démoussage"', false);
+            ->assertOk()->assertSee('value="Gardé"', false)->assertSee('value="Démoussage"', false)
+            // En orange, pas en vert : rien n'est encore fait.
+            ->assertSee('<div class="alert alert-warning" role="status">La page était restée ouverte trop longtemps. Votre saisie est gardée, mais rien n&#039;est encore enregistré ni envoyé.', false)
+            ->assertDontSee('alert-success', false);
         $this->get(route('quotes.create'))->assertDontSee('value="Gardé"', false);
     }
 

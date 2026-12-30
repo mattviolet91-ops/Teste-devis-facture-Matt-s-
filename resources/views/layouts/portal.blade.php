@@ -16,6 +16,9 @@
         @if (session('status'))
             <div class="alert alert-success" role="status">{{ session('status') }}</div>
         @endif
+        @if (session('warning'))
+            <div class="alert alert-warning" role="status">{{ session('warning') }}</div>
+        @endif
         @yield('content')
     </main>
     <footer class="portal-wrap portal-foot small muted">
