@@ -106,6 +106,8 @@ self.addEventListener('fetch', function (event) {
   if (request.method === 'POST') {
     lastPostAt = Date.now();
     var postUrl = new URL(request.url);
+    // Formulaire avec un fichier : jamais repris ici, Safari en perdrait le contenu.
+    if ((request.headers.get('Content-Type') || '').indexOf('multipart/form-data') === 0) { return; }
     if (request.mode === 'navigate' && postUrl.origin === self.location.origin && !SKIP.some(function (re) { return re.test(postUrl.pathname); })) {
       event.respondWith(fetch(request).catch(postFailedResponse));
     }

@@ -100,7 +100,7 @@
                 @if (session('warning'))
                     <div class="alert alert-warning" role="status">{{ session('warning') }}</div>
                 @endif
-                @if (request()->query('envoi') === 'incomplet')
+                @if (request()->query('envoi') === 'incomplet' && ! session('status'))
                     <div class="alert alert-warning" role="alert">L'envoi n'est pas arrivé en entier (réseau instable). Vérifiez si vos changements apparaissent ci-dessous ; sinon, refaites-les et enregistrez de nouveau.</div>
                 @endif
                 @if ($errors->any())

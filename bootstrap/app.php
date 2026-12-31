@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AnswerFileForm;
 use App\Http\Middleware\ClientHostOnly;
 use App\Http\Middleware\KeepFlashForPrefetch;
 use App\Http\Middleware\PreventDuplicateSubmission;
@@ -24,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->append(SecurityHeaders::class);
+        $middleware->append([SecurityHeaders::class, AnswerFileForm::class]);
         $middleware->web(append: [ClientHostOnly::class, RestrictByRole::class, PreventDuplicateSubmission::class, RestoreExpiredForm::class, KeepFlashForPrefetch::class]);
         // Avant l'authentification : l'adresse client ne renvoie jamais vers la connexion.
         $middleware->prependToPriorityList(

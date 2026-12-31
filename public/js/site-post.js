@@ -106,7 +106,11 @@
         return;
       }
       if (button && button.hasAttribute('data-busy-label')) {
-        setTimeout(function () { if (!event.defaultPrevented) { button.textContent = button.getAttribute('data-busy-label'); } }, 0);
+        setTimeout(function () {
+          if (!form.dataset.sending) { return; }
+          button._label = button.innerHTML; // remis par app.js si l'envoi échoue
+          button.textContent = button.getAttribute('data-busy-label');
+        }, 0);
       }
     });
   });

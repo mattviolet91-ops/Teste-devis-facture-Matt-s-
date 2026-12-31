@@ -194,7 +194,7 @@
 
   // Envoi immédiat d'un fichier choisi (documents du client).
   document.querySelectorAll('[data-autosubmit]').forEach(function (input) {
-    input.addEventListener('change', function () { if (input.files.length) { input.form.submit(); } });
+    input.addEventListener('change', function () { if (input.files.length) { submitForm(input.form); } });
   });
 
   // Facturer un devis : le pourcentage ne concerne que l'acompte et la situation.
@@ -627,24 +627,43 @@
   function release(form) {
     delete form.dataset.sending;
     clearTimeout(form._watchdog);
-    form.querySelectorAll('[type="submit"][data-was-enabled]').forEach(function (b) { b.disabled = false; b.removeAttribute('data-was-enabled'); b.removeAttribute('aria-busy'); });
+    if (form._upload) { form._upload.abort(); form._upload = null; }
+    form.querySelectorAll('[type="submit"][data-was-enabled]').forEach(function (b) {
+      b.disabled = false; b.removeAttribute('data-was-enabled'); b.removeAttribute('aria-busy');
+      if (b._label) { b.innerHTML = b._label; b._label = null; }
+    });
+    form.querySelectorAll('[data-file-sending]').forEach(function (line) { line.remove(); });
     var notice = form.previousElementSibling;
     if (notice && notice.hasAttribute('data-slow-notice')) { notice.remove(); }
   }
+  // Envoi commencé : boutons bloqués, et surveillance du réseau.
+  function begin(form) {
+    form.dataset.sending = '1';
+    remember(form);
+    form.querySelectorAll('[type="submit"]').forEach(function (b) {
+      if (!b.disabled) { b.disabled = true; b.setAttribute('data-was-enabled', ''); b.setAttribute('aria-busy', 'true'); }
+    });
+    watchdog(form);
+  }
+  // Envoi demandé par la page elle-même : contrôles et protections comme pour un appui sur le bouton.
+  function submitForm(form, button) {
+    if (form.requestSubmit) {
+      try { form.requestSubmit(button || undefined); } catch (e) { form.requestSubmit(); }
+    } else if (form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))) { form.submit(); }
+  }
 
-  // Le réseau ne répond plus (le téléphone se croit pourtant connecté) : on le dit, sans perdre la saisie.
-  function watchdog(form) {
-    clearTimeout(form._watchdog);
-    form._watchdog = setTimeout(function () {
-      if (!form.dataset.sending || form.previousElementSibling && form.previousElementSibling.hasAttribute('data-slow-notice')) { return; }
-      var notice = document.createElement('div');
-      notice.className = 'alert alert-warning';
-      notice.setAttribute('role', 'alert');
-      notice.setAttribute('data-slow-notice', '');
-      var text = document.createElement('p');
-      text.style.margin = '0 0 .5rem';
-      text.textContent = 'Le réseau ne répond pas. Vos informations sont toujours dans le formulaire.';
-      notice.appendChild(text);
+  // Envoi qui n'aboutit pas : on le dit au-dessus du formulaire, sans perdre la saisie.
+  function warn(form, message, canRetry) {
+    if (form.previousElementSibling && form.previousElementSibling.hasAttribute('data-slow-notice')) { return; }
+    var notice = document.createElement('div');
+    notice.className = 'alert alert-warning';
+    notice.setAttribute('role', 'alert');
+    notice.setAttribute('data-slow-notice', '');
+    var text = document.createElement('p');
+    text.style.margin = canRetry ? '0 0 .5rem' : '0';
+    text.textContent = message;
+    notice.appendChild(text);
+    if (canRetry) {
       var actions = document.createElement('div');
       actions.className = 'chips';
       var retry = document.createElement('button');
@@ -652,7 +671,7 @@
       retry.addEventListener('click', function () {
         window.stop();
         release(form);
-        if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+        submitForm(form, form._button);
       });
       actions.appendChild(retry);
       if (form.hasAttribute('data-offline') && window.mcQueueForm) {
@@ -666,12 +685,113 @@
         actions.appendChild(keep);
       }
       notice.appendChild(actions);
-      form.parentNode.insertBefore(notice, form);
-      notice.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    form.parentNode.insertBefore(notice, form);
+    notice.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  // Le réseau ne répond plus (le téléphone se croit pourtant connecté).
+  function watchdog(form) {
+    clearTimeout(form._watchdog);
+    form._watchdog = setTimeout(function () {
+      if (form.dataset.sending) { warn(form, 'Le réseau ne répond pas. Vos informations sont toujours dans le formulaire.', true); }
     }, hasFiles(form) ? 90000 : 20000);
   }
   function hasFiles(form) {
     return Array.prototype.some.call(form.querySelectorAll('input[type="file"]'), function (i) { return i.files && i.files.length; });
+  }
+
+  // ---- Formulaires avec un fichier ----
+  // Depuis l'été 2026 (iOS 26.5), Safari ne sait plus relire lui-même un fichier joint au moment de
+  // l'envoi : le formulaire part entièrement vide, sans prévenir (bugs.webkit.org, n° 319985). Les
+  // fichiers sont donc lus ici, l'envoi est préparé en mémoire, et le serveur répond par l'adresse
+  // de la page à ouvrir (AnswerFileForm) : messages et erreurs s'affichent comme d'habitude.
+  var IN_MEMORY = 150 * 1024 * 1024;
+  var canPrepare = !!(window.SubmitEvent && 'submitter' in SubmitEvent.prototype && window.fetch && window.AbortController && window.TextEncoder && window.Blob && Blob.prototype.arrayBuffer && window.FormData && FormData.prototype.forEach);
+
+  function fileBody(data, boundary) {
+    var encoder = new TextEncoder();
+    var parts = [];
+    var size = 0;
+    var add = function (part) { parts.push(part); size += part instanceof Blob ? part.size : part.length; };
+    var quoted = function (text) { return '"' + text.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22') + '"'; };
+    data.forEach(function (value, name) {
+      var head = '--' + boundary + '\r\nContent-Disposition: form-data; name=' + quoted(name);
+      if (typeof value === 'string') {
+        add(encoder.encode(head + '\r\n\r\n' + value.replace(/\r\n|\r|\n/g, '\r\n') + '\r\n'));
+      } else if (value.name || value.size) { // sinon : aucun fichier choisi
+        add(encoder.encode(head + '; filename=' + quoted(value.name) + '\r\nContent-Type: ' + (value.type || 'application/octet-stream') + '\r\n\r\n'));
+        add(value);
+        add(encoder.encode('\r\n'));
+      }
+    });
+    add(encoder.encode('--' + boundary + '--\r\n'));
+    var body = new Uint8Array(size);
+    var offset = 0;
+    return parts.reduce(function (before, part) {
+      return before.then(function () {
+        return part instanceof Blob ? part.arrayBuffer().then(function (buffer) { return new Uint8Array(buffer); }) : part;
+      }).then(function (bytes) {
+        if (part instanceof Blob && bytes.length !== part.size) { throw new Error('fichier illisible'); }
+        body.set(bytes, offset);
+        offset += bytes.length;
+      });
+    }, Promise.resolve()).then(function () { return body; });
+  }
+
+  // Page donnée par le serveur. Même page avec un repère (« #documents ») : il faut la recharger.
+  function openPage(address) {
+    var target = new URL(address, window.location.href);
+    if (target.hash && target.href.split('#')[0] === window.location.href.split('#')[0]) {
+      history.replaceState(history.state, '', target.href);
+      window.location.reload();
+    } else { window.location.assign(target.href); }
+  }
+
+  function problem(text, canRetry) { var error = new Error(text); error.said = true; error.canRetry = canRetry; return error; }
+  function refusal(status) {
+    if (status === 413) { return problem('Ce fichier est trop lourd pour être envoyé. Choisissez-en un plus léger, ou une photo.', false); }
+    if (status === 429) { return problem('Trop d\'envois d\'affilée. Patientez une minute, puis réessayez.', true); }
+    return problem('L\'enregistrement n\'a pas pu se faire (erreur ' + status + '). Vos informations sont toujours dans le formulaire.', true);
+  }
+
+  function sendWithFiles(form, button) {
+    var data = new FormData(form);
+    if (button && button.name) { data.append(button.name, button.value); }
+    var address = new URL((button && button.getAttribute('formaction')) || form.getAttribute('action') || '', window.location.href).href;
+    var boundary = '----MattsCouverture' + newId().replace(/-/g, '');
+    var upload = new AbortController();
+    release(form);
+    if (hasFiles(form)) {
+      var line = document.createElement('p');
+      line.className = 'small muted';
+      line.setAttribute('role', 'status');
+      line.setAttribute('data-file-sending', '');
+      line.textContent = 'Envoi du fichier…';
+      form.appendChild(line);
+    }
+    begin(form);
+    form._upload = upload;
+    form._button = button;
+    fileBody(data, boundary).catch(function () {
+      throw problem('Ce fichier ne peut plus être lu. Choisissez-le de nouveau, puis recommencez.', false);
+    }).then(function (body) {
+      return fetch(address, {
+        method: 'POST', body: body, credentials: 'same-origin', signal: upload.signal,
+        headers: { Accept: 'text/html', 'Content-Type': 'multipart/form-data; boundary=' + boundary, 'X-File-Form': '1' }
+      }).catch(function () { throw problem('La connexion a coupé pendant l\'envoi. Vos informations sont toujours dans le formulaire.', true); });
+    }).then(function (response) {
+      var type = response.headers.get('Content-Type') || '';
+      if (response.redirected) { return openPage(response.url); }
+      if (!response.ok) { throw refusal(response.status); }
+      if (type.indexOf('application/json') === 0) { return response.json().then(function (json) { openPage(json.url); }); }
+      // Page affichée directement (aperçu avant un import).
+      return response.text().then(function (html) { document.open(); document.write(html); document.close(); });
+    }).catch(function (error) {
+      if (form._upload !== upload) { return; } // abandonné : un nouvel envoi l'a remplacé
+      form._upload = null;
+      release(form);
+      warn(form, error.said ? error.message : 'La réponse du serveur n\'est pas arrivée. Vérifiez si c\'est enregistré avant de recommencer.', !error.said || error.canRetry);
+    });
   }
 
   window.addEventListener('submit', function (event) {
@@ -680,16 +800,27 @@
     stamp(form);
     // Deuxième appui pendant l'envoi : ignoré.
     if (form.dataset.sending) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+    form._button = event.submitter;
     setTimeout(function () {
       if (event.defaultPrevented) { return; } // annulé, gardé hors connexion ou envoyé autrement
-      form.dataset.sending = '1';
-      remember(form);
-      form.querySelectorAll('[type="submit"]').forEach(function (b) {
-        if (!b.disabled) { b.disabled = true; b.setAttribute('data-was-enabled', ''); b.setAttribute('aria-busy', 'true'); }
-      });
-      watchdog(form);
+      begin(form);
     }, 0);
   }, true);
+
+  // Après tous les autres contrôles de la page (confirmation, préparation des photos, hors connexion).
+  window.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !canPrepare || !isPost(form) || isExternal(form) || form.getAttribute('enctype') !== 'multipart/form-data') { return; }
+    var weight = 0;
+    form.querySelectorAll('input[type="file"]').forEach(function (i) { Array.prototype.forEach.call(i.files || [], function (f) { weight += f.size; }); });
+    if (weight > IN_MEMORY) { return; } // trop lourd pour la mémoire du téléphone : envoi ordinaire
+    event.preventDefault();
+    sendWithFiles(form, event.submitter);
+  });
+
+  // « L'envoi n'est pas arrivé en entier » : dit une fois, puis l'adresse redevient normale
+  // (sinon le message reviendrait après l'enregistrement suivant, même réussi).
+  if (window.location.search === '?envoi=incomplet') { history.replaceState(history.state, '', window.location.pathname + window.location.hash); }
 
   // Retour arrière vers une page gardée en mémoire : formulaires de nouveau utilisables.
   window.addEventListener('pageshow', function (event) {

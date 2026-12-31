@@ -10,7 +10,7 @@
         </div>
     </header>
     <main class="portal-wrap portal-main" id="contenu" tabindex="-1">
-        @if (request()->query('envoi') === 'incomplet')
+        @if (request()->query('envoi') === 'incomplet' && ! session('status'))
             <div class="alert alert-warning" role="alert">L'envoi n'est pas arrivé en entier (réseau instable). Vérifiez puis recommencez si besoin.</div>
         @endif
         @if (session('status'))
