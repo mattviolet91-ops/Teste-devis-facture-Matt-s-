@@ -121,12 +121,13 @@ class PdfService
         return $mpdf->Output('', 'S');
     }
 
-    /** Fichier de l'attestation en cours, s'il y en a un. */
+    /** Fichier de l'attestation en cours, s'il y en a un qui peut être ajouté au document. */
     public function certificatePath(): ?string
     {
-        $certificate = app(InsuranceService::class)->currentCertificate();
+        $insurance = app(InsuranceService::class);
+        $certificate = $insurance->currentCertificate();
 
-        return $certificate && Storage::disk('local')->exists($certificate->path) ? Storage::disk('local')->path($certificate->path) : null;
+        return $certificate ? $insurance->embeddablePath($certificate) : null;
     }
 
     /** L'attestation peut-elle être insérée dans les PDF ? (PDF protégé ou abîmé : non.) */

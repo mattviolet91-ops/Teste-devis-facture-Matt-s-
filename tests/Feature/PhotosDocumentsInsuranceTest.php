@@ -10,6 +10,7 @@ use App\Models\Photo;
 use App\Models\Quote;
 use App\Models\Snapshot;
 use App\Models\Worksite;
+use App\Services\InsuranceService;
 use App\Services\PdfService;
 use App\Services\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -242,6 +243,98 @@ class PhotosDocumentsInsuranceTest extends TestCase
 
         $this->put(route('settings.insurance'), $this->insurancePayload(['insurance' => ['valid_until' => '2026-01-01']]))
             ->assertSessionHasErrors('insurance.valid_until');
+    }
+
+    /** PDF d'assureur protégé contre la modification : il s'ouvre sans mot de passe, mais ne s'ajoute pas tel quel aux devis. */
+    private function protectedPdf(): UploadedFile
+    {
+        $mpdf = new Mpdf(['tempDir' => storage_path('framework/cache/mpdf')]);
+        $mpdf->SetProtection(['print'], '', 'secret');
+        $mpdf->WriteHTML('<h1>Attestation</h1>');
+
+        return UploadedFile::fake()->createWithContent('attestation-2027.pdf', $mpdf->Output('', 'S'));
+    }
+
+    /** Pages de l'attestation, telles que le téléphone les envoie. @return list<UploadedFile> */
+    private function scannedPages(int $count): array
+    {
+        return array_map(fn ($n) => UploadedFile::fake()->image("page-$n.jpg", 700, 990), range(1, $count));
+    }
+
+    public function test_protected_certificate_is_added_to_the_quotes_with_its_pages(): void
+    {
+        $this->put(route('settings.insurance'), $this->insurancePayload() + [
+            'certificate' => $this->protectedPdf(), 'pages' => $this->scannedPages(2),
+        ])->assertSessionHasNoErrors()->assertSessionHas('status', fn ($text) => str_contains($text, 'dernière page'));
+
+        // Le fichier de l'assureur reste gardé (emails, « Voir ») ; les devis utilisent ses pages.
+        $certificate = InsuranceCertificate::query()->sole();
+        $this->assertSame('attestation-2027.pdf', $certificate->original_name);
+        Storage::disk('local')->assertExists([$certificate->path, $certificate->pagesPath()]);
+        $this->assertSame(Storage::disk('local')->path($certificate->pagesPath()), app(PdfService::class)->certificatePath());
+        $this->get(route('settings.insurance'))->assertSee('Jointe à vos devis et factures')->assertDontSee('Attestation à corriger');
+    }
+
+    public function test_readable_certificate_is_used_as_is(): void
+    {
+        $this->put(route('settings.insurance'), $this->insurancePayload() + [
+            'certificate' => UploadedFile::fake()->createWithContent('attestation.pdf', (new Mpdf(['tempDir' => storage_path('framework/cache/mpdf')]))->Output('', 'S')),
+            'pages' => $this->scannedPages(1),
+        ])->assertSessionHasNoErrors();
+
+        $certificate = InsuranceCertificate::query()->sole();
+        Storage::disk('local')->assertMissing($certificate->pagesPath());
+        $this->assertSame(Storage::disk('local')->path($certificate->path), app(PdfService::class)->certificatePath());
+    }
+
+    public function test_certificate_too_heavy_for_the_server_is_replaced_by_its_pages(): void
+    {
+        $this->put(route('settings.insurance'), $this->insurancePayload() + [
+            'certificate_name' => 'scan attestation.pdf', 'pages' => $this->scannedPages(2),
+        ])->assertSessionHasNoErrors();
+
+        $certificate = InsuranceCertificate::query()->sole();
+        $this->assertSame('scan attestation.pdf', $certificate->original_name);
+        $this->assertSame(Storage::disk('local')->path($certificate->path), app(PdfService::class)->certificatePath());
+        $this->get(route('settings.insurance.certificate', $certificate))->assertOk();
+    }
+
+    public function test_refused_certificate_does_not_lose_the_typed_dates(): void
+    {
+        $this->put(route('settings.insurance'), $this->insurancePayload() + [
+            'certificate' => UploadedFile::fake()->create('attestation.pdf', 11000, 'application/pdf'),
+        ])->assertSessionHasErrors(['certificate' => 'Ce fichier est trop lourd. Envoyez plutôt une photo de l\'attestation.']);
+
+        $this->assertSame('2027-12-31', app(Settings::class)->get('insurance.valid_until'));
+        $this->assertNull(InsuranceCertificate::query()->sole()->path);
+
+        // Le fichier est ajouté ensuite : la même ligne de l'historique est complétée.
+        $this->put(route('settings.insurance'), $this->insurancePayload() + ['certificate' => UploadedFile::fake()->image('attestation.jpg', 700, 990)])->assertSessionHasNoErrors();
+        $this->assertSame('attestation.jpg', InsuranceCertificate::query()->sole()->original_name);
+        $this->assertNotNull(app(PdfService::class)->certificatePath());
+    }
+
+    public function test_last_certificate_sent_is_the_one_in_use(): void
+    {
+        // Année tapée par erreur, puis corrigée : la bonne attestation remplace l'autre.
+        foreach (['2028-12-31' => 'erreur.jpg', '2027-12-31' => 'bonne.jpg'] as $until => $name) {
+            $this->put(route('settings.insurance'), $this->insurancePayload(['insurance' => ['valid_until' => $until]]) + ['certificate' => UploadedFile::fake()->image($name, 700, 990)]);
+        }
+
+        $this->assertSame('bonne.jpg', app(InsuranceService::class)->currentCertificate()->original_name);
+    }
+
+    public function test_certificate_already_sent_can_be_corrected_from_the_phone(): void
+    {
+        $this->put(route('settings.insurance'), $this->insurancePayload() + ['certificate' => $this->protectedPdf()])->assertSessionHasErrors('certificate');
+        $certificate = InsuranceCertificate::query()->sole();
+        $this->assertNull(app(PdfService::class)->certificatePath());
+        $this->get(route('settings.insurance'))->assertSee('Attestation à corriger')->assertDontSee('Jointe à vos devis et factures');
+
+        $this->post(route('settings.insurance.pages', $certificate), [])->assertSessionHasErrors('pages');
+        $this->post(route('settings.insurance.pages', $certificate), ['pages' => $this->scannedPages(2)])->assertSessionHasNoErrors();
+        $this->assertNotNull(app(PdfService::class)->certificatePath());
+        $this->get(route('settings.insurance'))->assertSee('Jointe à vos devis et factures')->assertDontSee('Attestation à corriger');
     }
 
     public function test_dashboard_warns_before_insurance_expiry(): void

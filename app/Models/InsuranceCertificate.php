@@ -13,4 +13,10 @@ class InsuranceCertificate extends Model
     {
         return ['valid_from' => 'date', 'valid_until' => 'date'];
     }
+
+    /** À côté du fichier de l'assureur : ses pages en images, pour les PDF qui ne s'ajoutent pas tels quels aux devis. */
+    public function pagesPath(): string
+    {
+        return preg_replace('/\.[^.\/]+$/', '', (string) $this->path).'-pages.pdf';
+    }
 }

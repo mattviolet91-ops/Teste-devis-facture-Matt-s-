@@ -414,7 +414,8 @@ final class Guide
                 'steps' => [
                     'Entreprise : nom, adresse, SIRET, téléphone, coordonnées bancaires.',
                     'Apparence : logo et couleurs. Mon affichage : barre du bas et blocs de l\'accueil.',
-                    'TVA & unités, Numérotation, Documents PDF (validité des devis, mentions, conditions générales), Assurance décennale.',
+                    'TVA & unités, Numérotation, Documents PDF (validité des devis, mentions, conditions générales).',
+                    'Assurance : chaque année, changez les dates, choisissez la nouvelle attestation (le PDF de l\'assureur ou une photo), puis « Enregistrer ». Elle s\'ajoute à la fin des prochains devis et factures.',
                     'Emails et Textes types : la messagerie d\'envoi et les messages envoyés aux clients (devis, factures, relances, avis).',
                     'Paiement en ligne (myPOS) et Formulaire du site (demandes reçues par Gmail).',
                     'Comptes : ajoutez un commercial ; il ne voit ni les factures, ni les paiements, ni les réglages.',

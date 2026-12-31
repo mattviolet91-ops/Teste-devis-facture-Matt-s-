@@ -404,6 +404,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/assurance', [Settings\InsuranceController::class, 'edit'])->name('insurance');
         Route::put('/assurance', [Settings\InsuranceController::class, 'update']);
         Route::get('/assurance/attestations/{certificate}', [Settings\InsuranceController::class, 'download'])->name('insurance.certificate');
+        Route::post('/assurance/attestations/{certificate}/pages', [Settings\InsuranceController::class, 'pages'])->name('insurance.pages');
 
         Route::get('/emails', [Settings\EmailSettingsController::class, 'edit'])->name('emails');
         Route::put('/emails', [Settings\EmailSettingsController::class, 'update']);
